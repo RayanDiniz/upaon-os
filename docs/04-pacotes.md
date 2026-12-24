@@ -1,0 +1,127 @@
+# 4. Gerenciador de pacotes `upa`
+
+O `upa` instala, atualiza e remove programas. O próprio sistema (núcleo, shell, comandos básicos) também é distribuído em pacotes, então atualizar o Upaon é o mesmo que atualizar qualquer programa.
+
+## 4.1 O pacote `.upa`
+
+Um arquivo `.upa` é um `tar` comprimido com zstd:
+
+```
+editar-0.2.0-x86_64.upa
+├── MANIFESTO.toml
+└── arquivos/
+    ├── bin/editar
+    └── dados/ajuda/editar.txt
+```
+
+Exemplo de `MANIFESTO.toml`:
+
+```toml
+nome = "editar"
+versao = "0.2.0"
+arquitetura = "x86_64"
+descricao = "Editor de texto de tela cheia"
+licenca = "MIT"
+
+[dependencias]
+libterminal = ">=0.3, <0.4"
+
+[conflitos]
+# pacotes que não podem estar instalados junto
+
+[arquivos]
+"bin/editar" = { sha256 = "9f2c...", modo = "0755" }
+"dados/ajuda/editar.txt" = { sha256 = "41ab...", modo = "0644" }
+
+[acoes]
+# ações declaradas, nunca scripts livres
+servicos = []          # serviços do farol que o pacote traz
+contas = []            # contas de sistema que o pacote precisa
+```
+
+Decisões:
+- **Sem scripts de instalação.** No Linux, pacotes podem rodar scripts como raiz na instalação, e isso é uma porta de entrada para ataques. No Upaon, o pacote só pode declarar ações de uma lista fechada (registrar serviço, criar conta de sistema), e o `upa` executa.
+- **Versões no formato semver** (`maior.menor.correção`) e intervalos de versão nas dependências.
+- **Hash de cada arquivo no manifesto**, para o `upa verificar` achar arquivos alterados depois de instalados.
+
+## 4.2 Como uma instalação acontece
+
+1. Lê o índice local do repositório (baixado no último `upa atualizar`) e confere a assinatura dele.
+2. Resolve as dependências e mostra o que vai ser instalado, com o tamanho, e pede confirmação.
+3. Baixa os `.upa` para `/estado/upa/cache/` e confere o SHA-256 de cada um contra o índice assinado.
+4. Descompacta cada pacote em `/pacotes/<nome>/<versão>/`.
+5. Monta uma geração nova em `/sistema/geracoes/<n+1>/`, com links para as versões escolhidas.
+6. Troca o link `/sistema/atual` para a geração nova de uma vez só.
+7. Executa as ações declaradas e grava a mudança no diário.
+
+Se qualquer passo antes do 6 falhar, nada mudou no sistema em uso.
+
+## 4.3 Resolução de dependências
+
+- Uma versão de cada pacote por geração. Isso mantém tudo previsível.
+- No começo, um resolvedor simples que tenta a maior versão compatível e volta atrás quando dá conflito.
+- Quando a lista de pacotes crescer, troca para o algoritmo PubGrub (crate `pubgrub`, o mesmo usado pelo gerenciador do Dart e por ferramentas Python), que explica em português claro por que uma combinação não funciona.
+
+## 4.4 Assinatura e confiança
+
+| Chave | Onde fica | O que assina | Validade |
+|---|---|---|---|
+| **Chave raiz** | Fora da internet: pendrive ou cofre de senhas do Rayan | Só a lista de chaves de publicação | Longa; troca é rara |
+| **Chave de publicação** | Segredo do GitHub Actions | O índice do repositório | 1 ano, renovada com a chave raiz |
+
+- Algoritmo **Ed25519**: chaves pequenas, assinatura rápida e boa biblioteca em Rust sem sistema operacional.
+- A chave raiz pública vem gravada no pacote `upa` e em `/config/upa/chaves/`.
+- O índice assinado traz o SHA-256 de cada `.upa`. Assim basta assinar o índice, não cada pacote.
+- O índice tem **número de versão e data de validade**. O `upa` recusa um índice mais velho que o que já tem (impede alguém de servir uma versão antiga com falha conhecida) e avisa quando o índice venceu (impede alguém de congelar as atualizações).
+- Se a chave de publicação vazar, a chave raiz assina uma lista nova que a revoga, e o próximo `upa atualizar` deixa de confiar nela.
+
+Esse modelo é uma versão simplificada do TUF (The Update Framework), usado em grandes repositórios de pacotes.
+
+## 4.5 Onde ficam os pacotes: a estratégia de repositório
+
+Três opções avaliadas:
+
+| Opção | Custo | Vantagem | Problema |
+|---|---|---|---|
+| Binários dentro do próprio git | Zero | Simples | O repositório fica pesado para sempre; o git não foi feito para isso |
+| **GitHub Releases + GitHub Pages** | Zero | CDN do GitHub, sem servidor para manter, tudo ao lado do código | Depende do GitHub; o Upaon precisa falar HTTPS |
+| Servidor próprio (VPS da ZinidTech) | O da VPS | Controle total; pode servir HTTP simples | Manutenção, banda e segurança da máquina |
+
+**Recomendação: usar o próprio repositório `upaon-os`, sem colocar binário no git.**
+
+```
+upaon-os (este repositório)
+├── pacotes/receitas/editar.toml    → receita: como compilar e empacotar
+├── GitHub Actions                   → compila as receitas que mudaram, gera os .upa
+├── Releases (tag pacotes-AAAA.MM.DD) → guarda os arquivos .upa
+└── GitHub Pages (branch gh-pages)    → indice.toml + indice.sig, assinados
+```
+
+O endereço padrão dos repositórios fica em `/config/upa/repositorios.toml`:
+
+```toml
+[[repositorio]]
+nome = "principal"
+indice = "https://rayandiniz.github.io/upaon-os/x86_64/indice.toml"
+```
+
+Por que é seguro trocar de servidor depois: o `upa` confia na **assinatura**, não no endereço. Um espelho na VPS da ZinidTech (por exemplo, um subdomínio `pacotes.` do site) pode servir exatamente os mesmos arquivos, e o `upa` aceita porque a assinatura bate. Se o GitHub sair do ar ou mudar as regras, basta apontar para o espelho.
+
+Uma observação de ordem das etapas: o GitHub só entrega arquivos por HTTPS, e o Upaon só vai ter TLS na Etapa 9. Até lá, o `upa` instala de um repositório local, uma pasta num segundo disco montada no QEMU com os mesmos `indice.toml` e `.upa`. O formato é o mesmo, só muda de onde vem.
+
+## 4.6 Receita de pacote
+
+```toml
+# pacotes/receitas/editar.toml
+nome = "editar"
+versao = "0.2.0"
+fonte = { caminho = "sistema/editar" }     # código deste repositório
+compilar = "cargo"                          # o xtask sabe compilar crates Rust para o Upaon
+instalar = [
+  { de = "editar", para = "bin/editar", modo = "0755" },
+  { de = "ajuda.txt", para = "dados/ajuda/editar.txt" },
+]
+dependencias = { libterminal = ">=0.3, <0.4" }
+```
+
+`cargo xtask empacotar editar` gera o `.upa` localmente, igual ao que o GitHub Actions gera.

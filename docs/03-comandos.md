@@ -1,0 +1,157 @@
+# 3. Aplicações e comandos do terminal
+
+O Upaon começa com tudo pela linha de comando. Aqui estão os programas do sistema, o que cada um faz e em que etapa ele entra.
+
+Regra dos nomes: comandos básicos usam os nomes conhecidos do Unix, e as ferramentas próprias do Upaon usam nomes e subcomandos em português. Todo comando aceita `--ajuda`, e `ajuda <comando>` mostra o manual dele.
+
+## 3.1 Programas centrais
+
+| Programa | O que é | Etapa |
+|---|---|---|
+| `farol` | Primeiro processo do sistema (PID 1). Monta os discos, liga os serviços de `/config/farol/`, reinicia serviço que cair e desliga tudo em ordem. | 4 |
+| `login` | Pede usuário e senha e abre o shell da conta. | 6 |
+| `mare` | O shell. Lê comandos, roda programas, liga a saída de um na entrada de outro e roda scripts. | 4 |
+| `base` | Um binário só com os comandos básicos da seção 3.3. Cada comando é um link para ele, como no BusyBox. Isso economiza trabalho e espaço no começo. | 4 |
+| `upa` | Gerenciador de pacotes. Detalhes no [documento de pacotes](04-pacotes.md). | 7 |
+| `diario` | Guarda e mostra os registros de eventos do núcleo e dos serviços. | 4 |
+
+## 3.2 O shell `mare`
+
+O nome vem das marés de São Luís, das maiores do Brasil.
+
+| Recurso | Exemplo |
+|---|---|
+| Rodar programas com argumentos | `ls -l /usuarios` |
+| Canais entre programas | `ps \| grep mare` |
+| Redirecionar saída e entrada | `ls > lista.txt`, `cat < lista.txt`, `diario >> log.txt` |
+| Variáveis | `NOME=rayan`, `echo $NOME`, `CAMINHO` (lista de pastas de programas) |
+| Rodar em segundo plano | `baixar arquivo &`, `tarefas`, `fg 1`, `bg 1` |
+| Histórico e edição de linha | setas, `Ctrl+R` para buscar, `Tab` para completar nomes |
+| Condições e repetição em scripts | `se`/`senao`/`fim`, `para x em ...`, `enquanto` (com `if`/`for`/`while` como sinônimos) |
+| Comandos internos | `cd`, `exit`, `export`, `alias`, `historico`, `tarefas`, `fg`, `bg`, `fonte` (lê um script) |
+| Configuração pessoal | `~/.marerc` |
+
+Prompt padrão: `rayan@upaon:~$` para usuário comum e `raiz@upaon:/#` para o administrador, com cores.
+
+## 3.3 Comandos básicos (no binário `base`)
+
+### Arquivos e pastas
+
+| Comando | O que faz |
+|---|---|
+| `ls` | Lista arquivos de uma pasta (`-l` mostra dono, permissões e tamanho; `-a` mostra ocultos) |
+| `cd` | Entra numa pasta (interno do shell) |
+| `pwd` | Mostra a pasta atual |
+| `mkdir` / `rmdir` | Cria / remove pasta vazia |
+| `cp` / `mv` / `rm` | Copia / move ou renomeia / remove arquivos (`-r` para pastas) |
+| `touch` | Cria um arquivo vazio ou atualiza a data |
+| `ln` | Cria link (`-s` para link simbólico) |
+| `cat` | Mostra o conteúdo de arquivos |
+| `pag` | Mostra arquivos longos página por página (como o `less`) |
+| `head` / `tail` | Primeiras / últimas linhas (`tail -f` acompanha um arquivo crescendo) |
+| `stat` | Detalhes de um arquivo: tamanho, dono, permissões, datas |
+| `find` | Procura arquivos por nome, tipo ou tamanho |
+| `grep` | Procura texto dentro de arquivos |
+| `wc` | Conta linhas, palavras e bytes |
+| `sort` / `uniq` | Ordena linhas / remove repetidas |
+| `diff` | Mostra a diferença entre dois arquivos |
+| `chmod` / `chown` | Muda permissões / dono de um arquivo |
+| `du` / `df` | Espaço usado por pastas / espaço livre nos discos |
+| `mount` / `umount` | Monta / desmonta um disco numa pasta |
+| `tar` | Junta e separa pacotes de arquivos |
+| `sha256` | Calcula o hash de um arquivo, para conferir downloads |
+
+### Processos
+
+| Comando | O que faz |
+|---|---|
+| `ps` | Lista processos com PID, usuário, memória e estado |
+| `top` | Mostra processos ao vivo, ordenados por uso de CPU |
+| `kill` | Envia sinal para um processo (encerrar, parar, continuar) |
+| `sleep` | Espera alguns segundos |
+| `tempo` | Mede quanto tempo um comando levou |
+
+### Sistema
+
+| Comando | O que faz |
+|---|---|
+| `ver` | Versão do Upaon, do núcleo e da arquitetura (como o `uname -a`) |
+| `uptime` | Há quanto tempo o sistema está ligado |
+| `date` | Data e hora (e, como raiz, acerta o relógio) |
+| `mem` | Memória total, usada e livre |
+| `disp` | Lista os dispositivos encontrados (PCI, discos, rede) |
+| `echo` / `printf` | Escreve texto na saída |
+| `env` | Mostra as variáveis de ambiente |
+| `clear` | Limpa a tela |
+| `ajuda` | Mostra a lista de comandos ou o manual de um comando |
+| `desligar` / `reiniciar` | Desliga / reinicia o computador (pede raiz) |
+
+## 3.4 Ferramentas próprias do Upaon
+
+### `upa` — pacotes (Etapa 7)
+
+| Comando | O que faz |
+|---|---|
+| `upa buscar <texto>` | Procura pacotes no índice dos repositórios |
+| `upa info <pacote>` | Mostra versão, descrição, tamanho e dependências |
+| `upa instalar <pacote>` | Baixa, confere a assinatura e instala com as dependências |
+| `upa remover <pacote>` | Remove o pacote (e dependências que ninguém mais usa) |
+| `upa atualizar` | Baixa o índice novo e atualiza tudo que tiver versão nova |
+| `upa lista` | Lista os pacotes instalados |
+| `upa geracoes` | Lista as gerações do sistema com data e o que mudou |
+| `upa voltar [n]` | Volta para a geração anterior, ou para a geração `n` |
+| `upa verificar` | Confere se os arquivos instalados batem com os hashes dos pacotes |
+| `upa limpar` | Apaga gerações antigas e o cache de downloads |
+
+### `farol` — serviços (Etapa 4)
+
+| Comando | O que faz |
+|---|---|
+| `farol lista` | Serviços configurados e o estado de cada um |
+| `farol iniciar <serviço>` / `farol parar <serviço>` | Liga / desliga um serviço agora |
+| `farol ativar <serviço>` / `farol desativar <serviço>` | Liga / não liga o serviço quando o sistema inicia |
+| `farol estado <serviço>` | PID, há quanto tempo roda e as últimas linhas do diário |
+
+Cada serviço é um arquivo TOML simples em `/config/farol/`, com o programa, o usuário que roda e as dependências.
+
+### `diario` — registros (Etapa 4)
+
+| Comando | O que faz |
+|---|---|
+| `diario` | Mostra os registros mais recentes |
+| `diario -s <serviço>` | Só de um serviço |
+| `diario -n` | Só do núcleo (como o `dmesg`) |
+| `diario -f` | Acompanha ao vivo |
+
+### `contas` — usuários e grupos (Etapa 6)
+
+| Comando | O que faz |
+|---|---|
+| `contas criar <nome>` | Cria usuário com pasta pessoal |
+| `contas remover <nome>` | Remove o usuário (pergunta se apaga a pasta) |
+| `contas grupo <grupo> <nome>` | Põe o usuário num grupo |
+| `contas lista` | Lista usuários e grupos |
+| `senha` | Troca a própria senha (ou de outro usuário, como raiz) |
+| `quem` | Mostra o usuário atual e os grupos (como `whoami` e `id`) |
+| `elevar <comando>` | Roda um comando como raiz, se `/config/elevar.toml` permitir (como o `sudo`) |
+
+### `rede` e companhia (Etapa 8)
+
+| Comando | O que faz |
+|---|---|
+| `rede` | Mostra interfaces, endereços IP e rota padrão |
+| `rede dhcp <interface>` | Pede endereço automático |
+| `rede fixo <interface> <ip/máscara> <gateway>` | Define endereço fixo |
+| `ping <endereço>` | Testa se outra máquina responde |
+| `dns <nome>` | Descobre o IP de um nome |
+| `baixar <url>` | Baixa um arquivo por HTTP e, na Etapa 9, HTTPS |
+| `conexoes` | Lista conexões abertas e portas em escuta |
+| `muralha` | Firewall: regras de entrada e saída por porta e endereço (depois da Etapa 9) |
+
+### `editar` — editor de texto (Etapa 5)
+
+Editor de tela cheia simples, no estilo do nano: abre, edita, salva (`Ctrl+S`), procura (`Ctrl+F`) e sai (`Ctrl+Q`). Com a barra de atalhos sempre visível embaixo.
+
+## 3.5 Monitor do núcleo (só na Etapa 1)
+
+Antes de existirem processos, o próprio núcleo mostra um prompt `upaon>` com poucos comandos: `ajuda`, `ver`, `mem`, `limpar`, `eco`, `reiniciar` e `desligar`. Ele serve para provar que tela, teclado e interrupções funcionam. Quando o `mare` ficar pronto, na Etapa 4, o monitor só aparece se o sistema não achar o `farol`.

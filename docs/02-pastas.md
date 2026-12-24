@@ -1,0 +1,104 @@
+# 2. Estrutura de pastas
+
+São duas estruturas diferentes: a deste repositório (onde o código vive) e a do sistema instalado (o que aparece quando o Upaon liga).
+
+## 2.1 Este repositório
+
+```
+upaon-os/
+├── README.md
+├── Cargo.toml               # workspace Rust com todos os pacotes abaixo
+├── rust-toolchain.toml      # versão fixa do Rust
+├── docs/                    # este plano e, depois, a documentação de cada parte
+├── nucleo/                  # o núcleo (kernel)
+│   └── src/
+│       ├── arq/x86_64/      # tudo que depende do processador
+│       ├── arq/aarch64/     # (Etapa 10)
+│       ├── console/  mem/  tempo/  proc/  chamadas/
+│       ├── arquivos/  drivers/  rede/  seguranca/
+│       └── main.rs
+├── libs/
+│   ├── libupaon/            # chamadas de sistema e base para os programas
+│   ├── libupa/              # leitura, conferência e instalação de pacotes .upa
+│   └── libterminal/         # cores, edição de linha e tabelas no terminal
+├── sistema/                 # programas que rodam dentro do Upaon
+│   ├── farol/               # processo inicial e gerenciador de serviços
+│   ├── login/
+│   ├── mare/                # o shell
+│   ├── base/                # comandos básicos num binário só (ls, cp, cat...)
+│   ├── upa/                 # gerenciador de pacotes
+│   ├── diario/              # registro de eventos (logs)
+│   ├── rede/                # configuração de rede, ping, baixar
+│   ├── contas/              # usuários e grupos
+│   └── editar/              # editor de texto
+├── pacotes/
+│   └── receitas/            # uma receita por pacote (como compilar e o que instalar)
+├── imagem/
+│   ├── limine.conf          # configuração do boot
+│   └── raiz/                # arquivos fixos que vão para o sistema (configurações padrão)
+├── ferramentas/             # programas que rodam no computador de desenvolvimento
+│   ├── xtask/               # compilar, montar a imagem, abrir o QEMU, testar
+│   └── upa-assinar/         # assinar pacotes e o índice do repositório
+└── .github/workflows/       # compilação, testes no QEMU e publicação de pacotes
+```
+
+## 2.2 O sistema instalado
+
+O Upaon não segue a árvore do Linux (`/usr`, `/etc`, `/var`). A ideia é que cada pasta tenha um nome que diga o que tem dentro, e que a parte do sistema seja separada do que o usuário muda.
+
+```
+/
+├── boot/                    # partição EFI: Limine, limine.conf e nucleo.elf
+├── sistema/                 # só leitura no uso normal; quem mexe é o upa
+│   ├── atual -> geracoes/7  # a geração em uso
+│   └── geracoes/
+│       ├── 6/               # geração anterior, para voltar se algo der errado
+│       └── 7/
+│           ├── bin/         # links para os programas dos pacotes instalados
+│           ├── lib/
+│           └── dados/       # arquivos compartilhados (fontes, ajuda dos comandos)
+├── pacotes/                 # cada pacote instalado, numa pasta por versão
+│   ├── mare/1.2.0/
+│   ├── base/0.4.1/
+│   └── editar/0.2.0/
+├── config/                  # configurações do sistema (equivale ao /etc)
+│   ├── farol/               # serviços que ligam com o sistema
+│   ├── rede.toml
+│   ├── upa/
+│   │   ├── repositorios.toml
+│   │   └── chaves/          # chaves públicas confiáveis
+│   ├── contas.toml          # usuários e grupos
+│   ├── senhas               # hashes Argon2, só a conta raiz lê
+│   └── elevar.toml          # quem pode rodar comandos como raiz
+├── estado/                  # o que muda enquanto o sistema roda (equivale ao /var)
+│   ├── diario/              # registros de eventos
+│   ├── upa/                 # banco de pacotes instalados e cache de downloads
+│   └── servicos/            # dados dos serviços
+├── usuarios/                # pastas pessoais
+│   └── rayan/
+├── raiz/                    # pasta pessoal da conta raiz (administrador)
+├── temp/                    # arquivos temporários, apagados ao desligar (fica na RAM)
+├── disp/                    # dispositivos: disco0, disco0p1, teclado, tela, serial0, nulo, aleatorio
+├── info/                    # informações vivas do sistema, geradas pelo núcleo
+│   ├── processos/<pid>/     # nome, usuário, memória, estado
+│   ├── memoria
+│   ├── nucleo               # versão e opções de boot
+│   └── dispositivos
+└── montar/                  # pendrives e outros discos montados
+```
+
+### Gerações: por que o sistema fica em `/sistema/geracoes`
+
+Toda vez que o `upa` instala, remove ou atualiza algo, ele monta uma geração nova ao lado da atual, com links para as versões certas em `/pacotes`. Só no fim ele troca o link `/sistema/atual` de uma vez.
+
+- Se a energia cair no meio, o sistema continua na geração anterior, inteira.
+- `upa voltar` troca o link de volta. O menu do Limine também lista as últimas gerações, para voltar mesmo se o sistema não ligar.
+- Duas versões do mesmo pacote podem estar no disco ao mesmo tempo sem conflito.
+
+O caminho de busca de programas (`CAMINHO`, equivalente ao `PATH`) é `/sistema/atual/bin`, mais `~/bin` para programas do próprio usuário.
+
+### Nomes
+
+- Pastas em português, sem acentos, para não dar problema em scripts e em teclados sem acentuação.
+- Os comandos básicos mantêm os nomes do Unix (`ls`, `cd`, `cp`). Quem já usou Linux se sente em casa, e qualquer tutorial serve. As ferramentas próprias do Upaon têm nomes próprios e subcomandos em português (`upa instalar`, `farol iniciar`). Detalhes no [documento de comandos](03-comandos.md).
+- Sistemas de arquivos: FAT32 na partição de boot (exigência do UEFI) e ext2 na partição do sistema, porque é simples, bem documentado e dá para inspecionar a imagem a partir do Linux durante o desenvolvimento. Um sistema de arquivos próprio pode vir depois.
