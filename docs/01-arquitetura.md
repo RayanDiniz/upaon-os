@@ -4,20 +4,19 @@ Este documento explica as decisões de base do Upaon e o motivo de cada uma.
 
 ## 1.1 Arquitetura de processador
 
-**Primeiro x86_64, depois aarch64. RISC-V fica como opção futura.**
+**ARM64 (aarch64), e só ela no começo.** O Upaon é para smartphone e smart TV, e quase todos esses aparelhos usam processadores ARM de 64 bits.
 
-| Arquitetura | Onde roda | Quando |
-|---|---|---|
-| x86_64 | Qualquer PC e notebook, e o QEMU | Etapas 1 a 9 |
-| aarch64 (ARM64) | Raspberry Pi 4/5, QEMU `virt`, celulares de teste | Etapa 10 |
-| riscv64 | Placas de estudo e QEMU `virt` | Talvez, depois da 10 |
+| Fase | Onde roda |
+|---|---|
+| Desenvolvimento | QEMU `virt` aarch64, com UEFI |
+| Primeira placa | Raspberry Pi 4 ou 5 ligado na TV |
+| Aparelhos | TV box Amlogic e PinePhone |
 
-Por que x86_64 primeiro:
-- O QEMU emula um PC x86_64 completo, com depuração passo a passo pelo GDB.
-- Dá para testar no próprio computador, num pendrive, sem comprar placa.
-- É a arquitetura com mais documentação de desenvolvimento de sistemas.
+Detalhes do hardware, e do que não é realista, em [Celular e smart TV](07-celular-e-tv.md).
 
-Para a segunda arquitetura não virar uma reescrita, todo código que depende do processador fica em `nucleo/src/arq/<arquitetura>/`. O resto do núcleo só conversa com essas pastas por uma interface comum (interrupções, tabelas de páginas, troca de contexto, relógio).
+O x86_64 não é alvo. Mesmo assim, todo código que depende do processador fica em `nucleo/src/arq/<arquitetura>/`, e o resto do núcleo só conversa com essas pastas por uma interface comum (interrupções, tabelas de páginas, troca de contexto, relógio). Assim outra arquitetura pode entrar sem reescrever o núcleo.
+
+No ARM, o hardware é descrito por uma **árvore de dispositivos** (Device Tree) que o firmware entrega no boot, em vez da varredura de PCI e das tabelas ACPI do PC. O núcleo lê essa árvore para achar a tela, o toque, o relógio e os controladores.
 
 ## 1.2 Tipo de núcleo
 
@@ -65,39 +64,41 @@ O núcleo, o shell, os comandos e o gerenciador de pacotes são escritos aqui. P
 | Criptografia (Ed25519, SHA-256, Argon2) | `ed25519-dalek`, `sha2`, `argon2` | Nunca se escreve criptografia própria |
 | Compressão | `ruzstd` | Formato zstd, usado nos pacotes |
 | Protocolo de boot | `limine` (crate) | Lê as informações que o Limine entrega |
-| Tabelas ACPI | `acpi` | Desligar e descobrir o hardware |
+| Árvore de dispositivos | `fdt` | Ler o DTB que descreve o hardware ARM |
 
 Nenhuma delas é Linux ou depende dele.
 
 ## 1.4 Boot
 
 ```
-Firmware (UEFI ou BIOS)
+Firmware UEFI (EDK2 no QEMU e no Raspberry Pi, U-Boot nas TV boxes e no PinePhone)
    └── Limine  (lê /boot/limine.conf, confere o hash do núcleo)
-         └── nucleo.elf  (recebe mapa de memória, tela, tabelas ACPI e o initrd)
+         └── nucleo.elf  (recebe mapa de memória, tela, árvore de dispositivos e o initrd)
                └── farol  (primeiro processo, PID 1)
-                     └── login → mare (shell)
+                     └── perfil: interface de TV ou de celular (e o shell mare para desenvolvimento)
 ```
 
-- **Limine** foi escolhido porque já entrega o processador em modo 64 bits, com paginação ligada, tela gráfica configurada e o mapa de memória. Isso pula semanas de trabalho de boot em assembly.
-- A imagem de boot tem uma partição EFI em FAT32 (exigência do UEFI) com o Limine e o núcleo.
-- No começo, os programas vêm num **initrd** em formato `tar`, carregado na memória junto com o núcleo. O disco de verdade entra na Etapa 5.
+- **Limine** foi escolhido porque já entrega o processador em modo 64 bits, com a MMU ligada, a tela configurada, o mapa de memória e a árvore de dispositivos. Isso pula semanas de trabalho de boot em assembly.
+- A imagem de boot tem uma partição EFI em FAT32 com o Limine e o núcleo.
+- No começo, os programas vêm num **initrd** em formato `tar`, carregado na memória junto com o núcleo. O armazenamento de verdade entra na Etapa 5.
 
 ## 1.5 Partes do núcleo
 
 | Parte | Pasta em `nucleo/src/` | O que faz |
 |---|---|---|
-| Entrada e arquitetura | `arq/x86_64/` | GDT, IDT, interrupções, APIC, troca de contexto, chamadas de sistema (`syscall`/`sysret`) |
-| Saída de texto | `console/` | Porta serial (para logs e testes) e texto na tela gráfica, com fonte própria |
+| Entrada e arquitetura | `arq/aarch64/` | Níveis de exceção (EL1 núcleo, EL0 apps), tabela de vetores, GIC, troca de contexto, chamadas de sistema (`svc`) |
+| Árvore de dispositivos | `dt/` | Lê o DTB e liga cada peça ao driver certo |
+| Saída de texto | `console/` | Serial PL011 (para logs e testes) e texto na tela, com fonte própria |
 | Memória física | `mem/fisica.rs` | Controla quais páginas de 4 KiB da RAM estão livres |
 | Memória virtual | `mem/virtual.rs` | Tabelas de páginas, espaço separado por processo, páginas não executáveis |
 | Heap do núcleo | `mem/heap.rs` | `alloc` para o núcleo usar `Vec`, `Box` e `String` |
-| Relógio | `tempo/` | Temporizador do APIC (troca de tarefa) e RTC (data e hora) |
+| Relógio | `tempo/` | Temporizador genérico do ARM (troca de tarefa) e RTC (data e hora) |
 | Processos e agendador | `proc/` | Processos, threads, agendamento preemptivo por fatias de tempo |
 | Carregador de programas | `proc/elf.rs` | Lê ELF64 e monta o processo na memória |
 | Chamadas de sistema | `chamadas/` | A interface entre programas e núcleo (ver 1.6) |
 | Sistema de arquivos virtual | `arquivos/` | VFS, com `ramfs`, `tarfs` (initrd), `ext2` e o `infofs` (informações do sistema) |
-| Drivers | `drivers/` | Teclado PS/2, PCI, virtio-blk, virtio-net, depois AHCI, NVMe e USB |
+| Camada de hardware e drivers | `hal/` e `drivers/` | Interfaces de tela, toque, teclas, áudio, energia e armazenamento, e os drivers virtio do QEMU; depois os do Raspberry Pi, Amlogic e PinePhone |
+| Energia | `energia/` | Suspender e acordar, frequência do processador, travas de acordado |
 | Rede | `rede/` | Liga a `smoltcp` aos drivers de rede e às chamadas de sistema |
 | Segurança | `seguranca/` | Usuários, permissões e conferência de ponteiros vindos dos programas |
 
@@ -113,18 +114,19 @@ O Upaon tem sua própria interface de chamadas, pequena e documentada, em vez de
 | Comunicação | `criar_canal` (pipe), `duplicar` |
 | Usuários | `meu_usuario`, `trocar_usuario` |
 | Rede | `socket`, `conectar`, `escutar`, `aceitar` |
-| Sistema | `info_sistema`, `desligar`, `reiniciar` |
+| Sistema | `info_sistema`, `desligar`, `reiniciar`, `suspender` |
+| Tela e entrada | `abrir_tela`, `trocar_quadro`, `ler_eventos` (usadas pelo compositor e pelo serviço de entrada) |
 
 A biblioteca `libupaon` embrulha essas chamadas em funções Rust, e todo programa do sistema usa ela. Diferente do Unix, não haverá `fork`: um processo novo nasce já com o programa carregado (`criar_processo`), o que é mais simples e mais seguro.
 
 ## 1.7 Como compilar e rodar
 
-Tudo passa por um único comando no computador de desenvolvimento (Linux, Windows com WSL ou macOS):
+Tudo passa por um único comando no computador de desenvolvimento (Linux, Windows com WSL ou macOS). O núcleo é compilado para aarch64 de qualquer computador, e o QEMU emula o aparelho ARM:
 
 ```
 cargo xtask rodar      # compila núcleo e programas, monta a imagem e abre o QEMU
 cargo xtask testar     # roda os testes dentro do QEMU sem janela
-cargo xtask imagem     # gera upaon.iso para gravar num pendrive
+cargo xtask imagem     # gera upaon.img para gravar num cartão SD (Raspberry Pi)
 ```
 
 O `xtask` é um programa Rust do próprio repositório, em `ferramentas/xtask/`. Assim ninguém precisa de scripts diferentes por sistema.

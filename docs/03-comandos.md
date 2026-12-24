@@ -1,6 +1,6 @@
 # 3. Aplicações e comandos do terminal
 
-O Upaon começa com tudo pela linha de comando. Aqui estão os programas do sistema, o que cada um faz e em que etapa ele entra.
+O Upaon começa com tudo pela linha de comando. Num celular ou TV, quem usa vê a interface gráfica do perfil; o terminal fica para desenvolvimento e manutenção, pela serial ou pelo programa `ponte` (como o `adb shell` do Android). Aqui estão os programas do sistema, o que cada um faz e em que etapa ele entra.
 
 Regra dos nomes: comandos básicos usam os nomes conhecidos do Unix, e as ferramentas próprias do Upaon usam nomes e subcomandos em português. Todo comando aceita `--ajuda`, e `ajuda <comando>` mostra o manual dele.
 
@@ -14,6 +14,9 @@ Regra dos nomes: comandos básicos usam os nomes conhecidos do Unix, e as ferram
 | `base` | Um binário só com os comandos básicos da seção 3.3. Cada comando é um link para ele, como no BusyBox. Isso economiza trabalho e espaço no começo. | 4 |
 | `upa` | Gerenciador de pacotes. Detalhes no [documento de pacotes](04-pacotes.md). | 7 |
 | `diario` | Guarda e mostra os registros de eventos do núcleo e dos serviços. | 4 |
+| `vitral` | Compositor gráfico: junta as telas dos apps e manda para a tela. | 10 |
+| `entrada` | Transforma toque, botões e controle remoto em eventos comuns para os apps. | 10 |
+| `energia` | Bateria, suspensão, brilho e travas de acordado. | 13 |
 
 ## 3.2 O shell `mare`
 
@@ -79,12 +82,12 @@ Prompt padrão: `rayan@upaon:~$` para usuário comum e `raiz@upaon:/#` para o ad
 | `uptime` | Há quanto tempo o sistema está ligado |
 | `date` | Data e hora (e, como raiz, acerta o relógio) |
 | `mem` | Memória total, usada e livre |
-| `disp` | Lista os dispositivos encontrados (PCI, discos, rede) |
+| `disp` | Lista os dispositivos encontrados na árvore de dispositivos e o driver de cada um |
 | `echo` / `printf` | Escreve texto na saída |
 | `env` | Mostra as variáveis de ambiente |
 | `clear` | Limpa a tela |
 | `ajuda` | Mostra a lista de comandos ou o manual de um comando |
-| `desligar` / `reiniciar` | Desliga / reinicia o computador (pede raiz) |
+| `desligar` / `reiniciar` / `suspender` | Desliga / reinicia / põe o aparelho para dormir (pede raiz) |
 
 ## 3.4 Ferramentas próprias do Upaon
 
@@ -151,6 +154,25 @@ Cada serviço é um arquivo TOML simples em `/config/farol/`, com o programa, o 
 ### `editar` — editor de texto (Etapa 5)
 
 Editor de tela cheia simples, no estilo do nano: abre, edita, salva (`Ctrl+S`), procura (`Ctrl+F`) e sai (`Ctrl+Q`). Com a barra de atalhos sempre visível embaixo.
+
+### Aparelho (Etapas 10 a 13)
+
+| Comando | O que faz |
+|---|---|
+| `tela` | Mostra resolução e brilho; `tela brilho 70` ajusta |
+| `bateria` | Carga, estado do carregador e temperatura (celular) |
+| `eventos` | Mostra ao vivo os eventos de toque, botões e controle remoto, para testar drivers |
+| `apps` | Lista os apps instalados e as permissões de cada um; `apps permissao <app> camera nao` tira uma permissão |
+| `perfil` | Mostra o perfil em uso (tv ou movel) |
+
+### `ponte` (no computador de desenvolvimento)
+
+| Comando | O que faz |
+|---|---|
+| `ponte shell` | Abre o shell `mare` do aparelho |
+| `ponte enviar <arquivo> <destino>` / `ponte receber` | Copia arquivos para o aparelho e de volta |
+| `ponte instalar <pacote.upa>` | Instala um pacote no aparelho |
+| `ponte diario` | Mostra o diário do aparelho ao vivo |
 
 ## 3.5 Monitor do núcleo (só na Etapa 1)
 

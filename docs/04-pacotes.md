@@ -7,7 +7,7 @@ O `upa` instala, atualiza e remove programas. O próprio sistema (núcleo, shell
 Um arquivo `.upa` é um `tar` comprimido com zstd:
 
 ```
-editar-0.2.0-x86_64.upa
+editar-0.2.0-aarch64.upa
 ├── MANIFESTO.toml
 └── arquivos/
     ├── bin/editar
@@ -19,7 +19,7 @@ Exemplo de `MANIFESTO.toml`:
 ```toml
 nome = "editar"
 versao = "0.2.0"
-arquitetura = "x86_64"
+arquitetura = "aarch64"
 descricao = "Editor de texto de tela cheia"
 licenca = "MIT"
 
@@ -102,7 +102,7 @@ O endereço padrão dos repositórios fica em `/config/upa/repositorios.toml`:
 ```toml
 [[repositorio]]
 nome = "principal"
-indice = "https://rayandiniz.github.io/upaon-os/x86_64/indice.toml"
+indice = "https://rayandiniz.github.io/upaon-os/aarch64/indice.toml"
 ```
 
 Por que é seguro trocar de servidor depois: o `upa` confia na **assinatura**, não no endereço. Um espelho na VPS da ZinidTech (por exemplo, um subdomínio `pacotes.` do site) pode servir exatamente os mesmos arquivos, e o `upa` aceita porque a assinatura bate. Se o GitHub sair do ar ou mudar as regras, basta apontar para o espelho.

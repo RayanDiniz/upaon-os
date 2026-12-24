@@ -12,15 +12,17 @@ upaon-os/
 ├── docs/                    # este plano e, depois, a documentação de cada parte
 ├── nucleo/                  # o núcleo (kernel)
 │   └── src/
-│       ├── arq/x86_64/      # tudo que depende do processador
-│       ├── arq/aarch64/     # (Etapa 10)
+│       ├── arq/aarch64/     # tudo que depende do processador
+│       ├── dt/              # árvore de dispositivos
+│       ├── hal/             # interfaces de tela, toque, teclas, áudio, energia
 │       ├── console/  mem/  tempo/  proc/  chamadas/
-│       ├── arquivos/  drivers/  rede/  seguranca/
+│       ├── arquivos/  drivers/  rede/  energia/  seguranca/
 │       └── main.rs
 ├── libs/
 │   ├── libupaon/            # chamadas de sistema e base para os programas
 │   ├── libupa/              # leitura, conferência e instalação de pacotes .upa
-│   └── libterminal/         # cores, edição de linha e tabelas no terminal
+│   ├── libterminal/         # cores, edição de linha e tabelas no terminal
+│   └── libtela/             # botões, listas, texto e animações para apps gráficos
 ├── sistema/                 # programas que rodam dentro do Upaon
 │   ├── farol/               # processo inicial e gerenciador de serviços
 │   ├── login/
@@ -30,7 +32,13 @@ upaon-os/
 │   ├── diario/              # registro de eventos (logs)
 │   ├── rede/                # configuração de rede, ping, baixar
 │   ├── contas/              # usuários e grupos
-│   └── editar/              # editor de texto
+│   ├── editar/              # editor de texto
+│   ├── vitral/              # compositor: junta as telas dos apps
+│   ├── entrada/             # toque, botões e controle remoto viram eventos comuns
+│   └── energia/             # bateria, suspensão e brilho
+├── perfis/
+│   ├── tv/                  # interface de 10 pés e serviço de controle remoto
+│   └── movel/               # tela inicial de toque, barra de status, sensores
 ├── pacotes/
 │   └── receitas/            # uma receita por pacote (como compilar e o que instalar)
 ├── imagem/
@@ -38,6 +46,7 @@ upaon-os/
 │   └── raiz/                # arquivos fixos que vão para o sistema (configurações padrão)
 ├── ferramentas/             # programas que rodam no computador de desenvolvimento
 │   ├── xtask/               # compilar, montar a imagem, abrir o QEMU, testar
+│   ├── ponte/               # shell remoto e instalação num aparelho real (como o adb)
 │   └── upa-assinar/         # assinar pacotes e o índice do repositório
 └── .github/workflows/       # compilação, testes no QEMU e publicação de pacotes
 ```
@@ -74,17 +83,21 @@ O Upaon não segue a árvore do Linux (`/usr`, `/etc`, `/var`). A ideia é que c
 │   ├── diario/              # registros de eventos
 │   ├── upa/                 # banco de pacotes instalados e cache de downloads
 │   └── servicos/            # dados dos serviços
-├── usuarios/                # pastas pessoais
+├── apps/                    # apps instalados, um por pasta (perfil gráfico)
+│   └── zinidtech.calculadora/
+├── dados/
+│   └── apps/<app>/          # dados de cada app; só o usuário daquele app lê
+├── usuarios/                # pastas pessoais (fotos, músicas, downloads)
 │   └── rayan/
 ├── raiz/                    # pasta pessoal da conta raiz (administrador)
 ├── temp/                    # arquivos temporários, apagados ao desligar (fica na RAM)
-├── disp/                    # dispositivos: disco0, disco0p1, teclado, tela, serial0, nulo, aleatorio
+├── disp/                    # dispositivos: armazenamento0, tela0, toque0, teclas0, audio0, serial0, nulo, aleatorio
 ├── info/                    # informações vivas do sistema, geradas pelo núcleo
 │   ├── processos/<pid>/     # nome, usuário, memória, estado
 │   ├── memoria
 │   ├── nucleo               # versão e opções de boot
 │   └── dispositivos
-└── montar/                  # pendrives e outros discos montados
+└── montar/                  # cartões SD e pendrives montados
 ```
 
 ### Gerações: por que o sistema fica em `/sistema/geracoes`
@@ -92,7 +105,7 @@ O Upaon não segue a árvore do Linux (`/usr`, `/etc`, `/var`). A ideia é que c
 Toda vez que o `upa` instala, remove ou atualiza algo, ele monta uma geração nova ao lado da atual, com links para as versões certas em `/pacotes`. Só no fim ele troca o link `/sistema/atual` de uma vez.
 
 - Se a energia cair no meio, o sistema continua na geração anterior, inteira.
-- `upa voltar` troca o link de volta. O menu do Limine também lista as últimas gerações, para voltar mesmo se o sistema não ligar.
+- `upa voltar` troca o link de volta. O menu do Limine também lista as últimas gerações, para voltar mesmo se o sistema não ligar. Num celular ou TV, uma atualização que não liga três vezes seguidas volta sozinha para a geração anterior.
 - Duas versões do mesmo pacote podem estar no disco ao mesmo tempo sem conflito.
 
 O caminho de busca de programas (`CAMINHO`, equivalente ao `PATH`) é `/sistema/atual/bin`, mais `~/bin` para programas do próprio usuário.
@@ -101,4 +114,4 @@ O caminho de busca de programas (`CAMINHO`, equivalente ao `PATH`) é `/sistema/
 
 - Pastas em português, sem acentos, para não dar problema em scripts e em teclados sem acentuação.
 - Os comandos básicos mantêm os nomes do Unix (`ls`, `cd`, `cp`). Quem já usou Linux se sente em casa, e qualquer tutorial serve. As ferramentas próprias do Upaon têm nomes próprios e subcomandos em português (`upa instalar`, `farol iniciar`). Detalhes no [documento de comandos](03-comandos.md).
-- Sistemas de arquivos: FAT32 na partição de boot (exigência do UEFI) e ext2 na partição do sistema, porque é simples, bem documentado e dá para inspecionar a imagem a partir do Linux durante o desenvolvimento. Um sistema de arquivos próprio pode vir depois.
+- Sistemas de arquivos: FAT32 na partição de boot (exigência do UEFI e do Raspberry Pi) e ext2 na partição do sistema, porque é simples, bem documentado e dá para inspecionar a imagem a partir do Linux durante o desenvolvimento. Um sistema de arquivos próprio pode vir depois.
