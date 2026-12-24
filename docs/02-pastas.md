@@ -24,7 +24,8 @@ upaon-os/
 │   ├── libupaon/            # chamadas de sistema e base para os programas
 │   ├── libupa/              # leitura, conferência e instalação de pacotes .upa
 │   ├── libterminal/         # cores, edição de linha e tabelas no terminal
-│   └── libtela/             # botões, listas, texto e animações para apps gráficos
+│   ├── libtela/             # botões, listas, texto e animações para apps gráficos
+│   └── libdriver/           # interface estável entre drivers e núcleo
 ├── sistema/                 # programas que rodam dentro do Upaon
 │   ├── farol/               # processo inicial e gerenciador de serviços
 │   ├── login/
@@ -37,10 +38,15 @@ upaon-os/
 │   ├── editar/              # editor de texto
 │   ├── vitral/              # compositor: junta as telas dos apps
 │   ├── entrada/             # toque, botões e controle remoto viram eventos comuns
-│   └── energia/             # bateria, suspensão e brilho
-├── perfis/
+│   ├── energia/             # bateria, suspensão e brilho
+│   └── arquipelago/         # integração entre aparelhos do mesmo usuário
+├── drivers/                 # drivers grandes que rodam como processos isolados (GPU, Wi-Fi)
+├── edicoes/
+│   ├── movel/               # tela inicial de toque, barra de status, sensores
 │   ├── tv/                  # interface de 10 pés e serviço de controle remoto
-│   └── movel/               # tela inicial de toque, barra de status, sensores
+│   ├── desktop/             # área de trabalho com janelas e barra de tarefas
+│   ├── tablet/              # tela grande de toque, dois apps lado a lado
+│   └── relogio/             # mostradores e notificações
 ├── pacotes/
 │   └── receitas/            # uma receita por pacote (como compilar e o que instalar)
 ├── imagem/
@@ -85,7 +91,7 @@ O Upaon não segue a árvore do Linux (`/usr`, `/etc`, `/var`). A ideia é que c
 │   ├── diario/              # registros de eventos
 │   ├── upa/                 # banco de pacotes instalados e cache de downloads
 │   └── servicos/            # dados dos serviços
-├── apps/                    # apps instalados, um por pasta (perfil gráfico)
+├── apps/                    # apps instalados, um por pasta
 │   └── zinidtech.calculadora/
 ├── dados/
 │   └── apps/<app>/          # dados de cada app; só o usuário daquele app lê

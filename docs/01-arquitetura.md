@@ -11,7 +11,7 @@ Este documento explica as decisões de base do Upaon e o motivo de cada uma.
 | **aarch64** | Celulares e TV boxes, o alvo principal do produto | QEMU `virt`, Raspberry Pi na TV, TV box Amlogic, PinePhone |
 | **x86_64** | Mini PCs usados como TV box, tablets e notebooks com tela de toque Intel/AMD, emuladores; e desenvolvimento mais rápido no próprio PC | QEMU `q35` (com aceleração KVM em PCs Linux), qualquer PC com UEFI |
 
-Detalhes do hardware, e do que não é realista, em [Celular e smart TV](07-celular-e-tv.md).
+Detalhes das plataformas, do hardware e do que não é realista, em [Plataformas](07-plataformas.md).
 
 ### Como o núcleo fica portável
 
@@ -38,7 +38,7 @@ Quando as duas não couberem no mesmo passo, a ordem é: aarch64 é a referênci
 
 ## 1.2 Tipo de núcleo
 
-**Monolítico modular.**
+**Monolítico modular, com os drivers grandes fora do núcleo.**
 
 | Tipo | Como funciona | Vantagem | Custo |
 |---|---|---|---|
@@ -51,7 +51,7 @@ Para um projeto de uma pessoa, o micronúcleo atrasa demais o primeiro terminal.
 1. Cada driver implementa uma interface (um *trait* em Rust), como `DispositivoDeBloco` ou `PlacaDeRede`. O núcleo nunca chama o driver direto.
 2. O Rust já impede a maior parte dos erros de memória dentro do núcleo, o que dá parte do isolamento que o micronúcleo daria.
 
-Se um dia valer a pena, um driver pode virar processo sem mudar quem o usa.
+Se um dia valer a pena, um driver pode virar processo sem mudar quem o usa. Isso já está previsto para os drivers enormes e de risco (GPU, Wi-Fi, Bluetooth), que rodam como processos isolados pela IOMMU. Detalhes, e como o mesmo núcleo serve do relógio ao computador, em [Núcleo para qualquer hardware](08-nucleo-e-drivers.md).
 
 ## 1.3 Linguagem
 
@@ -94,7 +94,7 @@ Firmware UEFI (EDK2 no QEMU e no Raspberry Pi, U-Boot nas TV boxes e no PinePhon
    └── Limine  (lê /boot/limine.conf, confere o hash do núcleo)
          └── nucleo.elf  (recebe mapa de memória, tela, árvore de dispositivos e o initrd)
                └── farol  (primeiro processo, PID 1)
-                     └── perfil: interface de TV ou de celular (e o shell mare para desenvolvimento)
+                     └── edição: interface de celular, TV, computador, tablet ou relógio (e o shell mare)
 ```
 
 - **Limine** foi escolhido porque já entrega o processador em modo 64 bits, com a MMU ligada, a tela configurada, o mapa de memória e a árvore de dispositivos. Isso pula semanas de trabalho de boot em assembly.
