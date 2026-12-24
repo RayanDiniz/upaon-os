@@ -11,7 +11,7 @@ Este documento explica as decisões de base do Upaon e o motivo de cada uma.
 | **aarch64** | Celulares e TV boxes, o alvo principal do produto | QEMU `virt`, Raspberry Pi na TV, TV box Amlogic, PinePhone |
 | **x86_64** | Mini PCs usados como TV box, tablets e notebooks com tela de toque Intel/AMD, emuladores; e desenvolvimento mais rápido no próprio PC | QEMU `q35` (com aceleração KVM em PCs Linux), qualquer PC com UEFI |
 
-Detalhes do hardware, e do que não é realista, em [Celular e smart TV](07-celular-e-tv.md).
+Detalhes das plataformas, do hardware e do que não é realista, em [Plataformas](07-plataformas.md).
 
 ### Como o núcleo fica portável
 
@@ -94,7 +94,7 @@ Firmware UEFI (EDK2 no QEMU e no Raspberry Pi, U-Boot nas TV boxes e no PinePhon
    └── Limine  (lê /boot/limine.conf, confere o hash do núcleo)
          └── nucleo.elf  (recebe mapa de memória, tela, árvore de dispositivos e o initrd)
                └── farol  (primeiro processo, PID 1)
-                     └── perfil: interface de TV ou de celular (e o shell mare para desenvolvimento)
+                     └── edição: interface de celular, TV, computador, tablet ou relógio (e o shell mare)
 ```
 
 - **Limine** foi escolhido porque já entrega o processador em modo 64 bits, com a MMU ligada, a tela configurada, o mapa de memória e a árvore de dispositivos. Isso pula semanas de trabalho de boot em assembly.

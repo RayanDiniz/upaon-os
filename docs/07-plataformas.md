@@ -1,16 +1,15 @@
-# 7. Celular e smart TV
+# 7. Plataformas
 
-O Upaon é um sistema para **smartphone e smart TV**, não para computador. Este documento junta o que esse foco muda: o hardware alvo, a camada de hardware, a tela, a entrada, a energia e o que é realista para um projeto de estudo.
+O Upaon é **um núcleo do qual se monta um sistema completo, com interface gráfica, para cada plataforma**: celular, smart TV, computador (desktop e notebook), tablet e relógio. Este documento junta o que isso exige: as edições, o hardware alvo, a camada de hardware, a tela, a entrada, a energia e o que é realista para um projeto de estudo.
 
-## 7.1 Um núcleo, dois perfis
+## 7.1 Um núcleo, uma edição por plataforma
 
 ```
-┌──────────────────────┐   ┌──────────────────────┐
-│  Upaon TV            │   │  Upaon Móvel         │   ← perfil: interface e serviços
-│  tela de 10 pés,     │   │  toque, bateria,     │
-│  controle remoto     │   │  sensores, rotação   │
-└──────────┬───────────┘   └───────────┬──────────┘
-           └─────────────┬─────────────┘
+┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐
+│ Upaon    │ │ Upaon    │ │ Upaon    │ │ Upaon    │ │ Upaon    │  ← edição: interface
+│ Móvel    │ │ TV       │ │ Desktop  │ │ Tablet   │ │ Relógio  │    e serviços próprios
+└────┬─────┘ └────┬─────┘ └────┬─────┘ └────┬─────┘ └────┬─────┘
+     └────────────┴──────┬─────┴────────────┴────────────┘
         ┌────────────────┴────────────────┐
         │  Base comum                     │   ← gráficos, apps, upa, rede, áudio
         ├─────────────────────────────────┤
@@ -22,9 +21,22 @@ O Upaon é um sistema para **smartphone e smart TV**, não para computador. Este
         └────────────────┴────────────────┘
 ```
 
-- O **núcleo**, a **base comum** e a **camada de hardware** são iguais para os dois.
-- O **perfil** é um conjunto de pacotes do `upa`: o `perfil-tv` traz a interface de TV e o serviço de controle remoto; o `perfil-movel` traz a interface de toque, o serviço de bateria e os sensores.
-- A mesma imagem de desenvolvimento roda no QEMU com qualquer perfil, escolhido no boot.
+- O **núcleo**, a **base comum** e a **camada de hardware** são iguais em todas as edições.
+- Cada **edição** é um conjunto de pacotes do `upa` (`edicao-movel`, `edicao-tv`, `edicao-desktop`, `edicao-tablet`, `edicao-relogio`) com a interface e os serviços daquela plataforma.
+- Os **apps** usam a mesma biblioteca `libtela`, que se adapta ao tamanho da tela e ao tipo de entrada. Um app bem feito roda em mais de uma edição sem mudar o código.
+- A mesma imagem de desenvolvimento roda no QEMU com qualquer edição, escolhida no boot.
+
+### O que cada edição exige
+
+| Edição | Tela e interface | Entrada | Energia | Peças específicas |
+|---|---|---|---|---|
+| **Móvel** (smartphone) | Tela pequena em pé, tela inicial com ícones, barra de status, rotação | Toque com vários dedos, botões, teclado na tela | Bateria, suspensão agressiva | Sensores, vibração, modem (avançado), câmera |
+| **TV** | Tela grande vista de longe (10 pés), navegação por foco | Controle remoto (HDMI-CEC, infravermelho, Bluetooth) | Modo de espera | Som pelo HDMI, decodificação de vídeo por hardware |
+| **Desktop** (computador e notebook) | Janelas sobrepostas, barra de tarefas, vários monitores | Teclado, mouse, touchpad | Ligado na tomada; no notebook, bateria, tampa e brilho | Drivers de PC: USB, armazenamento NVMe/SATA, áudio, impressora (avançado) |
+| **Tablet** | Tela grande de toque, duas janelas lado a lado, rotação | Toque, caneta, teclado acoplável | Bateria, suspensão | Reusa quase tudo da Móvel, com layout de tela grande |
+| **Relógio** | Tela muito pequena (redonda ou quadrada), mostradores, notificações | Toque, coroa ou botões | Bateria minúscula: tela sempre ligada em modo econômico, quase tudo dormindo | Sensores de saúde, Bluetooth com o celular |
+
+Ordem sugerida: as edições Móvel e TV vêm primeiro (Etapas 12 e 13), porque são o foco do produto. Depois vêm Desktop, Tablet e Relógio (Etapas 15 a 17).
 
 ## 7.2 Hardware alvo
 
@@ -34,13 +46,18 @@ O Upaon é um sistema para **smartphone e smart TV**, não para computador. Este
 | Primeira placa real | **Raspberry Pi 4 ou 5** ligado na TV por HDMI | Barato, muito documentado e já faz o papel de uma "TV box". Boot UEFI pelos projetos de firmware da comunidade. |
 | Smart TV de verdade | **TV box com chip Amlogic** (família S905) | É o hardware das TV boxes vendidas no Brasil, e boa parte dele tem documentação aberta graças ao Linux. Boot pelo U-Boot, que também oferece UEFI. |
 | Celular de verdade | **PinePhone ou PinePhone Pro** | Celulares feitos para sistemas alternativos, com esquemas e documentação públicos e bootloader liberado. |
-| x86_64 de verdade | **Mini PC ligado na TV** ou tablet Intel/AMD com UEFI | Boot por pendrive, sem nada travado. Bom para testar o perfil de TV fora do emulador. |
+| x86_64 de verdade | **Mini PC ligado na TV** ou tablet Intel/AMD com UEFI | Boot por pendrive, sem nada travado. Bom para testar a edição TV fora do emulador. |
+| Computador | **Qualquer PC ou notebook x86_64 com UEFI**, e notebooks ARM abertos como o Pinebook Pro | Boot por pendrive. A tela começa pelo modo gráfico que o UEFI deixa pronto, sem aceleração. |
+| Tablet | **PineTab 2** (ARM) ou tablet Intel/AMD com UEFI | Hardware documentado ou sem bootloader travado. |
+| Relógio | **QEMU com tela pequena** primeiro | Quase não há relógio aberto com processador que rode o Upaon (ver abaixo). |
 
 ### O que não é realista agora
 
 - **Celulares comuns (Samsung, Motorola, Xiaomi).** O bootloader costuma ser travado, e os drivers de tela, modem, câmera e GPU são fechados e sem documentação. Nem projetos grandes conseguem suporte completo.
 - **Smart TVs de marca (LG, Samsung, TCL).** Rodam sistemas travados de fábrica. O caminho é a TV box ligada na TV.
 - **Rodar apps de Android.** Exigiria reimplementar o Android inteiro. Os apps do Upaon serão feitos para o Upaon.
+- **Relógios comuns.** Relógios abertos e baratos, como o PineTime, usam microcontroladores sem MMU, que não rodam um núcleo como o do Upaon. Os relógios que poderiam rodar são travados e sem documentação. A edição Relógio começa no QEMU e espera um hardware aberto aparecer.
+- **Aceleração gráfica em PCs.** Os drivers de GPU da Intel, AMD e NVIDIA são enormes. No computador, a edição Desktop começa sem aceleração, desenhando no processador.
 
 ## 7.3 Arquiteturas
 
@@ -83,25 +100,30 @@ A linha de comando continua sendo a primeira meta: ela é a ferramenta de desenv
 
 1. **Compositor `vitral`**: o único programa que desenha direto na tela. Cada app desenha na sua própria área de memória, e o `vitral` junta tudo e manda para a tela 60 vezes por segundo.
 2. **Biblioteca de interface `libtela`**: botões, listas, texto, imagens, animações e foco, usada por todos os apps. Começa desenhando no processador e passa a usar a GPU quando houver driver.
-3. **Interface do perfil**:
+3. **Interface da edição**:
+   - **Móvel**: tela inicial com ícones, barra de status (bateria, sinal, hora), gestos, teclado na tela e rotação.
    - **TV**: interface de 10 pés (para ver do sofá), com fileiras de apps e conteúdo, navegação por foco com setas, OK e Voltar.
-   - **Celular**: tela inicial com ícones, barra de status (bateria, sinal, hora), gestos, teclado na tela e rotação.
+   - **Desktop**: área de trabalho com janelas que se movem e mudam de tamanho, barra de tarefas, menu de apps e atalhos de teclado.
+   - **Tablet**: a tela inicial da Móvel em tela grande, com dois apps lado a lado.
+   - **Relógio**: mostrador com a hora, notificações e apps de uma tela só, navegados por deslize ou coroa.
 
 ## 7.6 Entrada
 
-| Entrada | TV | Celular |
-|---|---|---|
-| Toque com vários dedos | Não | Sim |
-| Controle remoto | Infravermelho, HDMI-CEC (o controle da própria TV), Bluetooth | Não |
-| Botões físicos | Liga e desliga | Liga, volume |
-| Teclado na tela | Navegado pelo controle | Por toque |
-| Teclado e mouse USB/Bluetooth | Sim (útil para desenvolver) | Opcional |
+| Entrada | Móvel | TV | Desktop | Tablet | Relógio |
+|---|---|---|---|---|---|
+| Toque com vários dedos | Sim | Não | Em telas de toque | Sim | Sim |
+| Controle remoto | Não | Infravermelho, HDMI-CEC, Bluetooth | Não | Não | Não |
+| Teclado e mouse | Opcional | Opcional | Principal | Teclado acoplável | Não |
+| Touchpad | Não | Não | Notebook | Não | Não |
+| Caneta | Não | Não | Opcional | Sim | Não |
+| Botões físicos e coroa | Liga, volume | Liga | Liga | Liga, volume | Botões e coroa |
+| Teclado na tela | Por toque | Navegado pelo controle | Não | Por toque | Não |
 
-O serviço `entrada` traduz tudo para eventos comuns (tocar, mover foco, OK, Voltar, Início, volume) que os apps recebem. Um app de TV não precisa saber se a seta veio do infravermelho ou do HDMI-CEC.
+O serviço `entrada` traduz tudo para eventos comuns (tocar, clicar, mover foco, OK, Voltar, Início, volume) que os apps recebem. Um app não precisa saber se a seta veio do infravermelho, do HDMI-CEC ou do teclado.
 
 ## 7.7 Energia
 
-Essencial no celular e importante na TV (modo de espera):
+Essencial no celular, no tablet e no relógio, importante no notebook e na TV (modo de espera):
 
 - **Suspender e acordar**: desligar tela e processador, manter a memória, acordar pelo botão, alarme ou rede.
 - **Frequência do processador** sobe e desce conforme o uso (DVFS).

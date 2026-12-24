@@ -1,6 +1,6 @@
 # Upaon
 
-Upaon é o sistema operacional da ZinidTech para **smartphones e smart TVs**, escrito do zero. Não é Linux, não é Android e não usa o núcleo de nenhum dos dois.
+Upaon é o sistema operacional da ZinidTech, escrito do zero: **um núcleo do qual se monta um sistema completo, com interface gráfica, para cada plataforma**, começando por smartphones e smart TVs e depois computador, tablet e relógio. Não é Linux, não é Android e não usa o núcleo de nenhum dos dois.
 
 O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 
@@ -11,7 +11,7 @@ O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 | Decisão | Escolha | Por quê |
 |---|---|---|
 | Arquiteturas | **ARM64 (aarch64)** e **x86_64**, as duas testadas desde a Etapa 0 | ARM64 é o processador de celulares e TV boxes. x86_64 cobre mini PCs usados como TV box, tablets Intel/AMD e emuladores. |
-| Perfis | **Upaon TV** e **Upaon Móvel** sobre o mesmo núcleo | Muda só a interface e os serviços (controle remoto ou toque, bateria, sensores). |
+| Edições | **Móvel**, **TV**, **Desktop**, **Tablet** e **Relógio** sobre o mesmo núcleo | Muda só a interface e os serviços de cada plataforma. Móvel e TV vêm primeiro. |
 | Tipo de núcleo | **Monolítico modular** | É o caminho mais curto até um terminal funcionando. Os drivers ficam atrás de interfaces bem definidas, para poderem sair do núcleo no futuro. |
 | Linguagem | **Rust** (com um mínimo de assembly) | Evita a maior parte dos erros de memória que causam falhas de segurança em núcleos escritos em C. |
 | Carregador de boot | **Limine** | Funciona em aarch64 e x86_64 com UEFI, que o QEMU, os PCs, o Raspberry Pi, as TV boxes e o PinePhone oferecem (direto ou pelo U-Boot). |
@@ -28,7 +28,7 @@ O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 4. [Gerenciador de pacotes upa](docs/04-pacotes.md): formato, dependências, assinatura e repositório.
 5. [Segurança](docs/05-seguranca.md): usuários, permissões, proteção do núcleo e atualizações.
 6. [Etapas](docs/06-etapas.md): o roteiro, com um marco testável em cada etapa.
-7. [Celular e smart TV](docs/07-celular-e-tv.md): hardware alvo, camada de hardware, tela, entrada, energia e apps.
+7. [Plataformas](docs/07-plataformas.md): as edições (celular, TV, computador, tablet, relógio), o que cada uma exige, hardware alvo, tela, entrada, energia e apps.
 
 ## Como compilar e rodar
 

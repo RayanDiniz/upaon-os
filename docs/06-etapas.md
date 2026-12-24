@@ -2,7 +2,7 @@
 
 Cada etapa termina com um marco que dá para testar, nas duas arquiteturas (aarch64 e x86_64). Os testes rodam no QEMU sem janela, dentro do GitHub Actions, lendo o que o sistema escreve na serial. Uma etapa só começa depois da anterior aprovada.
 
-As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para os dois perfis. As etapas 10 a 14 trazem a parte gráfica, o hardware real e os perfis de TV e celular.
+As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas as edições. As etapas 10 a 14 trazem a parte gráfica, o hardware real e as edições TV e Móvel. As etapas 15 a 17 trazem as edições Desktop, Tablet e Relógio.
 
 ## Etapa 0 — Ambiente
 
@@ -87,7 +87,7 @@ As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para os doi
 - Drivers de serial, tela HDMI, cartão SD e USB (teclado e controle remoto USB).
 - **Marco:** o Raspberry Pi ligado na TV mostra a tela da ZinidTech e abre a calculadora com um controle ou teclado USB.
 
-## Etapa 12 — Perfil Upaon TV
+## Etapa 12 — Edição Upaon TV
 
 - Interface de 10 pés: fileiras de apps, navegação por foco, OK, Voltar e Início.
 - Controle remoto por HDMI-CEC (o controle da própria TV), infravermelho e Bluetooth.
@@ -95,7 +95,7 @@ As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para os doi
 - Modo de espera.
 - **Marco:** o controle remoto da TV navega pela interface do Upaon no Raspberry Pi, abre um app e toca um vídeo com som.
 
-## Etapa 13 — Perfil Upaon Móvel
+## Etapa 13 — Edição Upaon Móvel
 
 - Porte para o PinePhone: tela, toque, botões, bateria, suspensão.
 - Tela inicial de toque, barra de status, teclado na tela, rotação pelo acelerômetro.
@@ -109,6 +109,26 @@ As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para os doi
 - Loja de apps como interface gráfica do `upa`.
 - **Marco:** um app feito fora do repositório principal é publicado, instalado pela loja no QEMU, pede permissão de rede e funciona só depois do sim.
 
+## Etapa 15 — Edição Upaon Desktop
+
+- Área de trabalho com janelas, barra de tarefas, menu de apps e atalhos.
+- Drivers de PC: USB (teclado, mouse), NVMe e SATA, áudio HDA, tela pelo modo gráfico do UEFI.
+- No notebook: touchpad, bateria e tampa pelo ACPI, brilho da tela.
+- **Marco:** um PC x86_64 liga pelo pendrive na área de trabalho do Upaon, com dois apps em janelas que se movem pelo mouse.
+
+## Etapa 16 — Edição Upaon Tablet
+
+- Interface da Móvel com layout de tela grande e dois apps lado a lado.
+- Caneta e teclado acoplável.
+- **Marco:** no QEMU com tela grande de toque, e depois num PineTab 2, dois apps rodam lado a lado e a tela gira.
+
+## Etapa 17 — Edição Upaon Relógio
+
+- Interface de tela pequena: mostrador, notificações, apps de uma tela.
+- Energia no limite: tela em modo econômico, processador quase sempre dormindo.
+- Conexão com a edição Móvel por Bluetooth para notificações.
+- **Marco:** no QEMU com uma tela de 400×400, o mostrador mostra a hora e recebe uma notificação vinda de outro Upaon pela rede.
+
 ## Depois
 
 Mini PC x86_64 na TV, TV box Amlogic com decodificação de vídeo por hardware, Wi-Fi e Bluetooth nos aparelhos reais, câmera, chamadas pelo modem do celular, aceleração gráfica pela GPU. Cada um é um projeto do tamanho de várias etapas.
@@ -118,3 +138,4 @@ Mini PC x86_64 na TV, TV box Amlogic com decodificação de vídeo por hardware,
 - **Licença do código.** Sugestão: MIT ou Apache-2.0, as mais comuns em Rust. Enquanto não houver licença, ninguém pode reutilizar o código legalmente.
 - **Nomes dos comandos básicos.** O plano mantém os nomes do Unix (`ls`, `cp`). Dá para trocar por nomes em português, mas tutoriais e hábitos de quem vem do Linux deixam de servir.
 - **Primeiro aparelho real depois do Raspberry Pi.** O plano vai para TV primeiro (Etapa 12) e celular depois (Etapa 13), porque a TV precisa de menos drivers. Dá para inverter.
+- **Ordem das outras edições.** Desktop, Tablet e Relógio, nessa ordem, porque o Desktop aproveita o x86_64 e o Relógio depende de hardware que quase não existe aberto. Dá para trazer o Desktop para antes, se o computador ficar mais importante.

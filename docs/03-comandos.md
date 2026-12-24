@@ -1,6 +1,6 @@
 # 3. Aplicações e comandos do terminal
 
-O Upaon começa com tudo pela linha de comando. Num celular ou TV, quem usa vê a interface gráfica do perfil; o terminal fica para desenvolvimento e manutenção, pela serial ou pelo programa `ponte` (como o `adb shell` do Android). Aqui estão os programas do sistema, o que cada um faz e em que etapa ele entra.
+O Upaon começa com tudo pela linha de comando. Em qualquer edição, quem usa vê a interface gráfica; o terminal fica para desenvolvimento e manutenção, pela serial ou pelo programa `ponte` (como o `adb shell` do Android). Aqui estão os programas do sistema, o que cada um faz e em que etapa ele entra.
 
 Regra dos nomes: comandos básicos usam os nomes conhecidos do Unix, e as ferramentas próprias do Upaon usam nomes e subcomandos em português. Todo comando aceita `--ajuda`, e `ajuda <comando>` mostra o manual dele.
 
@@ -163,7 +163,7 @@ Editor de tela cheia simples, no estilo do nano: abre, edita, salva (`Ctrl+S`), 
 | `bateria` | Carga, estado do carregador e temperatura (celular) |
 | `eventos` | Mostra ao vivo os eventos de toque, botões e controle remoto, para testar drivers |
 | `apps` | Lista os apps instalados e as permissões de cada um; `apps permissao <app> camera nao` tira uma permissão |
-| `perfil` | Mostra o perfil em uso (tv ou movel) |
+| `edicao` | Mostra a edição em uso (movel, tv, desktop, tablet ou relogio) |
 
 ### `ponte` (no computador de desenvolvimento)
 
