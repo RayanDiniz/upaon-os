@@ -38,7 +38,7 @@ Quando as duas não couberem no mesmo passo, a ordem é: aarch64 é a referênci
 
 ## 1.2 Tipo de núcleo
 
-**Monolítico modular.**
+**Monolítico modular, com os drivers grandes fora do núcleo.**
 
 | Tipo | Como funciona | Vantagem | Custo |
 |---|---|---|---|
@@ -51,7 +51,7 @@ Para um projeto de uma pessoa, o micronúcleo atrasa demais o primeiro terminal.
 1. Cada driver implementa uma interface (um *trait* em Rust), como `DispositivoDeBloco` ou `PlacaDeRede`. O núcleo nunca chama o driver direto.
 2. O Rust já impede a maior parte dos erros de memória dentro do núcleo, o que dá parte do isolamento que o micronúcleo daria.
 
-Se um dia valer a pena, um driver pode virar processo sem mudar quem o usa.
+Se um dia valer a pena, um driver pode virar processo sem mudar quem o usa. Isso já está previsto para os drivers enormes e de risco (GPU, Wi-Fi, Bluetooth), que rodam como processos isolados pela IOMMU. Detalhes, e como o mesmo núcleo serve do relógio ao computador, em [Núcleo para qualquer hardware](08-nucleo-e-drivers.md).
 
 ## 1.3 Linguagem
 

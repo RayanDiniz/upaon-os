@@ -2,7 +2,7 @@
 
 Cada etapa termina com um marco que dá para testar, nas duas arquiteturas (aarch64 e x86_64). Os testes rodam no QEMU sem janela, dentro do GitHub Actions, lendo o que o sistema escreve na serial. Uma etapa só começa depois da anterior aprovada.
 
-As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas as edições. As etapas 10 a 14 trazem a parte gráfica, o hardware real e as edições TV e Móvel. As etapas 15 a 17 trazem as edições Desktop, Tablet e Relógio.
+As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas as edições. As etapas 10 a 14 trazem a parte gráfica, o hardware real e as edições TV e Móvel. As etapas 15 a 17 trazem as edições Desktop, Tablet e Relógio, e as 18 a 20 a integração, a aceleração gráfica e o Desktop como estação de desenvolvimento.
 
 ## Etapa 0 — Ambiente
 
@@ -129,9 +129,30 @@ As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas 
 - Conexão com a edição Móvel por Bluetooth para notificações.
 - **Marco:** no QEMU com uma tela de 400×400, o mostrador mostra a hora e recebe uma notificação vinda de outro Upaon pela rede.
 
+## Etapa 18 — Arquipélago (integração entre aparelhos)
+
+- Identidade de cada aparelho, pareamento por código e descoberta na rede local.
+- Área de transferência, notificações e envio de arquivos entre aparelhos.
+- Celular como controle remoto da TV.
+- **Marco:** dois Upaon no QEMU (um Móvel e um Desktop) se pareiam; um texto copiado num é colado no outro, e uma notificação do Móvel aparece no Desktop.
+
+## Etapa 19 — Aceleração gráfica (GPU)
+
+- Parte do núcleo para GPU como processo de driver isolado: memória da GPU, envio de comandos, tela.
+- Mesa por cima, para Vulkan e OpenGL, começando pelo Raspberry Pi (V3D), depois Intel, AMD e Mali.
+- Decodificação de vídeo por hardware.
+- **Marco:** o compositor `vitral` desenha pela GPU no Raspberry Pi e num PC Intel, e um vídeo em 1080p toca sem pesar no processador.
+
+## Etapa 20 — Desktop como estação de desenvolvimento
+
+- Compilador Rust e o SDK do Upaon rodando dentro do próprio Upaon.
+- Editor de código, terminal, e emuladores das edições Móvel, TV e Relógio.
+- Servidores básicos (web e arquivos) como serviços do `farol`.
+- **Marco:** no Desktop do Upaon, um app é escrito, compilado para aarch64 e x86_64 e instalado num celular Upaon pelo Arquipélago.
+
 ## Depois
 
-Mini PC x86_64 na TV, TV box Amlogic com decodificação de vídeo por hardware, Wi-Fi e Bluetooth nos aparelhos reais, câmera, chamadas pelo modem do celular, aceleração gráfica pela GPU. Cada um é um projeto do tamanho de várias etapas.
+Mini PC x86_64 na TV, TV box Amlogic, Wi-Fi e Bluetooth nos aparelhos reais, câmera, chamadas pelo modem do celular, GPUs NVIDIA e Adreno. Cada um é um projeto do tamanho de várias etapas.
 
 ## Decisões em aberto
 

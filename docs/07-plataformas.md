@@ -28,13 +28,15 @@ O Upaon é **um núcleo do qual se monta um sistema completo, com interface grá
 
 ### O que cada edição exige
 
-| Edição | Tela e interface | Entrada | Energia | Peças específicas |
-|---|---|---|---|---|
-| **Móvel** (smartphone) | Tela pequena em pé, tela inicial com ícones, barra de status, rotação | Toque com vários dedos, botões, teclado na tela | Bateria, suspensão agressiva | Sensores, vibração, modem (avançado), câmera |
-| **TV** | Tela grande vista de longe (10 pés), navegação por foco | Controle remoto (HDMI-CEC, infravermelho, Bluetooth) | Modo de espera | Som pelo HDMI, decodificação de vídeo por hardware |
-| **Desktop** (computador e notebook) | Janelas sobrepostas, barra de tarefas, vários monitores | Teclado, mouse, touchpad | Ligado na tomada; no notebook, bateria, tampa e brilho | Drivers de PC: USB, armazenamento NVMe/SATA, áudio, impressora (avançado) |
-| **Tablet** | Tela grande de toque, duas janelas lado a lado, rotação | Toque, caneta, teclado acoplável | Bateria, suspensão | Reusa quase tudo da Móvel, com layout de tela grande |
-| **Relógio** | Tela muito pequena (redonda ou quadrada), mostradores, notificações | Toque, coroa ou botões | Bateria minúscula: tela sempre ligada em modo econômico, quase tudo dormindo | Sensores de saúde, Bluetooth com o celular |
+| Edição | Papel | Tela e interface | Entrada | Energia | Peças específicas |
+|---|---|---|---|---|---|
+| **Desktop** (computador e notebook) | **A mais completa**: desenvolver, criar e editar (código, imagem, vídeo, áudio), servidores, e construir e testar apps para todas as outras edições | Janelas sobrepostas, barra de tarefas, vários monitores | Teclado, mouse, touchpad | Ligado na tomada; no notebook, bateria, tampa e brilho | Drivers de PC: USB, NVMe/SATA, áudio, GPU Intel/AMD, impressora (avançado) |
+| **Móvel** (smartphone) | Leve e prática: comunicação, fotos, apps do dia a dia | Tela pequena em pé, tela inicial com ícones, barra de status, rotação | Toque com vários dedos, botões, teclado na tela | Bateria, suspensão agressiva | Sensores, vibração, modem (avançado), câmera |
+| **TV** | Leve e prática: assistir, ouvir, jogos simples | Tela grande vista de longe (10 pés), navegação por foco | Controle remoto (HDMI-CEC, infravermelho, Bluetooth) | Modo de espera | Som pelo HDMI, decodificação de vídeo por hardware |
+| **Tablet** | Prática, com mais espaço: leitura, desenho, estudo | Tela grande de toque, duas janelas lado a lado, rotação | Toque, caneta, teclado acoplável | Bateria, suspensão | Reusa quase tudo da Móvel, com layout de tela grande |
+| **Relógio** | A mais leve: hora, notificações, saúde, atalhos para o celular | Tela muito pequena (redonda ou quadrada), mostradores, notificações | Toque, coroa ou botões | Bateria minúscula: tela sempre ligada em modo econômico, quase tudo dormindo | Sensores de saúde, Bluetooth com o celular |
+
+O Desktop é a edição completa, onde se trabalha e se cria, inclusive os apps das outras edições. Celular, TV, tablet e relógio são leves e eficientes: só o necessário fica ligado, e o núcleo de cada uma é compilado sem o que ela não usa (seção 8.1).
 
 Ordem sugerida: as edições Móvel e TV vêm primeiro (Etapas 12 e 13), porque são o foco do produto. Depois vêm Desktop, Tablet e Relógio (Etapas 15 a 17).
 
@@ -140,4 +142,28 @@ Essencial no celular, no tablet e no relógio, importante no notebook e na TV (m
 
 ## 7.9 Desenvolver para um aparelho real
 
-O programa `ponte`, que roda no computador de desenvolvimento, conecta ao aparelho pela rede ou pelo USB e abre o shell `mare` remoto, copia arquivos e instala pacotes. É o equivalente ao `adb` do Android.
+O programa `ponte`, que roda no computador de desenvolvimento, conecta ao aparelho pela rede ou pelo USB e abre o shell `mare` remoto, copia arquivos e instala pacotes. É o equivalente ao `adb` do Android. Quando o Desktop do Upaon estiver pronto, o `ponte` vem com ele, junto com emuladores das outras edições.
+
+## 7.10 Integração entre aparelhos: Arquipélago
+
+Cada aparelho do usuário é uma ilha, e juntos formam um arquipélago. A ideia é que usar vários aparelhos Upaon seja tão simples quanto usar um só.
+
+| O que o usuário faz | Como funciona |
+|---|---|
+| Liga um aparelho novo | Entra com a mesma conta Upaon, ou aproxima de um aparelho já seu e confirma um código. O aparelho entra no Arquipélago. |
+| Copia no celular e cola no computador | Área de transferência compartilhada. |
+| Recebe notificação | Aparece no relógio, no celular e no computador; responder num some dos outros. |
+| Manda um arquivo | Arrasta para o nome do aparelho; vai direto pela rede local, sem nuvem. |
+| Continua de onde parou | Abre no tablet o documento ou vídeo que estava no celular, no mesmo ponto. |
+| Usa o celular como controle | O celular vira controle remoto e teclado da TV. |
+| Instala um app | Escolhe em quais aparelhos instalar, a partir de qualquer um deles. |
+| Desenvolve um app no Desktop | Compila para todas as edições e manda para o celular ou a TV de teste com um clique. |
+
+O que isso pede do núcleo, e por isso entra no desenho desde já:
+- **Identidade do aparelho**: cada aparelho tem um par de chaves gerado no primeiro boot, guardado num lugar que só o núcleo lê. Os aparelhos do mesmo usuário confiam uns nos outros por essas chaves, sem senha trafegando.
+- **Canais que atravessam a rede**: a comunicação entre programas (canais e serviços) usa o mesmo formato dentro do aparelho e entre aparelhos. Um app pede "o serviço de notificações do Arquipélago" e não precisa saber se ele está no mesmo aparelho ou no celular ao lado.
+- **Descoberta na rede local** (mDNS) e conexão direta e criptografada entre aparelhos.
+- **Mesmo formato de app e mesmas chamadas de sistema** em todas as edições (seção 8.1), com pacotes `.upa` para aarch64 e x86_64.
+- **Permissões**: um app só usa o Arquipélago se o usuário permitir, como qualquer outra permissão.
+
+Na Etapa 18 o Arquipélago ganha forma; antes disso, as etapas de rede e de apps já deixam as peças prontas.
