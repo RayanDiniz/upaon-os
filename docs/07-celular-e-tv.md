@@ -5,19 +5,21 @@ O Upaon é um sistema para **smartphone e smart TV**, não para computador. Este
 ## 7.1 Um núcleo, dois perfis
 
 ```
-┌────────────────────┐   ┌────────────────────┐
-│  Upaon TV          │   │  Upaon Móvel       │   ← perfil: interface e serviços
-│  tela de 10 pés,   │   │  toque, bateria,   │
-│  controle remoto   │   │  sensores, rotação │
-└─────────┬──────────┘   └──────────┬─────────┘
-          └────────────┬────────────┘
-        ┌──────────────┴──────────────┐
-        │  Base comum                  │   ← gráficos, apps, upa, rede, áudio
-        ├──────────────────────────────┤
-        │  Camada de hardware (HAL)    │   ← interfaces de tela, toque, energia...
-        ├──────────────────────────────┤
-        │  Núcleo Upaon (aarch64, x86_64)│
-        └──────────────────────────────┘
+┌──────────────────────┐   ┌──────────────────────┐
+│  Upaon TV            │   │  Upaon Móvel         │   ← perfil: interface e serviços
+│  tela de 10 pés,     │   │  toque, bateria,     │
+│  controle remoto     │   │  sensores, rotação   │
+└──────────┬───────────┘   └───────────┬──────────┘
+           └─────────────┬─────────────┘
+        ┌────────────────┴────────────────┐
+        │  Base comum                     │   ← gráficos, apps, upa, rede, áudio
+        ├─────────────────────────────────┤
+        │  Camada de hardware (HAL)       │   ← interfaces de tela, toque, energia...
+        ├─────────────────────────────────┤
+        │  Núcleo Upaon                   │
+        ├────────────────┬────────────────┤
+        │  arq/aarch64   │  arq/x86_64    │   ← o que depende do processador
+        └────────────────┴────────────────┘
 ```
 
 - O **núcleo**, a **base comum** e a **camada de hardware** são iguais para os dois.
