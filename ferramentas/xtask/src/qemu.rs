@@ -1,7 +1,7 @@
 //! Roda o Upaon no QEMU, com firmware UEFI (OVMF).
 
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -69,21 +69,8 @@ pub fn rodar(arq: Arq, iso: &Path) -> Result<(), String> {
     executar(&mut cmd).map_err(|e| format!("{e}\nO QEMU está instalado? {}", arq.dica_instalacao()))
 }
 
-/// Liga o Upaon sem janela e espera a frase de início na serial.
-pub fn testar_boot(arq: Arq, iso: &Path) -> Result<(), String> {
-    let mut cmd = comando(arq, iso)?;
-    cmd.args(["-display", "none", "-monitor", "none", "-serial", "stdio"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped());
-    let mut qemu = cmd.spawn().map_err(|e| {
-        format!(
-            "não consegui abrir o {}: {e}\nInstale: {}",
-            arq.qemu(),
-            arq.dica_instalacao()
-        )
-    })?;
-
-    let saida = qemu.stdout.take().expect("stdout do QEMU");
+/// Lê as linhas da serial do QEMU numa thread e entrega por um canal.
+fn ler_linhas(saida: impl std::io::Read + Send + 'static) -> mpsc::Receiver<String> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         for linha in BufReader::new(saida).lines().map_while(Result::ok) {
@@ -92,35 +79,82 @@ pub fn testar_boot(arq: Arq, iso: &Path) -> Result<(), String> {
             }
         }
     });
+    rx
+}
 
+/// Espera uma linha com `esperado` na serial. Pânico ou fim do QEMU viram erro.
+fn esperar(rx: &mpsc::Receiver<String>, esperado: &str, limite: Duration) -> Result<(), String> {
     let comeco = Instant::now();
-    let resultado = loop {
-        let restante = TEMPO_LIMITE.saturating_sub(comeco.elapsed());
+    loop {
+        let restante = limite.saturating_sub(comeco.elapsed());
         match rx.recv_timeout(restante) {
             Ok(linha) => {
-                let linha = linha.trim_end_matches('\r');
-                let legivel = sem_codigos_de_terminal(linha);
+                let legivel = sem_codigos_de_terminal(linha.trim_end_matches('\r'));
                 if !legivel.trim().is_empty() {
                     println!("  serial | {legivel}");
                 }
                 if legivel.contains(SINAL_PANICO) {
-                    break Err("o boot entrou em pânico (veja a serial acima)".to_string());
+                    return Err("o Upaon entrou em pânico (veja a serial acima)".to_string());
                 }
-                if legivel.contains(SINAL_INICIADO) {
-                    break Ok(());
+                if legivel.contains(esperado) {
+                    return Ok(());
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                break Err(format!(
-                    "o Upaon não escreveu \"{SINAL_INICIADO}\" em {} segundos",
-                    TEMPO_LIMITE.as_secs()
+                return Err(format!(
+                    "o Upaon não escreveu \"{esperado}\" em {} segundos",
+                    limite.as_secs()
                 ));
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                break Err("o QEMU fechou antes do Upaon iniciar".to_string());
+                return Err(format!("o QEMU fechou antes de aparecer \"{esperado}\""));
             }
         }
+    }
+}
+
+/// Liga o Upaon sem janela e testa pela serial: espera o início, pede `ver`
+/// e confere a resposta, e manda `desligar` e confere que o QEMU fecha.
+pub fn testar_boot(arq: Arq, iso: &Path) -> Result<(), String> {
+    let mut cmd = comando(arq, iso)?;
+    cmd.args(["-display", "none", "-monitor", "none", "-serial", "stdio"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped());
+    let mut qemu = cmd.spawn().map_err(|e| {
+        format!(
+            "não consegui abrir o {}: {e}\nInstale: {}",
+            arq.qemu(),
+            arq.dica_instalacao()
+        )
+    })?;
+    let mut entrada = qemu.stdin.take().expect("stdin do QEMU");
+    let rx = ler_linhas(qemu.stdout.take().expect("stdout do QEMU"));
+
+    let mut digitar = |texto: &str| -> Result<(), String> {
+        entrada
+            .write_all(texto.as_bytes())
+            .and_then(|_| entrada.flush())
+            .map_err(|e| format!("não consegui escrever na serial do QEMU: {e}"))
     };
+
+    let resultado = (|| {
+        esperar(&rx, SINAL_INICIADO, TEMPO_LIMITE)?;
+        // Dá tempo para o prompt aparecer antes de digitar.
+        std::thread::sleep(Duration::from_millis(500));
+        digitar("ver\r")?;
+        esperar(&rx, &format!("arquitetura: {arq}"), Duration::from_secs(20))?;
+        esperar(&rx, "tela: ", Duration::from_secs(5))?;
+        digitar("desligar\r")?;
+        esperar(&rx, "Desligando", Duration::from_secs(20))?;
+        let comeco = Instant::now();
+        while comeco.elapsed() < Duration::from_secs(20) {
+            if let Ok(Some(_)) = qemu.try_wait() {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        Err("o comando desligar não fechou o QEMU em 20 segundos".to_string())
+    })();
 
     let _ = qemu.kill();
     let _ = qemu.wait();

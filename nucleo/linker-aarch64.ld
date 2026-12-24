@@ -1,7 +1,7 @@
 /* Layout do núcleo do Upaon em aarch64.
  * O Limine carrega o núcleo na metade alta do espaço de endereços. */
 OUTPUT_FORMAT(elf64-littleaarch64)
-ENTRY(inicio)
+ENTRY(upaon_entrada_aarch64)
 
 PHDRS
 {

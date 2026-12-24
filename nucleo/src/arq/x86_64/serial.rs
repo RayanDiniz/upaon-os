@@ -15,7 +15,7 @@ pub fn iniciar() {
         porta::escrever_u8(COM1 + 1, 0x00);
         porta::escrever_u8(COM1 + 3, 0x03); // 8 bits, sem paridade, 1 bit de parada
         porta::escrever_u8(COM1 + 2, 0xC7); // liga e limpa as filas
-        porta::escrever_u8(COM1 + 4, 0x03); // DTR e RTS ligados
+        porta::escrever_u8(COM1 + 4, 0x0B); // DTR, RTS e OUT2 (libera a interrupção)
     }
 }
 
@@ -28,5 +28,24 @@ pub fn escrever_byte(byte: u8) {
             core::hint::spin_loop();
         }
         porta::escrever_u8(COM1, byte);
+    }
+}
+
+/// Liga a interrupção de "byte recebido" (IRQ 4).
+pub fn ligar_recepcao() {
+    // SEGURANÇA: registro de interrupções da COM1; o bit 0 liga a
+    // interrupção de dado recebido.
+    unsafe { porta::escrever_u8(COM1 + 1, 0x01) };
+}
+
+/// Lê todos os bytes que chegaram e põe na fila de entrada. Chamada pela
+/// interrupção da serial.
+pub fn ao_receber() {
+    // SEGURANÇA: o bit 0 do registro de estado (COM1 + 5) indica que há
+    // byte para ler no registro de dados (COM1).
+    unsafe {
+        while porta::ler_u8(COM1 + 5) & 0x01 != 0 {
+            crate::entrada::colocar(porta::ler_u8(COM1));
+        }
     }
 }

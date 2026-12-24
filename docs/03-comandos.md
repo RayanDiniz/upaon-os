@@ -176,4 +176,4 @@ Editor de tela cheia simples, no estilo do nano: abre, edita, salva (`Ctrl+S`), 
 
 ## 3.5 Monitor do núcleo (só na Etapa 1)
 
-Antes de existirem processos, o próprio núcleo mostra um prompt `upaon>` com poucos comandos: `ajuda`, `ver`, `mem`, `limpar`, `eco`, `reiniciar` e `desligar`. Ele serve para provar que tela, teclado e interrupções funcionam. Quando o `mare` ficar pronto, na Etapa 4, o monitor só aparece se o sistema não achar o `farol`.
+Antes de existirem processos, o próprio núcleo mostra um prompt `upaon>` com poucos comandos: `ajuda`, `ver`, `mem`, `tempo`, `eco`, `limpar`, `reiniciar` e `desligar`. Ele serve para provar que tela, teclado e interrupções funcionam. Quando o `mare` ficar pronto, na Etapa 4, o monitor só aparece se o sistema não achar o `farol`.

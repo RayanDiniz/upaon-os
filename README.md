@@ -4,7 +4,7 @@ Upaon é o sistema operacional da ZinidTech para **smartphones e smart TVs**, es
 
 O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 
-> **Situação:** projeto de estudo. Etapa 0: o núcleo liga no QEMU em aarch64 e x86_64 e avisa pela serial.
+> **Situação:** projeto de estudo. Etapa 1: o Upaon liga no QEMU em aarch64 e x86_64, mostra a tela da ZinidTech e abre o prompt `upaon>`.
 
 ## O plano em uma página
 
@@ -41,19 +41,19 @@ Precisa de Linux, macOS ou Windows com WSL, e de:
 
 ```
 cargo xtask compilar                # gera target/upaon/upaon-aarch64.iso e upaon-x86_64.iso
-cargo xtask rodar                   # abre o Upaon em aarch64 no QEMU; as mensagens aparecem no terminal
-cargo xtask rodar --arq x86_64      # o mesmo, em x86_64
+cargo xtask rodar                   # abre o Upaon em aarch64 no QEMU; digite os comandos no terminal
+cargo xtask rodar --arq x86_64      # o mesmo, em x86_64; dá para digitar também na janela do QEMU
 cargo xtask testar                  # roda os testes e liga as duas arquiteturas no QEMU sem janela
 cargo xtask verificar               # formatação e clippy
 ```
 
 Na primeira vez, o `xtask` baixa o Limine 12.12.0 do GitHub e confere o hash SHA-256 antes de usar.
 
-As imagens desta etapa são só UEFI.
+As imagens desta etapa são só UEFI. No `rodar`, o prompt aparece na janela do QEMU e no terminal ao mesmo tempo; no ARM, por enquanto, só se digita pelo terminal.
 
-## Primeira meta
+## Próxima meta
 
-Ligar no QEMU, mostrar a tela da ZinidTech e abrir um prompt onde dá para digitar comandos simples. Detalhes na [Etapa 1](docs/06-etapas.md#etapa-1--ligar-e-mostrar-um-prompt).
+Etapa 2: gerenciador de memória, tela de erro do núcleo e leitura da árvore de dispositivos e do ACPI. Detalhes nas [etapas](docs/06-etapas.md#etapa-2--memória-e-erros).
 
 ## Para estudar
 
