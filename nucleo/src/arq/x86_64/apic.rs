@@ -6,7 +6,6 @@
 //! ExtINT), as interrupções do 8259 nunca chegam. O APIC completo, com
 //! temporizador próprio e I/O APIC, entra na Etapa 3.
 
-use core::arch::asm;
 use core::ptr;
 
 /// Registro de "vetor espúrio": o bit 8 liga o APIC.
@@ -17,16 +16,6 @@ const LVT_LINT0: usize = 0x350;
 const LVT_LINT1: usize = 0x360;
 const MODO_EXTINT: u32 = 0b111 << 8;
 const MODO_NMI: u32 = 0b100 << 8;
-
-/// Endereço físico do APIC local, lido do MSR IA32_APIC_BASE.
-pub fn endereco_fisico() -> u64 {
-    let (baixo, alto): (u32, u32);
-    // SEGURANÇA: só lê o MSR 0x1B (IA32_APIC_BASE).
-    unsafe {
-        asm!("rdmsr", in("ecx") 0x1Bu32, out("eax") baixo, out("edx") alto, options(nomem, nostack))
-    };
-    ((alto as u64) << 32 | baixo as u64) & 0x000F_FFFF_FFFF_F000
-}
 
 fn escrever(base: u64, registro: usize, valor: u32) {
     // SEGURANÇA: `base` é o APIC local, mapeado como memória de dispositivo.

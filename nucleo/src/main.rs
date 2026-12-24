@@ -1,27 +1,40 @@
 //! Núcleo do Upaon.
 //!
-//! Etapa 1: o Limine carrega o núcleo, que liga a serial e a tela, desenha
-//! a abertura da ZinidTech, liga as interrupções e o relógio e abre o
-//! monitor com o prompt `upaon>`. Compila para aarch64 e x86_64.
+//! Etapa 2: o Limine carrega o núcleo, que liga a tela, lê o hardware (pela
+//! árvore de dispositivos no ARM e pelo ACPI no x86_64), monta o próprio
+//! gerenciador de memória (páginas físicas, tabelas de páginas e heap),
+//! liga os dispositivos e as interrupções e abre o monitor com o prompt
+//! `upaon>`. Um erro grave mostra a tela de erro em vez de travar.
 
 #![no_std]
 #![no_main]
 
+extern crate alloc;
+
+#[cfg(target_arch = "x86_64")]
+mod acpi;
 mod arq;
 mod console;
+#[cfg(target_arch = "aarch64")]
+mod dt;
 mod entrada;
 mod memoria;
 mod monitor;
 mod tela;
 mod tempo;
+mod testes;
+mod texto;
 mod trava;
+mod uma_vez;
 
+use core::fmt::Write;
 use core::panic::PanicInfo;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use limine::BaseRevision;
 use limine::request::{
-    BootloaderInfoRequest, ExecutableAddressRequest, FramebufferRequest, HhdmRequest,
-    MemoryMapRequest, RequestsEndMarker, RequestsStartMarker,
+    BootloaderInfoRequest, DeviceTreeBlobRequest, ExecutableAddressRequest, FramebufferRequest,
+    HhdmRequest, MemoryMapRequest, RequestsEndMarker, RequestsStartMarker, RsdpRequest,
 };
 
 /// Versão do Upaon, vinda do `Cargo.toml` do workspace.
@@ -51,7 +64,15 @@ static QUADRO: FramebufferRequest = FramebufferRequest::new();
 
 #[used]
 #[unsafe(link_section = ".pedidos_limine")]
-pub static MAPA_MEMORIA: MemoryMapRequest = MemoryMapRequest::new();
+static MAPA_MEMORIA: MemoryMapRequest = MemoryMapRequest::new();
+
+#[used]
+#[unsafe(link_section = ".pedidos_limine")]
+static ARVORE_DISPOSITIVOS: DeviceTreeBlobRequest = DeviceTreeBlobRequest::new();
+
+#[used]
+#[unsafe(link_section = ".pedidos_limine")]
+static RSDP: RsdpRequest = RsdpRequest::new();
 
 #[used]
 #[unsafe(link_section = ".pedidos_limine_inicio")]
@@ -61,30 +82,84 @@ static _INICIO_PEDIDOS: RequestsStartMarker = RequestsStartMarker::new();
 #[unsafe(link_section = ".pedidos_limine_fim")]
 static _FIM_PEDIDOS: RequestsEndMarker = RequestsEndMarker::new();
 
+/// O que o carregador entregou e a arquitetura usa para ler o hardware.
+pub struct Inicio {
+    pub deslocamento_hhdm: u64,
+    pub arvore_dispositivos: Option<*const u8>,
+    pub rsdp: Option<*const u8>,
+}
+
 /// Ponto de entrada. O Limine pula para cá já em modo 64 bits.
 #[unsafe(no_mangle)]
 extern "C" fn inicio() -> ! {
-    let Some(endereco) = ENDERECO_NUCLEO.get_response() else {
-        arq::parar();
-    };
-    let Some(hhdm) = HHDM.get_response() else {
-        arq::parar();
-    };
-    let (fisico, virtual_) = (endereco.physical_base(), endereco.virtual_base());
-    arq::iniciar(move |v| v - virtual_ + fisico, hhdm.offset());
+    arq::iniciar_cedo();
 
     if !REVISAO_BASE.is_supported() {
         logln!("Erro: esta versão do Limine não suporta a revisão do protocolo usada pelo núcleo.");
         arq::parar();
     }
+    let (Some(endereco), Some(hhdm), Some(mapa)) = (
+        ENDERECO_NUCLEO.get_response(),
+        HHDM.get_response(),
+        MAPA_MEMORIA.get_response(),
+    ) else {
+        logln!("Erro: o Limine não respondeu os pedidos básicos do núcleo.");
+        arq::parar();
+    };
+    let deslocamento_hhdm = hhdm.offset();
+    // Endereços que o Limine dá como físicos ou já no mapa direto.
+    let no_mapa_direto = |endereco: u64| {
+        if endereco < deslocamento_hhdm {
+            endereco + deslocamento_hhdm
+        } else {
+            endereco
+        }
+    };
 
-    iniciar_tela();
+    let tela = iniciar_tela();
 
     logln!("Upaon {VERSAO} ({})", arq::NOME);
     if let Some(carregador) = carregador() {
         logln!("Carregado por {carregador}");
     }
 
+    let info = Inicio {
+        deslocamento_hhdm,
+        arvore_dispositivos: ARVORE_DISPOSITIVOS
+            .get_response()
+            .map(|r| no_mapa_direto(r.dtb_ptr() as u64) as *const u8),
+        rsdp: RSDP
+            .get_response()
+            .map(|r| no_mapa_direto(r.address() as u64) as *const u8),
+    };
+    if let Err(erro) = arq::descobrir(&info) {
+        panic!("não consegui ler o hardware: {erro}");
+    }
+    let hardware = arq::hardware();
+    logln!(
+        "Hardware lido {}: {}, {} processador(es)",
+        hardware.origem,
+        hardware.maquina,
+        hardware.processadores
+    );
+
+    memoria::iniciar(
+        mapa.entries(),
+        deslocamento_hhdm,
+        memoria::Imagem {
+            virtual_: endereco.virtual_base(),
+            fisico: endereco.physical_base(),
+        },
+        tela.as_slice(),
+    );
+    let resumo = memoria::resumo();
+    logln!(
+        "Memória: {} MiB, {} MiB livres; tabelas de páginas do Upaon em uso",
+        resumo.total >> 20,
+        resumo.livre >> 20
+    );
+
+    arq::iniciar_dispositivos();
     arq::ligar_interrupcoes();
     logln!("Upaon iniciado");
 
@@ -110,13 +185,11 @@ impl core::fmt::Display for CarregadorInfo {
     }
 }
 
-fn iniciar_tela() {
-    let Some(resposta) = QUADRO.get_response() else {
-        return;
-    };
-    let Some(quadro) = resposta.framebuffers().next() else {
-        return;
-    };
+/// Liga a tela e devolve a região física dela, para o gerenciador de
+/// memória manter o mapa.
+fn iniciar_tela() -> Option<memoria::Regiao> {
+    let quadro = QUADRO.get_response()?.framebuffers().next()?;
+    let deslocamento_hhdm = HHDM.get_response()?.offset();
     tela::iniciar(tela::Quadro {
         endereco: quadro.addr(),
         largura: quadro.width() as usize,
@@ -127,10 +200,40 @@ fn iniciar_tela() {
         deslocamento_g: quadro.green_mask_shift(),
         deslocamento_b: quadro.blue_mask_shift(),
     });
+    Some(memoria::Regiao {
+        fisico: quadro.addr() as u64 - deslocamento_hhdm,
+        tamanho: quadro.pitch() * quadro.height(),
+        tipo: memoria::Tipo::Tela,
+    })
 }
 
+/// Erro grave: registra na serial, mostra a tela de erro e para.
 #[panic_handler]
 fn panico(info: &PanicInfo) -> ! {
+    static EM_PANICO: AtomicBool = AtomicBool::new(false);
+    arq::desligar_interrupcoes();
+    if EM_PANICO.swap(true, Ordering::Relaxed) {
+        // Erro dentro do tratamento de erro: só para.
+        console::escrever_panico(format_args!("\nPANICO de novo, durante a tela de erro.\n"));
+        arq::parar();
+    }
     console::escrever_panico(format_args!("\nPANICO no núcleo: {info}\n"));
+
+    let mut mensagem = texto::TextoFixo::<512>::new();
+    let _ = write!(mensagem, "{}", info.message());
+    let mut local = texto::TextoFixo::<160>::new();
+    if let Some(l) = info.location() {
+        let _ = write!(local, "{}, linha {}", l.file(), l.line());
+    }
+    let mut rodape = texto::TextoFixo::<256>::new();
+    let segundos = tempo::tiques() / tempo::TIQUES_POR_SEGUNDO;
+    let _ = write!(
+        rodape,
+        "Upaon {VERSAO} ({}), ligado há {segundos}s.\nO registro completo foi para a serial. \
+         Desligue e ligue o aparelho de novo.",
+        arq::NOME
+    );
+    tela::tela_de_erro(mensagem.como_str(), local.como_str(), rodape.como_str());
+    console::escrever_panico(format_args!("Tela de erro mostrada. O núcleo parou.\n"));
     arq::parar();
 }

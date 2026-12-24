@@ -134,7 +134,9 @@ impl Arq {
         match self {
             Arq::Aarch64 => &[
                 "-machine",
-                "virt,gic-version=2",
+                // acpi=off: o firmware entrega a árvore de dispositivos, como
+                // nos celulares e TVs, em vez das tabelas ACPI de servidor.
+                "virt,gic-version=2,acpi=off",
                 "-cpu",
                 "cortex-a72",
                 "-m",

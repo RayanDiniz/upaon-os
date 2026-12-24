@@ -3,9 +3,6 @@
 use core::arch::asm;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-/// Interrupção do temporizador virtual (PPI 11 = INTID 27).
-pub const INTID: u32 = 27;
-
 static INTERVALO: AtomicU64 = AtomicU64::new(0);
 
 pub fn iniciar(tiques_por_segundo: u64) {

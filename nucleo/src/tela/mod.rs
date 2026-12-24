@@ -89,16 +89,16 @@ pub fn escrever(texto: &str) {
     }
 }
 
-/// Escreve texto mesmo se a tela estiver ocupada (usada no pânico).
-pub fn escrever_no_panico(texto: &str) {
-    if let Some(mut guarda) = TELA.tentar()
-        && let Some(tela) = guarda.as_mut()
-    {
-        tela.cor_texto = cor::VERMELHO;
-        for c in texto.chars() {
-            tela.escrever_char(c);
-        }
-    }
+/// Tela de erro do núcleo: substitui tudo o que está na tela por um aviso
+/// de que o Upaon parou, com a mensagem do erro e onde ele aconteceu.
+/// Usada só no pânico, por isso não espera a trava da tela.
+pub fn tela_de_erro(mensagem: &str, local: &str, rodape: &str) {
+    // SEGURANÇA: só no pânico, com as interrupções desligadas e um
+    // processador só; ninguém mais vai usar a tela depois disto.
+    let Some(tela) = (unsafe { TELA.forcar() }).as_mut() else {
+        return;
+    };
+    tela.desenhar_erro(mensagem, local, rodape);
 }
 
 /// Limpa a área do console.
@@ -194,6 +194,78 @@ impl Tela {
         self.topo = y_linha + MARGEM;
         self.colunas = (self.largura.saturating_sub(4 * MARGEM)) / LARGURA_LETRA;
         self.linhas = (self.altura.saturating_sub(self.topo + MARGEM)) / ALTURA_LINHA;
+    }
+
+    /// Escreve `texto` quebrando em linhas de até `colunas` letras, a partir
+    /// de `y`. Devolve a altura usada.
+    fn paragrafo(&mut self, texto: &str, x: usize, y: usize, escala: usize, cor: u32) -> usize {
+        let colunas = (self.largura.saturating_sub(x + MARGEM * 2) / (8 * escala)).max(1);
+        let altura_linha = 8 * escala + 4 * escala;
+        let mut linha = 0;
+        for trecho in texto.split('\n') {
+            let mut resto = trecho;
+            loop {
+                let mut corte = resto
+                    .char_indices()
+                    .nth(colunas)
+                    .map_or(resto.len(), |(i, _)| i);
+                // Quebra no último espaço, para não partir palavras.
+                if corte < resto.len()
+                    && let Some(espaco) = resto[..corte].rfind(' ')
+                {
+                    corte = espaco + 1;
+                }
+                let (pedaco, depois) = resto.split_at(corte);
+                self.texto(pedaco, x, y + linha * altura_linha, escala, cor);
+                linha += 1;
+                resto = depois;
+                if resto.is_empty() {
+                    break;
+                }
+            }
+        }
+        linha * altura_linha
+    }
+
+    fn desenhar_erro(&mut self, mensagem: &str, local: &str, rodape: &str) {
+        self.retangulo(0, 0, self.largura, self.altura, cor::FUNDO);
+        let grande = if self.largura >= 1024 { 3 } else { 2 };
+        let x = MARGEM * 2;
+        // Faixa vermelha no topo, com o título.
+        let altura_faixa = 8 * grande + MARGEM * 2;
+        self.retangulo(0, 0, self.largura, altura_faixa, cor::VERMELHO);
+        self.texto(
+            "O Upaon parou por causa de um erro",
+            x,
+            MARGEM,
+            grande,
+            cor::BRANCO,
+        );
+        let mut y = altura_faixa + MARGEM * 2;
+        self.texto("O que aconteceu:", x, y, ESCALA, cor::CINZA);
+        y += ALTURA_LINHA + MARGEM / 2;
+        y += self.paragrafo(mensagem, x, y, ESCALA, cor::BRANCO) + MARGEM;
+        self.texto("Onde:", x, y, ESCALA, cor::CINZA);
+        y += ALTURA_LINHA + MARGEM / 2;
+        y += self.paragrafo(local, x, y, ESCALA, cor::BRANCO) + MARGEM * 2;
+        self.paragrafo(rodape, x, y, ESCALA, cor::CINZA);
+        // A marca no canto de baixo.
+        let y_marca = self.altura.saturating_sub(MARGEM * 2 + 8 * ESCALA);
+        self.texto("Upaon", x, y_marca, ESCALA, cor::BRANCO);
+        self.retangulo(
+            x + 5 * LARGURA_LETRA + 2,
+            y_marca + 6 * ESCALA,
+            2 * ESCALA,
+            2 * ESCALA,
+            cor::VERMELHO,
+        );
+        self.texto(
+            "ZinidTech",
+            x + 7 * LARGURA_LETRA,
+            y_marca,
+            ESCALA,
+            cor::CINZA,
+        );
     }
 
     fn limpar_console(&mut self) {
