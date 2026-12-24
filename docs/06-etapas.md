@@ -1,31 +1,36 @@
 # 6. Etapas
 
-Cada etapa termina com um marco que dá para testar. Os testes rodam no QEMU sem janela, dentro do GitHub Actions, lendo o que o sistema escreve na porta serial. Uma etapa só começa depois da anterior aprovada.
+Cada etapa termina com um marco que dá para testar, nas duas arquiteturas (aarch64 e x86_64). Os testes rodam no QEMU sem janela, dentro do GitHub Actions, lendo o que o sistema escreve na serial. Uma etapa só começa depois da anterior aprovada.
+
+As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para os dois perfis. As etapas 10 a 14 trazem a parte gráfica, o hardware real e os perfis de TV e celular.
 
 ## Etapa 0 — Ambiente
 
 - Workspace Rust, `rust-toolchain.toml`, `cargo xtask` com `compilar`, `rodar` e `testar`.
-- GitHub Actions compilando tudo a cada PR.
-- **Marco:** `cargo xtask compilar` passa no GitHub Actions e gera `upaon.iso`.
+- Imagens de boot UEFI com o Limine para as duas arquiteturas: QEMU `virt` com o firmware EDK2 de ARM e QEMU `q35` com o OVMF.
+- GitHub Actions compilando e ligando as duas imagens a cada PR.
+- A versão x86_64 já feita na PR da Etapa 0 é aproveitada; falta acrescentar a aarch64 e a opção `--arq` no xtask.
+- **Marco:** `cargo xtask testar` passa no GitHub Actions: o Upaon liga no QEMU das duas arquiteturas e escreve `Upaon iniciado` na serial.
 
 ## Etapa 1 — Ligar e mostrar um prompt
 
-- Limine carrega o núcleo em x86_64 pelo UEFI (OVMF) no QEMU.
-- Núcleo escreve na serial e na tela, com fonte própria e a tela de abertura da ZinidTech.
-- GDT, IDT, interrupções do teclado PS/2 e do relógio.
-- Monitor do núcleo com o prompt `upaon>` e os comandos `ajuda`, `ver`, `mem`, `limpar`, `eco`, `reiniciar`, `desligar`.
-- **Marco:** o QEMU abre, mostra a tela da ZinidTech e o prompt; digitar `ver` mostra a versão. No GitHub Actions, o teste confere a frase `Upaon iniciado` na serial.
+- Descoberta de hardware: árvore de dispositivos no ARM, ACPI no x86_64.
+- Interrupções e temporizador: tabela de vetores, GIC e temporizador genérico no ARM; IDT e APIC no x86_64.
+- Teclado: virtio-keyboard no ARM; PS/2 no x86_64.
+- Texto na tela com fonte própria e a tela de abertura da ZinidTech.
+- Monitor do núcleo com o prompt `upaon>` pela serial e pela tela, com os comandos `ajuda`, `ver`, `mem`, `limpar`, `eco`, `reiniciar`, `desligar`.
+- **Marco:** o QEMU mostra a tela da ZinidTech e o prompt; digitar `ver` mostra a versão. No GitHub Actions, o teste envia `ver` pela serial e confere a resposta.
 
 ## Etapa 2 — Memória e erros
 
-- Gerenciador de memória física, tabelas de páginas, heap do núcleo.
+- Gerenciador de memória física, tabelas de páginas da MMU, heap do núcleo.
 - Tela de erro do núcleo (com o registro do erro na serial).
 - Testes do núcleo rodando dentro do QEMU.
 - **Marco:** testes de alocação passam; um erro proposital mostra a tela de erro em vez de travar.
 
 ## Etapa 3 — Processos
 
-- Modo usuário, chamadas de sistema, agendador preemptivo.
+- Modo usuário (EL0 no ARM, anel 3 no x86_64), chamadas de sistema (`svc` e `syscall`), agendador preemptivo.
 - Leitor de ELF e initrd em `tar`.
 - `libupaon` com as primeiras chamadas.
 - **Marco:** o programa `ola` roda em modo usuário, escreve na tela e termina; dois programas rodando ao mesmo tempo alternam a saída.
@@ -37,16 +42,16 @@ Cada etapa termina com um marco que dá para testar. Os testes rodam no QEMU sem
 - Canais (pipes) e redirecionamento.
 - **Marco:** `ls`, `cat`, `echo`, `ps`, `kill` e `ps | grep mare` funcionam; o prompt já é um programa, não o núcleo.
 
-## Etapa 5 — Disco e arquivos
+## Etapa 5 — Armazenamento e arquivos
 
-- PCI, driver virtio-blk, ext2 com leitura e escrita, `mount`.
+- Camada de hardware de armazenamento, driver virtio-blk, ext2 com leitura e escrita, `mount`.
 - Editor `editar`.
 - **Marco:** criar um arquivo com o `editar`, reiniciar o QEMU e o arquivo continuar lá.
 
 ## Etapa 6 — Usuários e permissões
 
 - `login`, `contas`, `senha`, `quem`, `elevar`, `chmod`, `chown`.
-- Proteções da seção 5.2 (W^X, SMEP, SMAP).
+- Proteções da seção 5.2 nas duas arquiteturas (W^X, PAN no ARM, SMEP e SMAP no x86_64).
 - **Marco:** um usuário comum não consegue ler `/config/senhas` nem escrever em `/sistema`; com `elevar`, consegue o que `/config/elevar.toml` permite.
 
 ## Etapa 7 — Pacotes (repositório local)
@@ -59,8 +64,8 @@ Cada etapa termina com um marco que dá para testar. Os testes rodam no QEMU sem
 ## Etapa 8 — Rede
 
 - Driver virtio-net, `smoltcp`, DHCP, DNS.
-- `rede`, `ping`, `dns`, `baixar` (HTTP), `conexoes`.
-- **Marco:** no QEMU, o Upaon pega IP por DHCP, `ping 10.0.2.2` responde e `baixar` traz um arquivo de um servidor HTTP na máquina de desenvolvimento.
+- `rede`, `ping`, `dns`, `baixar` (HTTP), `conexoes`, e o `ponte` para shell remoto pela rede.
+- **Marco:** no QEMU, o Upaon pega IP por DHCP, `ping 10.0.2.2` responde e `ponte shell` abre o shell do Upaon a partir do computador.
 
 ## Etapa 9 — Atualização pela internet
 
@@ -69,18 +74,47 @@ Cada etapa termina com um marco que dá para testar. Os testes rodam no QEMU sem
 - ASLR e KASLR.
 - **Marco:** uma versão nova de um pacote publicada pelo GitHub Actions aparece no `upa atualizar` dentro do QEMU e é instalada.
 
-## Etapa 10 — Hardware de verdade e segunda arquitetura
+## Etapa 10 — Gráficos e toque
 
-- Drivers AHCI e NVMe para discos reais, USB (xHCI) para teclado.
-- Boot por pendrive num PC real.
-- Porte para aarch64: QEMU `virt` primeiro, depois Raspberry Pi.
-- **Marco:** o Upaon liga num PC real pelo pendrive e no QEMU aarch64 com o mesmo prompt.
+- Driver virtio-gpu e virtio-input (toque e teclado) no QEMU.
+- Compositor `vitral`, serviço `entrada` e a biblioteca `libtela`.
+- Primeiro app gráfico: a calculadora da ZinidTech.
+- **Marco:** no QEMU, a calculadora abre na tela, responde ao toque (clique do mouse como toque) e às setas do teclado.
+
+## Etapa 11 — Primeira placa real: Raspberry Pi na TV
+
+- Boot UEFI no Raspberry Pi 4 ou 5, imagem para cartão SD.
+- Drivers de serial, tela HDMI, cartão SD e USB (teclado e controle remoto USB).
+- **Marco:** o Raspberry Pi ligado na TV mostra a tela da ZinidTech e abre a calculadora com um controle ou teclado USB.
+
+## Etapa 12 — Perfil Upaon TV
+
+- Interface de 10 pés: fileiras de apps, navegação por foco, OK, Voltar e Início.
+- Controle remoto por HDMI-CEC (o controle da própria TV), infravermelho e Bluetooth.
+- Som pelo HDMI e um tocador de vídeo (primeiro decodificando no processador; depois por hardware).
+- Modo de espera.
+- **Marco:** o controle remoto da TV navega pela interface do Upaon no Raspberry Pi, abre um app e toca um vídeo com som.
+
+## Etapa 13 — Perfil Upaon Móvel
+
+- Porte para o PinePhone: tela, toque, botões, bateria, suspensão.
+- Tela inicial de toque, barra de status, teclado na tela, rotação pelo acelerômetro.
+- Serviço `energia` com suspender e acordar.
+- **Marco:** o PinePhone liga no Upaon, abre apps pelo toque, mostra a bateria e acorda pelo botão depois de suspender.
+
+## Etapa 14 — Apps de terceiros
+
+- SDK para criar apps do Upaon, com modelo de app e manifesto de permissões.
+- Pedido e retirada de permissões pela interface.
+- Loja de apps como interface gráfica do `upa`.
+- **Marco:** um app feito fora do repositório principal é publicado, instalado pela loja no QEMU, pede permissão de rede e funciona só depois do sim.
 
 ## Depois
 
-Interface gráfica, som, Wi-Fi, um sistema de arquivos próprio, compilador rodando dentro do Upaon. Ficam fora deste plano de propósito: cada um é um projeto do tamanho das etapas acima juntas.
+Mini PC x86_64 na TV, TV box Amlogic com decodificação de vídeo por hardware, Wi-Fi e Bluetooth nos aparelhos reais, câmera, chamadas pelo modem do celular, aceleração gráfica pela GPU. Cada um é um projeto do tamanho de várias etapas.
 
 ## Decisões em aberto
 
 - **Licença do código.** Sugestão: MIT ou Apache-2.0, as mais comuns em Rust. Enquanto não houver licença, ninguém pode reutilizar o código legalmente.
 - **Nomes dos comandos básicos.** O plano mantém os nomes do Unix (`ls`, `cp`). Dá para trocar por nomes em português, mas tutoriais e hábitos de quem vem do Linux deixam de servir.
+- **Primeiro aparelho real depois do Raspberry Pi.** O plano vai para TV primeiro (Etapa 12) e celular depois (Etapa 13), porque a TV precisa de menos drivers. Dá para inverter.

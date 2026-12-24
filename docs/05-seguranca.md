@@ -13,10 +13,11 @@ Segurança no Upaon vem em camadas: a linguagem, o núcleo, os usuários, os pac
 
 | Proteção | O que impede |
 |---|---|
-| Separação núcleo e usuário (anéis 0 e 3) | Programa comum não acessa a memória nem as instruções do núcleo |
+| Separação núcleo e usuário (EL1 e EL0 no ARM, anéis 0 e 3 no x86_64) | Programa comum não acessa a memória nem as instruções do núcleo |
 | Espaço de memória separado por processo | Um programa não lê a memória de outro |
-| Páginas W^X (escrita ou execução, nunca as duas) com o bit NX | Código injetado em dados não roda |
-| SMEP e SMAP | O núcleo não executa nem lê memória de programa sem querer |
+| Páginas W^X (escrita ou execução, nunca as duas), com UXN/PXN no ARM e NX no x86_64 | Código injetado em dados não roda |
+| PAN no ARM, SMEP e SMAP no x86_64 | O núcleo não executa nem lê memória de programa sem querer |
+| PAC e BTI, onde o processador tiver | Dificultam ataques que desviam o fluxo do programa |
 | Páginas de guarda nas pilhas | Estouro de pilha vira erro, em vez de corromper memória vizinha |
 | Conferência de todo ponteiro vindo de chamada de sistema | Programa não engana o núcleo para ler ou escrever onde não devia |
 | Endereços aleatórios (ASLR e KASLR) | Ataques que dependem de saber onde o código está ficam difíceis (Etapa 9 em diante) |
@@ -31,7 +32,14 @@ Segurança no Upaon vem em camadas: a linguagem, o núcleo, os usuários, os pac
 - `/sistema` e `/pacotes` são só leitura para todo mundo; só o `upa` (como raiz) escreve neles.
 - Mais adiante: capacidades (dar a um programa só o poder específico que ele precisa, como abrir a porta 80, sem dar raiz inteira).
 
-## 5.4 Pacotes e atualizações
+## 5.4 Apps
+
+- Cada app roda com um usuário próprio do sistema e só enxerga a própria pasta em `/dados/apps/<app>/`.
+- O manifesto do app declara as permissões (rede, câmera, microfone, localização, arquivos do usuário). As sensíveis são aprovadas pela pessoa na primeira vez que o app precisa, e podem ser tiradas depois.
+- Só o `vitral` desenha na tela e só o serviço `entrada` lê toque e teclas. Um app recebe eventos apenas quando está em primeiro plano, o que impede um app escondido de ler o que se digita.
+- Câmera e microfone ligados aparecem sempre na barra de status.
+
+## 5.5 Pacotes e atualizações
 
 Resumo do que está no [documento de pacotes](04-pacotes.md):
 
@@ -42,12 +50,12 @@ Resumo do que está no [documento de pacotes](04-pacotes.md):
 - Instalação atômica por gerações, com `upa voltar`.
 - `upa verificar` acha arquivos do sistema que foram alterados.
 
-## 5.5 Boot
+## 5.6 Boot
 
 - O `limine.conf` traz o hash BLAKE2B do núcleo, e o Limine recusa ligar um núcleo diferente.
-- Depois da Etapa 10: suporte a Secure Boot, com o Limine e o núcleo assinados por uma chave da ZinidTech que o usuário cadastra no firmware.
+- Nos aparelhos: boot verificado, com o Limine e o núcleo assinados por uma chave da ZinidTech, onde o firmware permitir (UEFI Secure Boot ou boot verificado do U-Boot). Uma atualização que não liga volta sozinha para a geração anterior.
 
-## 5.6 Como testar a segurança
+## 5.7 Como testar a segurança
 
-- Testes automáticos no QEMU em cada PR: um programa comum tenta ler `/config/senhas`, ler memória do núcleo, escrever em `/sistema` e instalar um pacote adulterado. Todos têm que falhar.
+- Testes automáticos no QEMU em cada PR: um programa comum tenta ler `/config/senhas`, ler memória do núcleo, escrever em `/sistema`, ler os dados de outro app e instalar um pacote adulterado. Todos têm que falhar.
 - Fuzzing (testes com entradas aleatórias) do leitor de ELF, do leitor de pacotes e do ext2, que são as partes que leem dados de fora.

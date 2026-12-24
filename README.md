@@ -1,6 +1,6 @@
 # Upaon
 
-Upaon é o sistema operacional da ZinidTech, escrito do zero. Não é Linux, não é Android e não usa o núcleo de nenhum dos dois.
+Upaon é o sistema operacional da ZinidTech para **smartphones e smart TVs**, escrito do zero. Não é Linux, não é Android e não usa o núcleo de nenhum dos dois.
 
 O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 
@@ -10,12 +10,13 @@ O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 
 | Decisão | Escolha | Por quê |
 |---|---|---|
-| Arquitetura inicial | **x86_64**, rodando no **QEMU** | É o que roda em qualquer PC e no emulador sem placa extra. ARM64 (aarch64) vem depois, para Raspberry Pi e celulares de teste. |
+| Arquiteturas | **ARM64 (aarch64)** e **x86_64**, as duas testadas desde a Etapa 0 | ARM64 é o processador de celulares e TV boxes. x86_64 cobre mini PCs usados como TV box, tablets Intel/AMD e emuladores. |
+| Perfis | **Upaon TV** e **Upaon Móvel** sobre o mesmo núcleo | Muda só a interface e os serviços (controle remoto ou toque, bateria, sensores). |
 | Tipo de núcleo | **Monolítico modular** | É o caminho mais curto até um terminal funcionando. Os drivers ficam atrás de interfaces bem definidas, para poderem sair do núcleo no futuro. |
 | Linguagem | **Rust** (com um mínimo de assembly) | Evita a maior parte dos erros de memória que causam falhas de segurança em núcleos escritos em C. |
-| Carregador de boot | **Limine** | Funciona com UEFI e BIOS, em x86_64, aarch64 e riscv64, e entrega a máquina pronta para o núcleo. |
+| Carregador de boot | **Limine** | Funciona em aarch64 e x86_64 com UEFI, que o QEMU, os PCs, o Raspberry Pi, as TV boxes e o PinePhone oferecem (direto ou pelo U-Boot). |
 | Formato de programas | **ELF64** | Formato aberto e bem documentado. As ferramentas de Rust já geram. |
-| Interface | **Linha de comando** | O primeiro objetivo é um terminal completo. Interface gráfica fica para muito depois. |
+| Interface | **Linha de comando primeiro, depois gráfica** | O terminal é a base de desenvolvimento. Depois vêm o compositor, a interface de TV e a de toque. |
 | Pacotes | **upa**, com pacotes `.upa` assinados | Instalação atômica, com volta para a versão anterior em um comando. |
 | Repositório de pacotes | **Este mesmo repositório no GitHub** | Receitas aqui, pacotes nos Releases, índice no GitHub Pages. Sem custo de servidor no começo. |
 
@@ -27,6 +28,7 @@ O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 4. [Gerenciador de pacotes upa](docs/04-pacotes.md): formato, dependências, assinatura e repositório.
 5. [Segurança](docs/05-seguranca.md): usuários, permissões, proteção do núcleo e atualizações.
 6. [Etapas](docs/06-etapas.md): o roteiro, com um marco testável em cada etapa.
+7. [Celular e smart TV](docs/07-celular-e-tv.md): hardware alvo, camada de hardware, tela, entrada, energia e apps.
 
 ## Como compilar e rodar
 
@@ -56,7 +58,8 @@ Ligar no QEMU, mostrar a tela da ZinidTech e abrir um prompt onde dá para digit
 ## Para estudar
 
 - [OSDev Wiki](https://wiki.osdev.org/): a referência principal sobre como um sistema conversa com o hardware.
-- [Writing an OS in Rust](https://os.phil-opp.com/): passo a passo de um núcleo em Rust para x86_64.
+- [Writing an OS in Rust](https://os.phil-opp.com/): passo a passo de um núcleo em Rust (em x86_64, mas os conceitos valem para ARM).
+- [Manual da arquitetura ARM (Arm ARM)](https://developer.arm.com/documentation/ddi0487/latest) e o [tutorial de núcleo para Raspberry Pi em Rust](https://github.com/rust-embedded/rust-raspberrypi-OS-tutorials).
 - [Livro do xv6](https://pdos.csail.mit.edu/6.828/2023/xv6/book-riscv-rev3.pdf): um sistema Unix pequeno, explicado linha a linha.
 - [Redox OS](https://www.redox-os.org/) e [Theseus](https://www.theseus-os.com/): sistemas reais escritos em Rust, bons para comparar decisões.
 - [Limine](https://github.com/limine-bootloader/limine): documentação do carregador de boot.
