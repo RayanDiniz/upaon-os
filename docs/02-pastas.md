@@ -12,8 +12,10 @@ upaon-os/
 ├── docs/                    # este plano e, depois, a documentação de cada parte
 ├── nucleo/                  # o núcleo (kernel)
 │   └── src/
-│       ├── arq/aarch64/     # tudo que depende do processador
-│       ├── dt/              # árvore de dispositivos
+│       ├── arq/aarch64/     # o que depende do processador ARM
+│       ├── arq/x86_64/      # o que depende do processador x86_64
+│       ├── dt/              # árvore de dispositivos (ARM)
+│       ├── acpi/            # tabelas ACPI e PCI (x86_64)
 │       ├── hal/             # interfaces de tela, toque, teclas, áudio, energia
 │       ├── console/  mem/  tempo/  proc/  chamadas/
 │       ├── arquivos/  drivers/  rede/  energia/  seguranca/

@@ -10,11 +10,11 @@ O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 
 | Decisão | Escolha | Por quê |
 |---|---|---|
-| Arquitetura | **ARM64 (aarch64)**, começando no **QEMU `virt`** | É o processador de quase todo celular e TV box. Depois: Raspberry Pi na TV, TV box Amlogic e PinePhone. |
+| Arquiteturas | **ARM64 (aarch64)** e **x86_64**, as duas testadas desde a Etapa 0 | ARM64 é o processador de celulares e TV boxes. x86_64 cobre mini PCs usados como TV box, tablets Intel/AMD e emuladores. |
 | Perfis | **Upaon TV** e **Upaon Móvel** sobre o mesmo núcleo | Muda só a interface e os serviços (controle remoto ou toque, bateria, sensores). |
 | Tipo de núcleo | **Monolítico modular** | É o caminho mais curto até um terminal funcionando. Os drivers ficam atrás de interfaces bem definidas, para poderem sair do núcleo no futuro. |
 | Linguagem | **Rust** (com um mínimo de assembly) | Evita a maior parte dos erros de memória que causam falhas de segurança em núcleos escritos em C. |
-| Carregador de boot | **Limine** | Funciona em aarch64 com UEFI, que o QEMU, o Raspberry Pi, as TV boxes e o PinePhone oferecem (direto ou pelo U-Boot). |
+| Carregador de boot | **Limine** | Funciona em aarch64 e x86_64 com UEFI, que o QEMU, os PCs, o Raspberry Pi, as TV boxes e o PinePhone oferecem (direto ou pelo U-Boot). |
 | Formato de programas | **ELF64** | Formato aberto e bem documentado. As ferramentas de Rust já geram. |
 | Interface | **Linha de comando primeiro, depois gráfica** | O terminal é a base de desenvolvimento. Depois vêm o compositor, a interface de TV e a de toque. |
 | Pacotes | **upa**, com pacotes `.upa` assinados | Instalação atômica, com volta para a versão anterior em um comando. |

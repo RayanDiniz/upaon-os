@@ -16,7 +16,7 @@ O Upaon é um sistema para **smartphone e smart TV**, não para computador. Este
         ├──────────────────────────────┤
         │  Camada de hardware (HAL)    │   ← interfaces de tela, toque, energia...
         ├──────────────────────────────┤
-        │  Núcleo Upaon (aarch64)      │
+        │  Núcleo Upaon (aarch64, x86_64)│
         └──────────────────────────────┘
 ```
 
@@ -28,10 +28,11 @@ O Upaon é um sistema para **smartphone e smart TV**, não para computador. Este
 
 | Fase | Aparelho | Por quê |
 |---|---|---|
-| Desenvolvimento | **QEMU `virt` aarch64** | De graça, com tela (virtio-gpu), toque e teclado (virtio-input), disco e rede virtuais. Testes automáticos no GitHub. |
+| Desenvolvimento | **QEMU `virt` aarch64 e QEMU `q35` x86_64** | De graça, com tela (virtio-gpu), toque e teclado (virtio-input), disco e rede virtuais. Testes automáticos no GitHub. |
 | Primeira placa real | **Raspberry Pi 4 ou 5** ligado na TV por HDMI | Barato, muito documentado e já faz o papel de uma "TV box". Boot UEFI pelos projetos de firmware da comunidade. |
 | Smart TV de verdade | **TV box com chip Amlogic** (família S905) | É o hardware das TV boxes vendidas no Brasil, e boa parte dele tem documentação aberta graças ao Linux. Boot pelo U-Boot, que também oferece UEFI. |
 | Celular de verdade | **PinePhone ou PinePhone Pro** | Celulares feitos para sistemas alternativos, com esquemas e documentação públicos e bootloader liberado. |
+| x86_64 de verdade | **Mini PC ligado na TV** ou tablet Intel/AMD com UEFI | Boot por pendrive, sem nada travado. Bom para testar o perfil de TV fora do emulador. |
 
 ### O que não é realista agora
 
@@ -39,14 +40,22 @@ O Upaon é um sistema para **smartphone e smart TV**, não para computador. Este
 - **Smart TVs de marca (LG, Samsung, TCL).** Rodam sistemas travados de fábrica. O caminho é a TV box ligada na TV.
 - **Rodar apps de Android.** Exigiria reimplementar o Android inteiro. Os apps do Upaon serão feitos para o Upaon.
 
-## 7.3 Arquitetura ARM64
+## 7.3 Arquiteturas
 
-Quase todo celular e TV box usa processadores ARM de 64 bits (aarch64). Por isso o Upaon passa a ter **aarch64 como arquitetura principal e única no começo**.
+Quase todo celular e TV box usa processadores ARM de 64 bits (aarch64), então o ARM é a referência do produto. O x86_64 vem junto desde a Etapa 0, para mini PCs, tablets e para desenvolver mais rápido no próprio PC. O núcleo é o mesmo, com uma camada separada para cada processador (ver a seção 1.1).
 
-- O x86_64 deixa de ser alvo. A pasta `nucleo/src/arq/` continua separando o código por arquitetura, então dá para voltar a ele um dia, se fizer sentido.
-- Diferente do PC, o hardware ARM é descrito por uma **árvore de dispositivos** (Device Tree, arquivo DTB) entregue no boot. O núcleo lê a árvore para saber que tela, toque, relógio e controladores existem e onde ficam na memória. Isso substitui a varredura de PCI e as tabelas ACPI do PC.
-- Peças do ARM que o núcleo vai usar: controlador de interrupções **GIC**, **temporizador genérico** do ARM, **UART PL011** (serial do QEMU e do Raspberry Pi) e a **MMU** com tabelas de páginas de 4 níveis.
-- O Limine continua como carregador de boot: ele funciona em aarch64 com UEFI, e QEMU, Raspberry Pi, TV boxes e PinePhone têm UEFI (direto ou pelo U-Boot).
+O que muda entre as duas:
+
+| | aarch64 | x86_64 |
+|---|---|---|
+| Descoberta de hardware | Árvore de dispositivos (DTB) | Tabelas ACPI e barramento PCI |
+| Interrupções | GIC | APIC |
+| Temporizador | Temporizador genérico do ARM | APIC e HPET |
+| Serial de desenvolvimento | PL011 | COM1 (16550) |
+| Proteções do núcleo | UXN/PXN, PAN, PAC, BTI | NX, SMEP, SMAP |
+| Firmware | UEFI (EDK2) ou U-Boot com UEFI | UEFI |
+
+O Limine é o carregador de boot nas duas, e os drivers virtio do QEMU (disco, rede, tela, toque) também.
 
 ## 7.4 Camada de hardware (HAL)
 

@@ -1,20 +1,22 @@
 # 6. Etapas
 
-Cada etapa termina com um marco que dá para testar. Os testes rodam no QEMU aarch64 sem janela, dentro do GitHub Actions, lendo o que o sistema escreve na serial. Uma etapa só começa depois da anterior aprovada.
+Cada etapa termina com um marco que dá para testar, nas duas arquiteturas (aarch64 e x86_64). Os testes rodam no QEMU sem janela, dentro do GitHub Actions, lendo o que o sistema escreve na serial. Uma etapa só começa depois da anterior aprovada.
 
 As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para os dois perfis. As etapas 10 a 14 trazem a parte gráfica, o hardware real e os perfis de TV e celular.
 
 ## Etapa 0 — Ambiente
 
 - Workspace Rust, `rust-toolchain.toml`, `cargo xtask` com `compilar`, `rodar` e `testar`.
-- Imagem de boot UEFI para aarch64 com o Limine, rodando no QEMU `virt` com o firmware EDK2 de ARM.
-- GitHub Actions compilando e ligando a imagem a cada PR.
-- **Marco:** `cargo xtask testar` passa no GitHub Actions: o Upaon liga no QEMU aarch64 e escreve `Upaon iniciado` na serial PL011.
+- Imagens de boot UEFI com o Limine para as duas arquiteturas: QEMU `virt` com o firmware EDK2 de ARM e QEMU `q35` com o OVMF.
+- GitHub Actions compilando e ligando as duas imagens a cada PR.
+- A versão x86_64 já feita na PR da Etapa 0 é aproveitada; falta acrescentar a aarch64 e a opção `--arq` no xtask.
+- **Marco:** `cargo xtask testar` passa no GitHub Actions: o Upaon liga no QEMU das duas arquiteturas e escreve `Upaon iniciado` na serial.
 
 ## Etapa 1 — Ligar e mostrar um prompt
 
-- Leitura da árvore de dispositivos (acha a serial, o GIC, o temporizador e a tela).
-- Tabela de vetores de exceção, GIC e temporizador genérico.
+- Descoberta de hardware: árvore de dispositivos no ARM, ACPI no x86_64.
+- Interrupções e temporizador: tabela de vetores, GIC e temporizador genérico no ARM; IDT e APIC no x86_64.
+- Teclado: virtio-keyboard no ARM; PS/2 no x86_64.
 - Texto na tela com fonte própria e a tela de abertura da ZinidTech.
 - Monitor do núcleo com o prompt `upaon>` pela serial e pela tela, com os comandos `ajuda`, `ver`, `mem`, `limpar`, `eco`, `reiniciar`, `desligar`.
 - **Marco:** o QEMU mostra a tela da ZinidTech e o prompt; digitar `ver` mostra a versão. No GitHub Actions, o teste envia `ver` pela serial e confere a resposta.
@@ -28,10 +30,10 @@ As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para os doi
 
 ## Etapa 3 — Processos
 
-- Nível EL0 para programas, chamadas de sistema (`svc`), agendador preemptivo.
+- Modo usuário (EL0 no ARM, anel 3 no x86_64), chamadas de sistema (`svc` e `syscall`), agendador preemptivo.
 - Leitor de ELF e initrd em `tar`.
 - `libupaon` com as primeiras chamadas.
-- **Marco:** o programa `ola` roda em EL0, escreve na tela e termina; dois programas rodando ao mesmo tempo alternam a saída.
+- **Marco:** o programa `ola` roda em modo usuário, escreve na tela e termina; dois programas rodando ao mesmo tempo alternam a saída.
 
 ## Etapa 4 — Shell e comandos básicos
 
@@ -49,7 +51,7 @@ As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para os doi
 ## Etapa 6 — Usuários e permissões
 
 - `login`, `contas`, `senha`, `quem`, `elevar`, `chmod`, `chown`.
-- Proteções do ARM da seção 5.2 (W^X com UXN/PXN, PAN).
+- Proteções da seção 5.2 nas duas arquiteturas (W^X, PAN no ARM, SMEP e SMAP no x86_64).
 - **Marco:** um usuário comum não consegue ler `/config/senhas` nem escrever em `/sistema`; com `elevar`, consegue o que `/config/elevar.toml` permite.
 
 ## Etapa 7 — Pacotes (repositório local)
@@ -109,7 +111,7 @@ As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para os doi
 
 ## Depois
 
-TV box Amlogic com decodificação de vídeo por hardware, Wi-Fi e Bluetooth nos aparelhos reais, câmera, chamadas pelo modem do celular, aceleração gráfica pela GPU. Cada um é um projeto do tamanho de várias etapas.
+Mini PC x86_64 na TV, TV box Amlogic com decodificação de vídeo por hardware, Wi-Fi e Bluetooth nos aparelhos reais, câmera, chamadas pelo modem do celular, aceleração gráfica pela GPU. Cada um é um projeto do tamanho de várias etapas.
 
 ## Decisões em aberto
 

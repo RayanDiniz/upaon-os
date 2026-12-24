@@ -2,21 +2,39 @@
 
 Este documento explica as decisões de base do Upaon e o motivo de cada uma.
 
-## 1.1 Arquitetura de processador
+## 1.1 Arquiteturas de processador
 
-**ARM64 (aarch64), e só ela no começo.** O Upaon é para smartphone e smart TV, e quase todos esses aparelhos usam processadores ARM de 64 bits.
+**ARM64 (aarch64) e x86_64, as duas desde a Etapa 0.**
 
-| Fase | Onde roda |
-|---|---|
-| Desenvolvimento | QEMU `virt` aarch64, com UEFI |
-| Primeira placa | Raspberry Pi 4 ou 5 ligado na TV |
-| Aparelhos | TV box Amlogic e PinePhone |
+| Arquitetura | Para quê | Onde roda |
+|---|---|---|
+| **aarch64** | Celulares e TV boxes, o alvo principal do produto | QEMU `virt`, Raspberry Pi na TV, TV box Amlogic, PinePhone |
+| **x86_64** | Mini PCs usados como TV box, tablets e notebooks com tela de toque Intel/AMD, emuladores; e desenvolvimento mais rápido no próprio PC | QEMU `q35` (com aceleração KVM em PCs Linux), qualquer PC com UEFI |
 
 Detalhes do hardware, e do que não é realista, em [Celular e smart TV](07-celular-e-tv.md).
 
-O x86_64 não é alvo. Mesmo assim, todo código que depende do processador fica em `nucleo/src/arq/<arquitetura>/`, e o resto do núcleo só conversa com essas pastas por uma interface comum (interrupções, tabelas de páginas, troca de contexto, relógio). Assim outra arquitetura pode entrar sem reescrever o núcleo.
+### Como o núcleo fica portável
 
-No ARM, o hardware é descrito por uma **árvore de dispositivos** (Device Tree) que o firmware entrega no boot, em vez da varredura de PCI e das tabelas ACPI do PC. O núcleo lê essa árvore para achar a tela, o toque, o relógio e os controladores.
+- Tudo que depende do processador fica em `nucleo/src/arq/aarch64/` e `nucleo/src/arq/x86_64/`. Cada pasta implementa a mesma interface: interrupções, tabelas de páginas, troca de contexto, chamadas de sistema, relógio e a forma de descobrir o hardware.
+- Todo o resto (memória, processos, arquivos, rede, gráficos, shell, `upa`, apps) é escrito uma vez e compila para as duas.
+- Descoberta de hardware: no ARM, pela **árvore de dispositivos** (Device Tree) que o firmware entrega; no x86_64, pelas tabelas **ACPI** e pelo barramento **PCI**. Os drivers virtio (disco, rede, tela, toque) servem para as duas no QEMU.
+- O GitHub Actions compila e liga o Upaon no QEMU das duas arquiteturas em toda PR. Uma mudança que quebra uma delas não entra.
+- Os pacotes `.upa` são publicados por arquitetura, cada uma com o seu índice.
+
+### Qual vem primeiro e quanto custa
+
+Em cada etapa, as duas arquiteturas avançam juntas, para uma não ficar para trás. A diferença de trabalho está só nas partes de baixo nível:
+
+| Parte | Trabalho extra por ter as duas |
+|---|---|
+| Boot, interrupções, memória virtual, troca de contexto, chamadas de sistema (Etapas 0 a 3) | Quase o dobro: cada uma é escrita uma vez para ARM (GIC, EL0/EL1, `svc`) e outra para x86_64 (APIC, anéis 0/3, `syscall`) |
+| Descoberta de hardware | Duas formas (Device Tree e ACPI/PCI) atrás da mesma interface |
+| Shell, comandos, arquivos, rede, pacotes, gráficos, apps (Etapas 4 em diante) | Quase nenhum: o mesmo código compila para as duas |
+| Drivers de aparelhos reais | Só para a arquitetura do aparelho (Raspberry Pi e PinePhone são ARM) |
+
+Na conta geral, as Etapas 0 a 3 levam cerca de 1,5 vez o tempo de uma arquitetura só, e o resto quase não muda. Em troca, escrever para duas arquiteturas desde cedo obriga o núcleo a ficar bem separado, o que facilita qualquer porte futuro (como RISC-V).
+
+Quando as duas não couberem no mesmo passo, a ordem é: aarch64 é a referência do produto, e x86_64 acompanha dentro da mesma etapa.
 
 ## 1.2 Tipo de núcleo
 
@@ -65,6 +83,7 @@ O núcleo, o shell, os comandos e o gerenciador de pacotes são escritos aqui. P
 | Compressão | `ruzstd` | Formato zstd, usado nos pacotes |
 | Protocolo de boot | `limine` (crate) | Lê as informações que o Limine entrega |
 | Árvore de dispositivos | `fdt` | Ler o DTB que descreve o hardware ARM |
+| Tabelas ACPI | `acpi` | Descobrir o hardware e desligar no x86_64 |
 
 Nenhuma delas é Linux ou depende dele.
 
@@ -86,13 +105,14 @@ Firmware UEFI (EDK2 no QEMU e no Raspberry Pi, U-Boot nas TV boxes e no PinePhon
 
 | Parte | Pasta em `nucleo/src/` | O que faz |
 |---|---|---|
-| Entrada e arquitetura | `arq/aarch64/` | Níveis de exceção (EL1 núcleo, EL0 apps), tabela de vetores, GIC, troca de contexto, chamadas de sistema (`svc`) |
-| Árvore de dispositivos | `dt/` | Lê o DTB e liga cada peça ao driver certo |
-| Saída de texto | `console/` | Serial PL011 (para logs e testes) e texto na tela, com fonte própria |
+| Arquitetura ARM | `arq/aarch64/` | Níveis de exceção (EL1 núcleo, EL0 apps), tabela de vetores, GIC, troca de contexto, chamadas de sistema (`svc`) |
+| Arquitetura x86_64 | `arq/x86_64/` | GDT, IDT, APIC, anéis 0 e 3, troca de contexto, chamadas de sistema (`syscall`/`sysret`) |
+| Descoberta de hardware | `dt/` e `acpi/` | Lê a árvore de dispositivos (ARM) ou as tabelas ACPI e o PCI (x86_64) e liga cada peça ao driver certo |
+| Saída de texto | `console/` | Serial (PL011 no ARM, COM1 no x86_64) para logs e testes, e texto na tela com fonte própria |
 | Memória física | `mem/fisica.rs` | Controla quais páginas de 4 KiB da RAM estão livres |
 | Memória virtual | `mem/virtual.rs` | Tabelas de páginas, espaço separado por processo, páginas não executáveis |
 | Heap do núcleo | `mem/heap.rs` | `alloc` para o núcleo usar `Vec`, `Box` e `String` |
-| Relógio | `tempo/` | Temporizador genérico do ARM (troca de tarefa) e RTC (data e hora) |
+| Relógio | `tempo/` | Temporizador genérico do ARM ou do APIC (troca de tarefa) e RTC (data e hora) |
 | Processos e agendador | `proc/` | Processos, threads, agendamento preemptivo por fatias de tempo |
 | Carregador de programas | `proc/elf.rs` | Lê ELF64 e monta o processo na memória |
 | Chamadas de sistema | `chamadas/` | A interface entre programas e núcleo (ver 1.6) |
@@ -121,12 +141,13 @@ A biblioteca `libupaon` embrulha essas chamadas em funções Rust, e todo progra
 
 ## 1.7 Como compilar e rodar
 
-Tudo passa por um único comando no computador de desenvolvimento (Linux, Windows com WSL ou macOS). O núcleo é compilado para aarch64 de qualquer computador, e o QEMU emula o aparelho ARM:
+Tudo passa por um único comando no computador de desenvolvimento (Linux, Windows com WSL ou macOS). O núcleo é compilado para as duas arquiteturas de qualquer computador, e o QEMU emula o aparelho:
 
 ```
-cargo xtask rodar      # compila núcleo e programas, monta a imagem e abre o QEMU
-cargo xtask testar     # roda os testes dentro do QEMU sem janela
-cargo xtask imagem     # gera upaon.img para gravar num cartão SD (Raspberry Pi)
+cargo xtask rodar                  # compila e abre o Upaon no QEMU (aarch64 por padrão)
+cargo xtask rodar --arq x86_64     # o mesmo, em x86_64
+cargo xtask testar                 # roda os testes e liga as duas arquiteturas no QEMU sem janela
+cargo xtask imagem --arq aarch64   # gera a imagem para gravar num cartão SD ou pendrive
 ```
 
 O `xtask` é um programa Rust do próprio repositório, em `ferramentas/xtask/`. Assim ninguém precisa de scripts diferentes por sistema.
