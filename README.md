@@ -1,1 +1,41 @@
-# aposta
+# Upaon
+
+Upaon é o sistema operacional da ZinidTech, escrito do zero. Não é Linux, não é Android e não usa o núcleo de nenhum dos dois.
+
+O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
+
+> **Situação:** projeto de estudo, na fase de planejamento. Ainda não há código.
+
+## O plano em uma página
+
+| Decisão | Escolha | Por quê |
+|---|---|---|
+| Arquitetura inicial | **x86_64**, rodando no **QEMU** | É o que roda em qualquer PC e no emulador sem placa extra. ARM64 (aarch64) vem depois, para Raspberry Pi e celulares de teste. |
+| Tipo de núcleo | **Monolítico modular** | É o caminho mais curto até um terminal funcionando. Os drivers ficam atrás de interfaces bem definidas, para poderem sair do núcleo no futuro. |
+| Linguagem | **Rust** (com um mínimo de assembly) | Evita a maior parte dos erros de memória que causam falhas de segurança em núcleos escritos em C. |
+| Carregador de boot | **Limine** | Funciona com UEFI e BIOS, em x86_64, aarch64 e riscv64, e entrega a máquina pronta para o núcleo. |
+| Formato de programas | **ELF64** | Formato aberto e bem documentado. As ferramentas de Rust já geram. |
+| Interface | **Linha de comando** | O primeiro objetivo é um terminal completo. Interface gráfica fica para muito depois. |
+| Pacotes | **upa**, com pacotes `.upa` assinados | Instalação atômica, com volta para a versão anterior em um comando. |
+| Repositório de pacotes | **Este mesmo repositório no GitHub** | Receitas aqui, pacotes nos Releases, índice no GitHub Pages. Sem custo de servidor no começo. |
+
+## Documentos
+
+1. [Arquitetura do sistema](docs/01-arquitetura.md): núcleo, linguagem, boot, memória, processos e drivers.
+2. [Estrutura de pastas](docs/02-pastas.md): como este repositório é organizado e como fica o sistema instalado.
+3. [Aplicações e comandos do terminal](docs/03-comandos.md): o que cada programa do sistema faz.
+4. [Gerenciador de pacotes upa](docs/04-pacotes.md): formato, dependências, assinatura e repositório.
+5. [Segurança](docs/05-seguranca.md): usuários, permissões, proteção do núcleo e atualizações.
+6. [Etapas](docs/06-etapas.md): o roteiro, com um marco testável em cada etapa.
+
+## Primeira meta
+
+Ligar no QEMU, mostrar a tela da ZinidTech e abrir um prompt onde dá para digitar comandos simples. Detalhes na [Etapa 1](docs/06-etapas.md#etapa-1--ligar-e-mostrar-um-prompt).
+
+## Para estudar
+
+- [OSDev Wiki](https://wiki.osdev.org/): a referência principal sobre como um sistema conversa com o hardware.
+- [Writing an OS in Rust](https://os.phil-opp.com/): passo a passo de um núcleo em Rust para x86_64.
+- [Livro do xv6](https://pdos.csail.mit.edu/6.828/2023/xv6/book-riscv-rev3.pdf): um sistema Unix pequeno, explicado linha a linha.
+- [Redox OS](https://www.redox-os.org/) e [Theseus](https://www.theseus-os.com/): sistemas reais escritos em Rust, bons para comparar decisões.
+- [Limine](https://github.com/limine-bootloader/limine): documentação do carregador de boot.
