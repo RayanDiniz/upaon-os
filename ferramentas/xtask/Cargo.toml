@@ -1,0 +1,11 @@
+[package]
+name = "xtask"
+description = "Compila o Upaon, monta a imagem de boot e roda no QEMU"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+flate2 = "1.1"
+sha2 = "0.11"
+tar = "0.4"

@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  compilar-e-testar:
+    name: Compilar e ligar no QEMU
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar QEMU, xorriso e OVMF
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 xorriso ovmf
+
+      - name: Instalar o Rust fixado em rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Formatação e clippy
+        run: cargo xtask verificar
+
+      - name: Testes e boot no QEMU
+        run: cargo xtask testar
+
+      - name: Guardar a imagem
+        uses: actions/upload-artifact@v4
+        with:
+          name: upaon-iso
+          path: target/upaon/upaon.iso
+          if-no-files-found: error
