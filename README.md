@@ -4,7 +4,7 @@ Upaon é o sistema operacional da ZinidTech, escrito do zero. Não é Linux, nã
 
 O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 
-> **Situação:** projeto de estudo, na fase de planejamento. Ainda não há código.
+> **Situação:** projeto de estudo. Etapa 0: o núcleo liga no QEMU em aarch64 e x86_64 e avisa pela serial.
 
 ## O plano em uma página
 
@@ -27,6 +27,27 @@ O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 4. [Gerenciador de pacotes upa](docs/04-pacotes.md): formato, dependências, assinatura e repositório.
 5. [Segurança](docs/05-seguranca.md): usuários, permissões, proteção do núcleo e atualizações.
 6. [Etapas](docs/06-etapas.md): o roteiro, com um marco testável em cada etapa.
+
+## Como compilar e rodar
+
+Precisa de Linux, macOS ou Windows com WSL, e de:
+- [Rust](https://rustup.rs/) (a versão certa é instalada sozinha pelo `rust-toolchain.toml`)
+- QEMU, xorriso e o firmware UEFI das duas arquiteturas
+  - Debian/Ubuntu: `sudo apt install qemu-system-arm qemu-efi-aarch64 qemu-system-x86 ovmf xorriso`
+  - Fedora: `sudo dnf install qemu-system-aarch64 edk2-aarch64 qemu-system-x86 edk2-ovmf xorriso`
+  - macOS: `brew install qemu xorriso`
+
+```
+cargo xtask compilar                # gera target/upaon/upaon-aarch64.iso e upaon-x86_64.iso
+cargo xtask rodar                   # abre o Upaon em aarch64 no QEMU; as mensagens aparecem no terminal
+cargo xtask rodar --arq x86_64      # o mesmo, em x86_64
+cargo xtask testar                  # roda os testes e liga as duas arquiteturas no QEMU sem janela
+cargo xtask verificar               # formatação e clippy
+```
+
+Na primeira vez, o `xtask` baixa o Limine 12.12.0 do GitHub e confere o hash SHA-256 antes de usar.
+
+As imagens desta etapa são só UEFI.
 
 ## Primeira meta
 

@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["nucleo", "ferramentas/xtask"]
+# O núcleo só compila para o alvo x86_64-unknown-none, então `cargo build`
+# sem argumentos compila apenas as ferramentas. Use `cargo xtask compilar`.
+default-members = ["ferramentas/xtask"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+repository = "https://github.com/RayanDiniz/upaon-os"
+
+[profile.release]
+debug = true
