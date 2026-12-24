@@ -1,6 +1,9 @@
 //! Suporte a x86_64.
 
 pub mod porta;
+pub mod serial;
+
+pub const NOME: &str = "x86_64";
 
 /// Desliga as interrupções e deixa o processador parado para sempre.
 pub fn parar() -> ! {

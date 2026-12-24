@@ -1,9 +1,6 @@
-//! Porta serial COM1 (UART 16550). É a primeira saída do núcleo e a que os
-//! testes leem no QEMU.
+//! Porta serial COM1 (UART 16550) do PC.
 
-use core::fmt::{self, Write};
-
-use crate::arq::porta;
+use super::porta;
 
 const COM1: u16 = 0x3F8;
 
@@ -22,7 +19,8 @@ pub fn iniciar() {
     }
 }
 
-fn escrever_byte(byte: u8) {
+/// Envia um byte, esperando a porta ficar livre.
+pub fn escrever_byte(byte: u8) {
     // SEGURANÇA: portas da COM1, configurada em `iniciar`. O bit 5 do
     // registro de estado (COM1 + 5) indica que dá para enviar outro byte.
     unsafe {
@@ -31,23 +29,4 @@ fn escrever_byte(byte: u8) {
         }
         porta::escrever_u8(COM1, byte);
     }
-}
-
-struct Serial;
-
-impl Write for Serial {
-    fn write_str(&mut self, texto: &str) -> fmt::Result {
-        for byte in texto.bytes() {
-            if byte == b'\n' {
-                escrever_byte(b'\r');
-            }
-            escrever_byte(byte);
-        }
-        Ok(())
-    }
-}
-
-/// Escreve texto formatado na serial. Use a macro `logln!`.
-pub fn escrever_fmt(args: fmt::Arguments) {
-    let _ = Serial.write_fmt(args);
 }

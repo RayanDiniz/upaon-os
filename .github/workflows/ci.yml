@@ -10,15 +10,16 @@ permissions:
 
 jobs:
   compilar-e-testar:
-    name: Compilar e ligar no QEMU
+    name: Compilar e ligar no QEMU (aarch64 e x86_64)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Instalar QEMU, xorriso e OVMF
+      - name: Instalar QEMU, xorriso e firmware UEFI das duas arquiteturas
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 xorriso ovmf
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-arm qemu-efi-aarch64 qemu-system-x86 ovmf xorriso
 
       - name: Instalar o Rust fixado em rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
@@ -28,12 +29,12 @@ jobs:
       - name: Formatação e clippy
         run: cargo xtask verificar
 
-      - name: Testes e boot no QEMU
+      - name: Testes e boot no QEMU (aarch64 e x86_64)
         run: cargo xtask testar
 
       - name: Guardar a imagem
         uses: actions/upload-artifact@v4
         with:
-          name: upaon-iso
-          path: target/upaon/upaon.iso
+          name: upaon-imagens
+          path: target/upaon/upaon-*.iso
           if-no-files-found: error

@@ -2,6 +2,7 @@
 
 use std::process::Command;
 
+use crate::arq::Arq;
 use crate::{caminhos, imagem, qemu};
 
 /// Roda um comando e transforma uma saída com erro em mensagem.
@@ -17,22 +18,24 @@ pub fn executar(cmd: &mut Command) -> Result<(), String> {
     }
 }
 
-fn cargo() -> Command {
+pub fn cargo() -> Command {
     let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
     cmd.current_dir(caminhos::raiz());
     cmd
 }
 
-pub fn testar() -> Result<(), String> {
+pub fn testar(arqs: &[Arq]) -> Result<(), String> {
     println!("==> Testes das ferramentas");
     executar(cargo().args(["test", "--quiet", "--package", "xtask"]))?;
 
-    println!("==> Montando a imagem");
-    let iso = imagem::gerar(false)?;
-
-    println!("==> Ligando o Upaon no QEMU");
-    qemu::testar_boot(&iso)?;
-    println!("Tudo certo: o Upaon ligou no QEMU.");
+    for &arq in arqs {
+        println!("==> [{arq}] Montando a imagem");
+        let iso = imagem::gerar(arq, false)?;
+        println!("==> [{arq}] Ligando o Upaon no QEMU");
+        qemu::testar_boot(arq, &iso)?;
+        println!("==> [{arq}] O Upaon ligou.");
+    }
+    println!("Tudo certo.");
     Ok(())
 }
 
@@ -43,16 +46,18 @@ pub fn verificar() -> Result<(), String> {
     println!("==> Clippy das ferramentas");
     executar(cargo().args(["clippy", "--package", "xtask", "--", "-D", "warnings"]))?;
 
-    println!("==> Clippy do núcleo");
-    executar(cargo().args([
-        "clippy",
-        "--package",
-        "nucleo",
-        "--target",
-        imagem::ALVO_NUCLEO,
-        "--",
-        "-D",
-        "warnings",
-    ]))?;
+    for arq in Arq::TODAS {
+        println!("==> [{arq}] Clippy do núcleo");
+        executar(cargo().args([
+            "clippy",
+            "--package",
+            "nucleo",
+            "--target",
+            arq.alvo_nucleo(),
+            "--",
+            "-D",
+            "warnings",
+        ]))?;
+    }
     Ok(())
 }

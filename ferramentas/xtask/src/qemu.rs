@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use crate::arq::Arq;
 use crate::caminhos;
 use crate::comandos::executar;
 
@@ -16,68 +17,40 @@ pub const SINAL_INICIADO: &str = "Upaon iniciado";
 pub const SINAL_PANICO: &str = "PANIC";
 const TEMPO_LIMITE: Duration = Duration::from_secs(90);
 
-/// Pares (código, variáveis) do OVMF nas instalações mais comuns.
-const OVMF_CONHECIDOS: &[(&str, &str)] = &[
-    // Debian e Ubuntu
-    (
-        "/usr/share/OVMF/OVMF_CODE_4M.fd",
-        "/usr/share/OVMF/OVMF_VARS_4M.fd",
-    ),
-    (
-        "/usr/share/OVMF/OVMF_CODE.fd",
-        "/usr/share/OVMF/OVMF_VARS.fd",
-    ),
-    // Fedora
-    (
-        "/usr/share/edk2/ovmf/OVMF_CODE.fd",
-        "/usr/share/edk2/ovmf/OVMF_VARS.fd",
-    ),
-    // Arch
-    (
-        "/usr/share/edk2/x64/OVMF_CODE.4m.fd",
-        "/usr/share/edk2/x64/OVMF_VARS.4m.fd",
-    ),
-    // macOS com Homebrew
-    (
-        "/opt/homebrew/share/qemu/edk2-x86_64-code.fd",
-        "/opt/homebrew/share/qemu/edk2-i386-vars.fd",
-    ),
-    (
-        "/usr/local/share/qemu/edk2-x86_64-code.fd",
-        "/usr/local/share/qemu/edk2-i386-vars.fd",
-    ),
-];
-
-/// Acha o OVMF. Dá para escolher com UPAON_OVMF_CODE e UPAON_OVMF_VARS.
-fn achar_ovmf() -> Result<(PathBuf, PathBuf), String> {
+/// Acha o firmware UEFI. Dá para escolher com UPAON_UEFI_CODE_<ARQ> e
+/// UPAON_UEFI_VARS_<ARQ> (por exemplo UPAON_UEFI_CODE_AARCH64).
+fn achar_firmware(arq: Arq) -> Result<(PathBuf, PathBuf), String> {
+    let sufixo = arq.nome().to_uppercase();
     if let (Ok(codigo), Ok(vars)) = (
-        std::env::var("UPAON_OVMF_CODE"),
-        std::env::var("UPAON_OVMF_VARS"),
+        std::env::var(format!("UPAON_UEFI_CODE_{sufixo}")),
+        std::env::var(format!("UPAON_UEFI_VARS_{sufixo}")),
     ) {
         return Ok((codigo.into(), vars.into()));
     }
-    OVMF_CONHECIDOS
+    arq.firmware_conhecido()
         .iter()
         .map(|(c, v)| (PathBuf::from(c), PathBuf::from(v)))
         .find(|(c, v)| c.exists() && v.exists())
         .ok_or_else(|| {
-            "não achei o firmware UEFI (OVMF). Instale o pacote ovmf (Debian/Ubuntu), \
-             edk2-ovmf (Fedora/Arch) ou qemu (Homebrew), ou indique os arquivos em \
-             UPAON_OVMF_CODE e UPAON_OVMF_VARS."
-                .to_string()
+            format!(
+                "não achei o firmware UEFI de {arq}. Instale: {}. \
+                 Ou indique os arquivos em UPAON_UEFI_CODE_{sufixo} e UPAON_UEFI_VARS_{sufixo}.",
+                arq.dica_instalacao()
+            )
         })
 }
 
 /// Monta o comando do QEMU. As variáveis do UEFI são copiadas, porque o
 /// firmware escreve nelas.
-fn comando(iso: &Path) -> Result<Command, String> {
-    let (codigo, vars_original) = achar_ovmf()?;
-    let vars = caminhos::saida().join("ovmf-vars.fd");
+fn comando(arq: Arq, iso: &Path) -> Result<Command, String> {
+    let (codigo, vars_original) = achar_firmware(arq)?;
+    let vars = caminhos::saida().join(format!("uefi-vars-{arq}.fd"));
     fs::copy(&vars_original, &vars)
         .map_err(|e| format!("copiando {}: {e}", vars_original.display()))?;
 
-    let mut cmd = Command::new("qemu-system-x86_64");
-    cmd.args(["-machine", "q35", "-m", "256M", "-no-reboot"])
+    let mut cmd = Command::new(arq.qemu());
+    cmd.args(arq.argumentos_maquina())
+        .arg("-no-reboot")
         .arg("-drive")
         .arg(format!(
             "if=pflash,format=raw,readonly=on,file={}",
@@ -85,29 +58,30 @@ fn comando(iso: &Path) -> Result<Command, String> {
         ))
         .arg("-drive")
         .arg(format!("if=pflash,format=raw,file={}", vars.display()))
-        .arg("-cdrom")
-        .arg(iso);
+        .args(arq.argumentos_disco(&iso.display().to_string()));
     Ok(cmd)
 }
 
 /// Abre o Upaon no QEMU com janela. A serial aparece neste terminal.
-pub fn rodar(iso: &Path) -> Result<(), String> {
-    let mut cmd = comando(iso)?;
+pub fn rodar(arq: Arq, iso: &Path) -> Result<(), String> {
+    let mut cmd = comando(arq, iso)?;
     cmd.args(["-serial", "stdio"]);
-    executar(&mut cmd).map_err(|e| {
-        format!("{e}\nO QEMU está instalado? (apt install qemu-system-x86 / brew install qemu)")
-    })
+    executar(&mut cmd).map_err(|e| format!("{e}\nO QEMU está instalado? {}", arq.dica_instalacao()))
 }
 
 /// Liga o Upaon sem janela e espera a frase de início na serial.
-pub fn testar_boot(iso: &Path) -> Result<(), String> {
-    let mut cmd = comando(iso)?;
+pub fn testar_boot(arq: Arq, iso: &Path) -> Result<(), String> {
+    let mut cmd = comando(arq, iso)?;
     cmd.args(["-display", "none", "-monitor", "none", "-serial", "stdio"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped());
-    let mut qemu = cmd
-        .spawn()
-        .map_err(|e| format!("não consegui abrir o QEMU: {e}\nO QEMU está instalado?"))?;
+    let mut qemu = cmd.spawn().map_err(|e| {
+        format!(
+            "não consegui abrir o {}: {e}\nInstale: {}",
+            arq.qemu(),
+            arq.dica_instalacao()
+        )
+    })?;
 
     let saida = qemu.stdout.take().expect("stdout do QEMU");
     let (tx, rx) = mpsc::channel();
@@ -129,10 +103,10 @@ pub fn testar_boot(iso: &Path) -> Result<(), String> {
                 if !legivel.trim().is_empty() {
                     println!("  serial | {legivel}");
                 }
-                if linha.contains(SINAL_PANICO) {
+                if legivel.contains(SINAL_PANICO) {
                     break Err("o boot entrou em pânico (veja a serial acima)".to_string());
                 }
-                if linha.contains(SINAL_INICIADO) {
+                if legivel.contains(SINAL_INICIADO) {
                     break Ok(());
                 }
             }
