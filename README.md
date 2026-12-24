@@ -4,7 +4,7 @@ Upaon é o sistema operacional da ZinidTech, escrito do zero: **um núcleo do qu
 
 O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 
-> **Situação:** projeto de estudo. Etapa 2: o Upaon liga no QEMU em aarch64 e x86_64, lê o hardware pela árvore de dispositivos ou pelo ACPI, usa o próprio gerenciador de memória e mostra uma tela de erro quando algo grave acontece.
+> **Situação:** projeto de estudo. Etapa 3: o Upaon liga no QEMU em aarch64 e x86_64, lê o hardware, usa o próprio gerenciador de memória e roda programas em modo usuário, vários ao mesmo tempo, com chamadas de sistema. Um programa que erra é encerrado sozinho; um erro no núcleo mostra a tela de erro.
 
 ## O plano em uma página
 
@@ -31,6 +31,7 @@ O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 6. [Etapas](docs/06-etapas.md): o roteiro, com um marco testável em cada etapa.
 7. [Plataformas](docs/07-plataformas.md): as edições (celular, TV, computador, tablet, relógio), o que cada uma exige, hardware alvo, tela, entrada, energia, apps e a integração entre aparelhos.
 8. [Núcleo para qualquer hardware](docs/08-nucleo-e-drivers.md): drivers, ARM, Intel, AMD e o tamanho real do trabalho com GPUs.
+9. [Processos e chamadas de sistema](docs/09-processos.md): como um programa roda, a memória de cada processo, o agendador e as chamadas.
 
 ## Como compilar e rodar
 
@@ -53,9 +54,11 @@ Na primeira vez, o `xtask` baixa o Limine 12.12.0 do GitHub e confere o hash SHA
 
 As imagens desta etapa são só UEFI. No `rodar`, o prompt aparece na janela do QEMU e no terminal ao mesmo tempo; no ARM, por enquanto, só se digita pelo terminal.
 
+No prompt `upaon>`, experimente `programas`, `rodar ola` e `rodar contar contar` (dois programas ao mesmo tempo, com as linhas se alternando).
+
 ## Próxima meta
 
-Etapa 3: modo usuário, chamadas de sistema e o agendador, para rodar os primeiros programas fora do núcleo. Detalhes nas [etapas](docs/06-etapas.md#etapa-3--processos).
+Etapa 4: o primeiro processo do sistema (`farol`), o shell `mare`, os comandos básicos e os arquivos em memória. Depois vêm o disco (Etapa 5) e a rede (Etapa 6). Detalhes nas [etapas](docs/06-etapas.md#etapa-4--shell-e-comandos-básicos).
 
 ## Para estudar
 

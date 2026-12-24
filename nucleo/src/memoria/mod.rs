@@ -12,13 +12,15 @@
 //! | Heap do núcleo               | `JANELA_HEAP`           |
 //! | Área de testes               | `JANELA_TESTES`         |
 //! | Registros de hardware (MMIO) | `JANELA_DISPOSITIVOS`   |
+//! | Pilhas do núcleo             | `JANELA_PILHAS`         |
 //! | Imagem do núcleo             | `0xffff_ffff_8000_0000` |
 //!
-//! A metade baixa fica vazia, reservada para os programas (Etapa 3).
+//! A metade baixa é de cada processo (ver `upaon_abi::memoria`).
 
 pub mod fisica;
 pub mod heap;
 pub mod paginas;
+pub mod pilhas;
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -35,8 +37,13 @@ pub const TAMANHO_JANELA_HEAP: u64 = 64 << 30;
 pub const JANELA_TESTES: u64 = 0xffff_d000_0000_0000;
 pub const JANELA_DISPOSITIVOS: u64 = 0xffff_e000_0000_0000;
 const TAMANHO_JANELA_DISPOSITIVOS: u64 = 64 << 30;
+pub const JANELA_PILHAS: u64 = 0xffff_f000_0000_0000;
+pub const TAMANHO_JANELA_PILHAS: u64 = 64 << 30;
 
 static HHDM: AtomicU64 = AtomicU64::new(0);
+/// Metade baixa do processo 0 (o próprio núcleo): no x86_64 é a tabela do
+/// núcleo, que não mapeia nada embaixo; no ARM, uma tabela vazia.
+static RAIZ_BAIXA_NUCLEO: AtomicU64 = AtomicU64::new(0);
 static PROXIMO_DISPOSITIVO: AtomicU64 = AtomicU64::new(JANELA_DISPOSITIVOS);
 static TABELA: Trava<Option<Tabela>> = Trava::new(None);
 
@@ -148,10 +155,23 @@ pub fn iniciar(mapa: &[&Entry], deslocamento_hhdm: u64, imagem: Imagem, extras: 
             .expect("não consegui mapear a imagem do núcleo");
     }
 
+    // A metade baixa do processo 0 fica vazia: no x86_64 é a própria
+    // tabela do núcleo, cujas entradas do topo da metade alta já ficam
+    // prontas para serem copiadas para os processos.
+    let raiz_baixa = if crate::arq::mmu::METADE_ALTA_NA_MESMA_RAIZ {
+        tabela
+            .preparar_metade_alta()
+            .expect("sem memória para as tabelas da metade alta");
+        tabela.raiz()
+    } else {
+        fisica::alocar_zerada(1).expect("sem memória para a tabela vazia")
+    };
+    RAIZ_BAIXA_NUCLEO.store(raiz_baixa, Ordering::Relaxed);
+
     // SEGURANÇA: a tabela nova mapeia tudo o que o núcleo usa agora (a
     // imagem, a pilha e as estruturas do Limine, que ficam na RAM do mapa
     // direto, e a tela) nos mesmos endereços virtuais de antes.
-    unsafe { crate::arq::mmu::ativar(tabela.raiz()) };
+    unsafe { crate::arq::mmu::ativar(tabela.raiz(), raiz_baixa) };
     *TABELA.pegar() = Some(tabela);
 
     heap::iniciar();
@@ -162,6 +182,23 @@ fn com_tabela<R>(f: impl FnOnce(&mut Tabela) -> R) -> R {
         .pegar()
         .as_mut()
         .expect("tabelas de páginas ainda não iniciadas"))
+}
+
+/// Espaço de endereços novo para um processo (metade baixa vazia).
+pub fn nova_tabela_processo() -> Result<Tabela, Erro> {
+    com_tabela(|nucleo| Tabela::nova_processo(nucleo))
+}
+
+/// Troca a metade baixa para a do processo (`None` = processo 0, o
+/// núcleo).
+///
+/// # Segurança
+/// A tabela precisa continuar existindo enquanto estiver em uso.
+pub unsafe fn ativar_espaco(processo: Option<&Tabela>) {
+    let raiz = processo.map_or(RAIZ_BAIXA_NUCLEO.load(Ordering::Relaxed), Tabela::raiz);
+    // SEGURANÇA: a raiz é a de um processo, feita por `nova_tabela_processo`,
+    // ou a do processo 0.
+    unsafe { crate::arq::mmu::trocar_espaco(raiz) };
 }
 
 /// Mapeia `tamanho` bytes de páginas físicas novas (não precisam ser

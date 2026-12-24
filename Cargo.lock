@@ -36,6 +36,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
+name = "contar"
+version = "0.0.1"
+dependencies = [
+ "libupaon",
+]
+
+[[package]]
 name = "cpufeatures"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -126,6 +133,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
+name = "libupaon"
+version = "0.0.1"
+dependencies = [
+ "upaon-abi",
+]
+
+[[package]]
 name = "limine"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -163,6 +177,21 @@ dependencies = [
  "font8x8",
  "limine",
  "linked_list_allocator",
+ "upaon-abi",
+]
+
+[[package]]
+name = "ola"
+version = "0.0.1"
+dependencies = [
+ "libupaon",
+]
+
+[[package]]
+name = "provas"
+version = "0.0.1"
+dependencies = [
+ "libupaon",
 ]
 
 [[package]]
@@ -211,6 +240,10 @@ name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+
+[[package]]
+name = "upaon-abi"
+version = "0.0.1"
 
 [[package]]
 name = "windows-link"

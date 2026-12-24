@@ -9,10 +9,10 @@ Regra dos nomes: comandos básicos usam os nomes conhecidos do Unix, e as ferram
 | Programa | O que é | Etapa |
 |---|---|---|
 | `farol` | Primeiro processo do sistema (PID 1). Monta os discos, liga os serviços de `/config/farol/`, reinicia serviço que cair e desliga tudo em ordem. | 4 |
-| `login` | Pede usuário e senha e abre o shell da conta. | 6 |
+| `login` | Pede usuário e senha e abre o shell da conta. | 7 |
 | `mare` | O shell. Lê comandos, roda programas, liga a saída de um na entrada de outro e roda scripts. | 4 |
 | `base` | Um binário só com os comandos básicos da seção 3.3. Cada comando é um link para ele, como no BusyBox. Isso economiza trabalho e espaço no começo. | 4 |
-| `upa` | Gerenciador de pacotes. Detalhes no [documento de pacotes](04-pacotes.md). | 7 |
+| `upa` | Gerenciador de pacotes. Detalhes no [documento de pacotes](04-pacotes.md). | 8 |
 | `diario` | Guarda e mostra os registros de eventos do núcleo e dos serviços. | 4 |
 | `vitral` | Compositor gráfico: junta as telas dos apps e manda para a tela. | 10 |
 | `entrada` | Transforma toque, botões e controle remoto em eventos comuns para os apps. | 10 |
@@ -91,7 +91,7 @@ Prompt padrão: `rayan@upaon:~$` para usuário comum e `raiz@upaon:/#` para o ad
 
 ## 3.4 Ferramentas próprias do Upaon
 
-### `upa` — pacotes (Etapa 7)
+### `upa` — pacotes (Etapa 8)
 
 | Comando | O que faz |
 |---|---|
@@ -126,7 +126,7 @@ Cada serviço é um arquivo TOML simples em `/config/farol/`, com o programa, o 
 | `diario -n` | Só do núcleo (como o `dmesg`) |
 | `diario -f` | Acompanha ao vivo |
 
-### `contas` — usuários e grupos (Etapa 6)
+### `contas` — usuários e grupos (Etapa 7)
 
 | Comando | O que faz |
 |---|---|
@@ -138,7 +138,7 @@ Cada serviço é um arquivo TOML simples em `/config/farol/`, com o programa, o 
 | `quem` | Mostra o usuário atual e os grupos (como `whoami` e `id`) |
 | `elevar <comando>` | Roda um comando como raiz, se `/config/elevar.toml` permitir (como o `sudo`) |
 
-### `rede` e companhia (Etapa 8)
+### `rede` e companhia (Etapa 6)
 
 | Comando | O que faz |
 |---|---|
@@ -174,6 +174,14 @@ Editor de tela cheia simples, no estilo do nano: abre, edita, salva (`Ctrl+S`), 
 | `ponte instalar <pacote.upa>` | Instala um pacote no aparelho |
 | `ponte diario` | Mostra o diário do aparelho ao vivo |
 
-## 3.5 Monitor do núcleo (só na Etapa 1)
+## 3.5 Monitor do núcleo (Etapas 1 a 3)
 
-Antes de existirem processos, o próprio núcleo mostra um prompt `upaon>` com poucos comandos: `ajuda`, `ver`, `mem`, `tempo`, `eco`, `limpar`, `reiniciar` e `desligar`. Ele serve para provar que tela, teclado e interrupções funcionam. Quando o `mare` ficar pronto, na Etapa 4, o monitor só aparece se o sistema não achar o `farol`.
+Antes do shell, o próprio núcleo mostra um prompt `upaon>` com poucos comandos: `ajuda`, `ver`, `mem`, `testes`, `tempo`, `eco`, `limpar`, `reiniciar`, `desligar` e `erro`. Ele serve para provar que tela, teclado, interrupções e memória funcionam. Desde a Etapa 3 ele também roda programas em modo usuário:
+
+| Comando | O que faz |
+|---|---|
+| `programas` | Lista os programas do initrd |
+| `rodar <programa>...` | Roda os programas ao mesmo tempo e espera todos terminarem; Ctrl+C encerra |
+| `processos` | Lista os processos e o estado de cada um |
+
+Quando o `mare` ficar pronto, na Etapa 4, o monitor só aparece se o sistema não achar o `farol`.

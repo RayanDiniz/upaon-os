@@ -18,7 +18,7 @@ As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas 
 - Interrupções e relógio: tabela de vetores, GIC v2 e temporizador genérico no ARM; IDT, 8259 e PIT no x86_64 (com o APIC local só passando as interrupções do 8259).
 - Entrada: serial nas duas arquiteturas e teclado PS/2 no x86_64. O teclado no ARM (virtio-keyboard) fica para a Etapa 10, junto com o toque.
 - Monitor do núcleo com o prompt `upaon>` e os comandos `ajuda`, `ver`, `mem`, `tempo`, `eco`, `limpar`, `reiniciar` e `desligar`.
-- Nesta etapa, os endereços de dispositivos do QEMU `virt` (serial, GIC) ficaram fixos no código; a Etapa 2 trocou isso pela leitura da árvore de dispositivos e do ACPI. O APIC completo e o I/O APIC entram na Etapa 3, com vários núcleos.
+- Nesta etapa, os endereços de dispositivos do QEMU `virt` (serial, GIC) ficaram fixos no código; a Etapa 2 trocou isso pela leitura da árvore de dispositivos e do ACPI. O APIC completo e o I/O APIC entram com os vários processadores (ver a Etapa 3).
 - **Marco:** o QEMU mostra a tela da ZinidTech e o prompt; digitar `ver` mostra a versão. No GitHub Actions, o teste envia `ver` pela serial, confere a resposta e a tela, e manda `desligar`, que fecha o QEMU.
 
 ## Etapa 2 — Memória e erros
@@ -41,8 +41,8 @@ Como ficou:
 
 Ficou para depois:
 
-- GIC v3, usado em muitos celulares: entra junto com os vários núcleos (Etapa 3) ou com o primeiro aparelho que precisar.
-- Reaproveitar a memória que o Limine usou (as tabelas e a pilha dele): exige GDT, pilha e tabelas próprias para cada processador, na Etapa 3.
+- GIC v3, usado em muitos celulares: entra junto com os vários processadores (ver a Etapa 3) ou com o primeiro aparelho que precisar.
+- Reaproveitar a memória que o Limine usou (as tabelas e a pilha dele): exige GDT, pilha e tabelas próprias para cada processador. A GDT própria entrou na Etapa 3; o resto vai com os vários processadores.
 - Interpretar o AML do ACPI (bateria, botões, tampa do notebook): Etapa 15, com o Desktop.
 
 ## Etapa 3 — Processos
@@ -51,6 +51,27 @@ Ficou para depois:
 - Leitor de ELF e initrd em `tar`.
 - `libupaon` com as primeiras chamadas.
 - **Marco:** o programa `ola` roda em modo usuário, escreve na tela e termina; dois programas rodando ao mesmo tempo alternam a saída.
+
+Como ficou (detalhes no [documento de processos](09-processos.md)):
+
+- Os programas ficam em `sistema/` (`ola`, `contar` e `provas`) e usam a `libupaon`. O `xtask` compila os programas para as duas arquiteturas e junta todos num `initrd.tar`, que o Limine carrega como módulo.
+- Cada processo tem a própria metade baixa do espaço de endereços, com as partes do ELF em páginas novas (código só para ler e executar, constantes só para ler, dados sem execução) e uma pilha de 64 KiB. A metade alta é o núcleo, igual em todos.
+- Agendador de revezamento, trocando de processo a cada tique do relógio (100 por segundo). O processo 0 é o próprio núcleo, com o monitor, e faz o papel de ocioso.
+- Chamadas `sair`, `escrever`, `meu_pid`, `dormir`, `tempo`, `info_sistema` e `ceder`, com os números no pacote `libs/abi`. Todo endereço vindo de um programa é conferido antes de usado.
+- x86_64: GDT e TSS próprias (com uma pilha separada para a falha dupla), `syscall` com troca de pilha pelo `swapgs` e volta por `iretq`. ARM: tabela de exceções que guarda o estado inteiro do programa, e TTBR0 trocado a cada processo.
+- Um programa que acessa memória que não é dele é encerrado sozinho, e o sistema continua. O comando `rodar` do monitor roda vários programas ao mesmo tempo e espera; Ctrl+C encerra os programas.
+- O `cargo xtask testar` roda o `ola`, dois `contar` (e confere que as linhas se alternam) e o `provas` (9 testes em modo usuário e a leitura proibida da memória do núcleo), além dos 12 testes do núcleo.
+
+Ficou para depois:
+
+- Vários processadores ao mesmo tempo: APIC completo e I/O APIC no x86_64, GIC v3 no ARM, uma pilha e uma TSS por processador e travas que funcionem entre processadores. Entra antes do primeiro aparelho real (Etapa 11), que já tem 4 núcleos. Até lá o Upaon usa um processador só.
+- Reaproveitar a memória que o Limine usou: o processo 0 ainda roda na pilha que o Limine deu. Vai junto com os vários processadores, quando cada processador ganha a pilha dele.
+- Registros de ponto flutuante na troca de processo: os programas ainda não usam ponto flutuante por hardware. Entra quando um programa precisar, no máximo na Etapa 10 (calculadora).
+- Números de espaço de endereços (ASID no ARM, PCID no x86_64), para não limpar a cache de traduções a cada troca: é só desempenho, fica para quando houver muitos processos.
+
+## Ordem das próximas etapas
+
+Decidida em 24/12/2026: depois dos processos vem tudo o que é de arquivos (o shell e os arquivos em memória na Etapa 4, o disco na Etapa 5), e só depois a rede (Etapa 6). Usuários e pacotes vêm em seguida. A ideia é ir polindo devagar, uma parte de cada vez.
 
 ## Etapa 4 — Shell e comandos básicos
 
@@ -65,24 +86,26 @@ Ficou para depois:
 - Editor `editar`.
 - **Marco:** criar um arquivo com o `editar`, reiniciar o QEMU e o arquivo continuar lá.
 
-## Etapa 6 — Usuários e permissões
+## Etapa 6 — Rede
+
+- Driver virtio-net, `smoltcp`, DHCP, DNS.
+- `rede`, `ping`, `dns`, `baixar` (HTTP), `conexoes`, e o `ponte` para shell remoto pela rede.
+- Como os usuários e as senhas só chegam na Etapa 7, até lá o `ponte shell` só aceita conexões da rede interna do QEMU.
+- **Marco:** no QEMU, o Upaon pega IP por DHCP, `ping 10.0.2.2` responde e `ponte shell` abre o shell do Upaon a partir do computador.
+
+## Etapa 7 — Usuários e permissões
 
 - `login`, `contas`, `senha`, `quem`, `elevar`, `chmod`, `chown`.
 - Proteções da seção 5.2 nas duas arquiteturas (W^X, PAN no ARM, SMEP e SMAP no x86_64).
+- O `ponte shell` passa a pedir login.
 - **Marco:** um usuário comum não consegue ler `/config/senhas` nem escrever em `/sistema`; com `elevar`, consegue o que `/config/elevar.toml` permite.
 
-## Etapa 7 — Pacotes (repositório local)
+## Etapa 8 — Pacotes (repositório local)
 
 - Formato `.upa`, `libupa`, `upa` com gerações e `voltar`.
 - `ferramentas/upa-assinar` e `cargo xtask empacotar`.
 - O próprio sistema passa a ser instalado em pacotes.
 - **Marco:** instalar, remover e `upa voltar` funcionam a partir de um disco local; um pacote adulterado é recusado.
-
-## Etapa 8 — Rede
-
-- Driver virtio-net, `smoltcp`, DHCP, DNS.
-- `rede`, `ping`, `dns`, `baixar` (HTTP), `conexoes`, e o `ponte` para shell remoto pela rede.
-- **Marco:** no QEMU, o Upaon pega IP por DHCP, `ping 10.0.2.2` responde e `ponte shell` abre o shell do Upaon a partir do computador.
 
 ## Etapa 9 — Atualização pela internet
 

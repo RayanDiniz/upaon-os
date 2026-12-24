@@ -31,3 +31,22 @@ pub fn tirar() -> Option<u8> {
     INICIO.store((inicio + 1) % TAMANHO, Ordering::Release);
     Some(byte)
 }
+
+/// Põe de volta, na frente do que chegar depois, bytes que já foram tirados
+/// (o monitor guarda o que foi digitado enquanto esperava um programa).
+pub fn devolver(bytes: &[u8]) {
+    // Sem interrupções, quem põe na fila é só este código. Os bytes que já
+    // estão na fila chegaram depois dos devolvidos: são tirados e postos de
+    // novo no fim.
+    let interrupcoes = crate::arq::desligar_interrupcoes_salvando();
+    let mut depois = [0u8; TAMANHO];
+    let mut n = 0;
+    while let Some(byte) = tirar() {
+        depois[n] = byte;
+        n += 1;
+    }
+    for &byte in bytes.iter().chain(&depois[..n]) {
+        colocar(byte);
+    }
+    crate::arq::restaurar_interrupcoes(interrupcoes);
+}

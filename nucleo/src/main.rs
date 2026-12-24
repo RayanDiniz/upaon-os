@@ -1,10 +1,12 @@
 //! Núcleo do Upaon.
 //!
-//! Etapa 2: o Limine carrega o núcleo, que liga a tela, lê o hardware (pela
-//! árvore de dispositivos no ARM e pelo ACPI no x86_64), monta o próprio
-//! gerenciador de memória (páginas físicas, tabelas de páginas e heap),
-//! liga os dispositivos e as interrupções e abre o monitor com o prompt
-//! `upaon>`. Um erro grave mostra a tela de erro em vez de travar.
+//! O Limine carrega o núcleo e o initrd (os programas, num `tar`). O núcleo
+//! liga a tela, lê o hardware (pela árvore de dispositivos no ARM e pelo
+//! ACPI no x86_64), monta o próprio gerenciador de memória (páginas
+//! físicas, tabelas de páginas e heap), liga os dispositivos, o agendador e
+//! as interrupções e abre o monitor com o prompt `upaon>`, que roda os
+//! programas em modo usuário. Um erro grave mostra a tela de erro em vez de
+//! travar; um erro de programa encerra só o programa.
 
 #![no_std]
 #![no_main]
@@ -14,12 +16,14 @@ extern crate alloc;
 #[cfg(target_arch = "x86_64")]
 mod acpi;
 mod arq;
+mod chamadas;
 mod console;
 #[cfg(target_arch = "aarch64")]
 mod dt;
 mod entrada;
 mod memoria;
 mod monitor;
+mod proc;
 mod tela;
 mod tempo;
 mod testes;
@@ -34,7 +38,8 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use limine::BaseRevision;
 use limine::request::{
     BootloaderInfoRequest, DeviceTreeBlobRequest, ExecutableAddressRequest, FramebufferRequest,
-    HhdmRequest, MemoryMapRequest, RequestsEndMarker, RequestsStartMarker, RsdpRequest,
+    HhdmRequest, MemoryMapRequest, ModuleRequest, RequestsEndMarker, RequestsStartMarker,
+    RsdpRequest,
 };
 
 /// Versão do Upaon, vinda do `Cargo.toml` do workspace.
@@ -73,6 +78,11 @@ static ARVORE_DISPOSITIVOS: DeviceTreeBlobRequest = DeviceTreeBlobRequest::new()
 #[used]
 #[unsafe(link_section = ".pedidos_limine")]
 static RSDP: RsdpRequest = RsdpRequest::new();
+
+/// O initrd, carregado pelo Limine como módulo (ver `imagem/limine.conf`).
+#[used]
+#[unsafe(link_section = ".pedidos_limine")]
+static MODULOS: ModuleRequest = ModuleRequest::new();
 
 #[used]
 #[unsafe(link_section = ".pedidos_limine_inicio")]
@@ -159,7 +169,24 @@ extern "C" fn inicio() -> ! {
         resumo.livre >> 20
     );
 
+    match MODULOS.get_response().and_then(|r| r.modules().first()) {
+        Some(modulo) => {
+            let inicio = no_mapa_direto(modulo.addr() as u64) as *const u8;
+            // SEGURANÇA: o Limine deixa o módulo na memória "executável e
+            // módulos", que o mapa direto cobre e ninguém reaproveita.
+            let dados = unsafe { core::slice::from_raw_parts(inicio, modulo.size() as usize) };
+            proc::initrd::iniciar(dados);
+            logln!(
+                "Initrd: {} programa(s), {} KiB",
+                proc::initrd::arquivos().count(),
+                dados.len() >> 10
+            );
+        }
+        None => logln!("Aviso: o carregador não entregou o initrd; não há programas."),
+    }
+
     arq::iniciar_dispositivos();
+    proc::iniciar();
     arq::ligar_interrupcoes();
     logln!("Upaon iniciado");
 

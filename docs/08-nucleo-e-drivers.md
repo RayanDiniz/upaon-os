@@ -77,9 +77,10 @@ Desde a Etapa 2, o Upaon monta as próprias tabelas de páginas e para de usar a
 | Heap do núcleo | `0xffff_c000_0000_0000` | `Box`, `Vec` e `String`; cresce até 64 GiB |
 | Área de testes | `0xffff_d000_0000_0000` | Usada pelos testes do núcleo |
 | Registros de hardware | `0xffff_e000_0000_0000` | Cada driver pede o mapa dos registros do dispositivo dele, sem cache |
+| Pilhas do núcleo | `0xffff_f000_0000_0000` | Uma pilha de 32 KiB por processo, com 32 KiB sem mapa embaixo para pegar estouro |
 | Imagem do núcleo | `0xffff_ffff_8000_0000` | Código e dados do núcleo |
 
-A metade baixa fica vazia. Na Etapa 3, cada processo ganha a própria metade baixa, e a metade alta continua a mesma em todos.
+Desde a Etapa 3, cada processo tem a própria metade baixa, e a metade alta continua a mesma em todos (ver o [documento de processos](09-processos.md)). O processo 0, o próprio núcleo, tem a metade baixa vazia.
 
 Regras que valem para qualquer driver:
 

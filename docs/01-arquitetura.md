@@ -139,6 +139,8 @@ O Upaon tem sua própria interface de chamadas, pequena e documentada, em vez de
 | Sistema | `info_sistema`, `desligar`, `reiniciar`, `suspender` |
 | Tela e entrada | `abrir_tela`, `trocar_quadro`, `ler_eventos` (usadas pelo compositor e pelo serviço de entrada) |
 
+As que já existem, com os números e o jeito de chamar em cada arquitetura, estão no [documento de processos](09-processos.md).
+
 A biblioteca `libupaon` embrulha essas chamadas em funções Rust, e todo programa do sistema usa ela. Diferente do Unix, não haverá `fork`: um processo novo nasce já com o programa carregado (`criar_processo`), o que é mais simples e mais seguro.
 
 ## 1.7 Como compilar e rodar

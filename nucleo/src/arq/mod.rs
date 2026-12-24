@@ -6,8 +6,15 @@
 //!   `ligar_interrupcoes()`: os passos do início, nessa ordem
 //! - `hardware()`: o que foi lido do aparelho
 //! - `mmu`: formato das tabelas de páginas e troca de tabela
+//! - `contexto`: troca de processo (`trocar`), contexto inicial de um
+//!   processo novo (`preparar_processo`) e a pilha do núcleo dele
 //! - `serial::escrever_byte()`: serial de desenvolvimento
 //! - `parar()`, `desligar_interrupcoes()`, `reiniciar()`, `desligar()`
+//! - `desligar_interrupcoes_salvando()` e `restaurar_interrupcoes()`
+//!
+//! As exceções e interrupções chamam `crate::chamadas::tratar` (chamada de
+//! sistema), `crate::proc::tique` (fim da fatia de tempo) e
+//! `crate::proc::encerrar_atual` (erro de um programa).
 
 #[cfg(target_arch = "aarch64")]
 mod aarch64;

@@ -1,31 +1,49 @@
 //! Tabela de interrupções (IDT) do x86_64.
 //!
-//! Cada vetor tem uma pequena entrada em assembly que guarda os registros e
-//! chama `tratar_interrupcao` em Rust.
+//! Cada vetor tem uma pequena entrada em assembly que guarda todos os
+//! registros num `Quadro` e chama `tratar_interrupcao` em Rust. A volta é
+//! sempre por `upaon_retorno_interrupcao`, que também é por onde um processo
+//! novo entra pela primeira vez no modo usuário.
 
 use core::arch::{asm, global_asm};
 
-use super::{pic, serial, teclado};
+use super::{gdt, pic, serial, teclado};
 
-/// Registros salvos pela entrada em assembly, na ordem da pilha.
+/// Estado do processador guardado na pilha do núcleo quando chega uma
+/// interrupção, uma exceção ou uma chamada de sistema. Na ordem da pilha.
 #[repr(C)]
+#[derive(Default)]
 pub struct Quadro {
-    r11: u64,
-    r10: u64,
-    r9: u64,
-    r8: u64,
-    rdi: u64,
-    rsi: u64,
-    rdx: u64,
-    rcx: u64,
-    rax: u64,
-    vetor: u64,
-    codigo_erro: u64,
-    rip: u64,
-    cs: u64,
-    rflags: u64,
-    rsp: u64,
-    ss: u64,
+    pub r15: u64,
+    pub r14: u64,
+    pub r13: u64,
+    pub r12: u64,
+    pub rbp: u64,
+    pub rbx: u64,
+    pub r11: u64,
+    pub r10: u64,
+    pub r9: u64,
+    pub r8: u64,
+    pub rdi: u64,
+    pub rsi: u64,
+    pub rdx: u64,
+    pub rcx: u64,
+    pub rax: u64,
+    pub vetor: u64,
+    pub codigo_erro: u64,
+    // Daqui para baixo, o que o processador empilha (e o `iretq` desempilha).
+    pub rip: u64,
+    pub cs: u64,
+    pub rflags: u64,
+    pub rsp: u64,
+    pub ss: u64,
+}
+
+impl Quadro {
+    /// Se a interrupção chegou com o processador em modo usuário (anel 3).
+    pub fn de_usuario(&self) -> bool {
+        self.cs & 3 == 3
+    }
 }
 
 // Entradas: vetores com código de erro (8, 10-14, 17, 21, 29, 30) não
@@ -45,9 +63,13 @@ macro_rules! entradas {
             "upaon_entrada_comum:",
             "push rax", "push rcx", "push rdx", "push rsi", "push rdi",
             "push r8", "push r9", "push r10", "push r11",
+            "push rbx", "push rbp", "push r12", "push r13", "push r14", "push r15",
             "mov rdi, rsp",
             "cld",
             "call {tratar}",
+            ".global upaon_retorno_interrupcao",
+            "upaon_retorno_interrupcao:",
+            "pop r15", "pop r14", "pop r13", "pop r12", "pop rbp", "pop rbx",
             "pop r11", "pop r10", "pop r9", "pop r8",
             "pop rdi", "pop rsi", "pop rdx", "pop rcx", "pop rax",
             "add rsp, 16",
@@ -108,11 +130,13 @@ struct Ponteiro {
     base: u64,
 }
 
-/// Preenche a IDT com as 48 entradas e carrega com `lidt`.
+/// Vetor da falha dupla, que usa uma pilha só dela (IST 1).
+const FALHA_DUPLA: usize = 8;
+
+/// Preenche a IDT com as 48 entradas e carrega com `lidt`. Chamar depois de
+/// `gdt::carregar`.
 pub fn carregar() {
-    let seletor: u16;
-    // SEGURANÇA: só lê o seletor do segmento de código atual (o do Limine).
-    unsafe { asm!("mov {0:x}, cs", out(reg) seletor, options(nomem, nostack)) };
+    let seletor = gdt::CODIGO_NUCLEO;
     let idt = &raw mut IDT;
     // SEGURANÇA: a IDT só é escrita aqui, antes das interrupções serem
     // ligadas; a tabela de endereços vem do assembly acima.
@@ -121,7 +145,13 @@ pub fn carregar() {
             (*idt).0[i] = Entrada {
                 endereco_baixo: endereco as u16,
                 seletor,
-                ist: 0,
+                // A falha dupla troca para uma pilha garantida: se a pilha do
+                // núcleo transbordar, a tela de erro ainda aparece.
+                ist: if i == FALHA_DUPLA {
+                    gdt::IST_FALHA_DUPLA
+                } else {
+                    0
+                },
                 tipo: 0x8E, // presente, anel 0, porta de interrupção
                 endereco_meio: (endereco >> 16) as u16,
                 endereco_alto: (endereco >> 32) as u32,
@@ -177,9 +207,29 @@ extern "C" fn tratar_interrupcao(quadro: &mut Quadro) {
         let endereco_falha: u64;
         // SEGURANÇA: só lê o CR2, que guarda o endereço da falha de página.
         unsafe { asm!("mov {}, cr2", out(reg) endereco_falha, options(nomem, nostack)) };
+        let nome = NOMES_EXCECOES[vetor as usize];
+        if quadro.de_usuario() {
+            // Erro de um programa: só ele é encerrado.
+            let mut motivo = crate::texto::TextoFixo::<160>::new();
+            let _ = if vetor == 14 {
+                core::fmt::Write::write_fmt(
+                    &mut motivo,
+                    format_args!(
+                        "{nome} no endereço {endereco_falha:#x} (rip {:#x})",
+                        quadro.rip
+                    ),
+                )
+            } else {
+                core::fmt::Write::write_fmt(
+                    &mut motivo,
+                    format_args!("exceção {vetor}, {nome} (rip {:#x})", quadro.rip),
+                )
+            };
+            crate::proc::encerrar_atual(motivo.como_str());
+        }
         panic!(
             "exceção {} ({}), erro {:#x}, rip {:#x}, cr2 {:#x}",
-            vetor, NOMES_EXCECOES[vetor as usize], quadro.codigo_erro, quadro.rip, endereco_falha
+            vetor, nome, quadro.codigo_erro, quadro.rip, endereco_falha
         );
     }
     let irq = vetor - pic::VETOR_BASE;
@@ -190,4 +240,8 @@ extern "C" fn tratar_interrupcao(quadro: &mut Quadro) {
         _ => {}
     }
     pic::fim_de_interrupcao(irq);
+    if irq == 0 {
+        // Fim da fatia de tempo: talvez seja a vez de outro processo.
+        crate::proc::tique();
+    }
 }

@@ -1,6 +1,7 @@
 //! Suporte a ARM64 (aarch64).
 
 mod aparelho;
+pub mod contexto;
 mod gic;
 pub mod mmu;
 pub mod serial;
@@ -74,9 +75,27 @@ pub fn iniciar_dispositivos() {
     INTERRUPCAO_TEMPORIZADOR.store(ap.interrupcao_temporizador, Ordering::Relaxed);
 }
 
+/// SCTLR_EL1.UMA: os programas podem mexer nas máscaras de interrupção.
+const SCTLR_UMA: u64 = 1 << 9;
+
 /// Liga a tabela de exceções, o GIC, o temporizador e a recepção da serial.
 pub fn ligar_interrupcoes() {
     vetores::carregar();
+    // Um programa não pode desligar as interrupções (e com isso o
+    // agendador): sem UMA, `msr daifset` no EL0 vira exceção.
+    // SEGURANÇA: só tira a permissão do EL0 nas máscaras; o resto do
+    // SCTLR_EL1 fica como o Limine deixou.
+    unsafe {
+        asm!(
+            "mrs {tmp}, sctlr_el1",
+            "bic {tmp}, {tmp}, {uma}",
+            "msr sctlr_el1, {tmp}",
+            "isb",
+            tmp = out(reg) _,
+            uma = in(reg) SCTLR_UMA,
+            options(nomem, nostack),
+        )
+    };
     gic::ligar(INTERRUPCAO_TEMPORIZADOR.load(Ordering::Relaxed));
     gic::ligar(INTERRUPCAO_SERIAL.load(Ordering::Relaxed));
     temporizador::iniciar(crate::tempo::TIQUES_POR_SEGUNDO);
@@ -87,14 +106,20 @@ pub fn ligar_interrupcoes() {
 
 /// Chamado pela tabela de exceções a cada IRQ.
 pub(super) fn tratar_irq() {
+    let mut relogio = false;
     while let Some(intid) = gic::reconhecer() {
         if intid == INTERRUPCAO_TEMPORIZADOR.load(Ordering::Relaxed) {
             crate::tempo::tique();
             temporizador::rearmar();
+            relogio = true;
         } else if intid == INTERRUPCAO_SERIAL.load(Ordering::Relaxed) {
             serial::ao_receber();
         }
         gic::fim(intid);
+    }
+    if relogio {
+        // Fim da fatia de tempo: talvez seja a vez de outro processo.
+        crate::proc::tique();
     }
 }
 
@@ -108,6 +133,22 @@ pub fn esperar_interrupcao() {
 pub fn desligar_interrupcoes() {
     // SEGURANÇA: só mascara interrupções (DAIF); não toca memória.
     unsafe { asm!("msr daifset, #0xf", options(nomem, nostack)) };
+}
+
+/// Mascara as IRQs e diz se elas estavam ligadas.
+pub fn desligar_interrupcoes_salvando() -> bool {
+    let daif: u64;
+    // SEGURANÇA: lê as máscaras e liga a da IRQ (bit I do DAIF).
+    unsafe { asm!("mrs {}, daif", "msr daifset, #2", out(reg) daif, options(nomem, nostack)) };
+    daif & (1 << 7) == 0
+}
+
+/// Volta as IRQs ao estado guardado por `desligar_interrupcoes_salvando`.
+pub fn restaurar_interrupcoes(ligadas: bool) {
+    if ligadas {
+        // SEGURANÇA: só tira a máscara da IRQ.
+        unsafe { asm!("msr daifclr, #2", options(nomem, nostack)) };
+    }
 }
 
 /// Mascara todas as interrupções e deixa o processador parado para sempre.

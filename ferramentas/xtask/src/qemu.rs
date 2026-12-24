@@ -166,6 +166,39 @@ impl Sessao {
         }
     }
 
+    /// Guarda as linhas da serial até `fim` aparecer `vezes` vezes.
+    fn coletar(
+        &mut self,
+        fim: &str,
+        vezes: usize,
+        limite: Duration,
+    ) -> Result<Vec<String>, String> {
+        let comeco = Instant::now();
+        let mut linhas = Vec::new();
+        let mut achados = 0;
+        while achados < vezes {
+            let restante = limite.saturating_sub(comeco.elapsed());
+            let linha = match self.rx.recv_timeout(restante) {
+                Ok(linha) => sem_codigos_de_terminal(linha.trim_end_matches('\r')),
+                Err(_) => {
+                    return Err(format!(
+                        "\"{fim}\" não apareceu {vezes} vez(es) em {} segundos",
+                        limite.as_secs()
+                    ));
+                }
+            };
+            println!("  serial | {linha}");
+            if linha.contains(SINAL_PANICO) {
+                return Err("o Upaon entrou em pânico (veja a serial acima)".to_string());
+            }
+            if linha.contains(fim) {
+                achados += 1;
+            }
+            linhas.push(linha);
+        }
+        Ok(linhas)
+    }
+
     /// Espera o núcleo terminar de iniciar e o prompt aparecer.
     fn esperar_inicio(&mut self) -> Result<(), String> {
         self.esperar(SINAL_INICIADO, TEMPO_LIMITE)?;
@@ -198,8 +231,9 @@ impl Drop for Sessao {
 
 /// Testa o Upaon pela serial, em três partidas:
 ///
-/// 1. `ver`, `testes` (testes do núcleo), `mem` e `desligar`, que precisa
-///    fechar o QEMU;
+/// 1. `ver`, `testes` (testes do núcleo), os programas em modo usuário
+///    (`ola`, dois `contar` ao mesmo tempo e `provas`), `mem` e `desligar`,
+///    que precisa fechar o QEMU;
 /// 2. `erro`: um pânico de propósito precisa mostrar a tela de erro;
 /// 3. `erro memoria`: um acesso a memória não mapeada precisa virar
 ///    exceção e mostrar a tela de erro.
@@ -213,6 +247,7 @@ pub fn testar_boot(arq: Arq, iso: &Path) -> Result<(), String> {
     sessao.esperar("tela: ", Duration::from_secs(5))?;
     sessao.comando("testes")?;
     sessao.esperar(" 0 falharam", Duration::from_secs(60))?;
+    testar_programas(&mut sessao)?;
     sessao.comando("mem")?;
     sessao.esperar("Heap do núcleo:", Duration::from_secs(10))?;
     sessao.comando("desligar")?;
@@ -235,6 +270,64 @@ pub fn testar_boot(arq: Arq, iso: &Path) -> Result<(), String> {
         sessao.esperar(SINAL_TELA_DE_ERRO, Duration::from_secs(20))?;
     }
     Ok(())
+}
+
+/// A parte da partida 1 que roda programas em modo usuário.
+fn testar_programas(sessao: &mut Sessao) -> Result<(), String> {
+    let limite = Duration::from_secs(60);
+    sessao.comando("programas")?;
+    sessao.esperar("ola", Duration::from_secs(10))?;
+
+    sessao.comando("rodar ola")?;
+    sessao.esperar("Olá do modo usuário!", limite)?;
+    sessao.esperar("(ola) terminou com código 0", limite)?;
+
+    sessao.comando("rodar contar contar")?;
+    let linhas = sessao.coletar("(contar) terminou com código 0", 2, limite)?;
+    let (contagens, trocas) = revezamento(&linhas);
+    if contagens.len() != 2 || contagens.iter().any(|&(_, n)| n != 5) {
+        return Err(format!(
+            "os dois contar deviam escrever 5 linhas cada, e escreveram {contagens:?}"
+        ));
+    }
+    if trocas < 3 {
+        return Err(format!(
+            "as linhas dos dois contar quase não se alternaram ({trocas} troca(s)): \
+             o agendador não está revezando os processos"
+        ));
+    }
+    println!("  ok     | os dois contar se alternaram {trocas} vezes");
+
+    sessao.comando("rodar provas")?;
+    // Uma prova que falha escreve "FALHOU", e `esperar` já para nisso.
+    sessao.esperar(" 0 falharam", limite)?;
+    sessao.esperar("(provas) foi encerrado pelo núcleo", limite)?;
+    Ok(())
+}
+
+/// Nas linhas "contar <pid>: <n> de 5", quantas linhas cada processo
+/// escreveu e quantas vezes a linha seguinte veio do outro processo.
+fn revezamento(linhas: &[String]) -> (Vec<(u32, usize)>, usize) {
+    let pids: Vec<u32> = linhas
+        .iter()
+        .filter_map(|l| {
+            l.trim()
+                .strip_prefix("contar ")?
+                .split(':')
+                .next()?
+                .parse()
+                .ok()
+        })
+        .collect();
+    let mut contagens: Vec<(u32, usize)> = Vec::new();
+    for &pid in &pids {
+        match contagens.iter_mut().find(|(p, _)| *p == pid) {
+            Some((_, n)) => *n += 1,
+            None => contagens.push((pid, 1)),
+        }
+    }
+    let trocas = pids.windows(2).filter(|par| par[0] != par[1]).count();
+    (contagens, trocas)
 }
 
 /// Tira os códigos de cor e posição (ESC [ ... letra) que o firmware e o
@@ -262,6 +355,24 @@ fn sem_codigos_de_terminal(texto: &str) -> String {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn conta_o_revezamento() {
+        let linhas: Vec<String> = [
+            "Processo 1: contar",
+            "contar 1: 1 de 5",
+            "contar 2: 1 de 5",
+            "contar 2: 2 de 5",
+            "contar 1: 2 de 5",
+            "Processo 1 (contar) terminou com código 0",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let (contagens, trocas) = revezamento(&linhas);
+        assert_eq!(contagens, vec![(1, 2), (2, 2)]);
+        assert_eq!(trocas, 2);
+    }
 
     #[test]
     fn tira_codigos_de_terminal() {

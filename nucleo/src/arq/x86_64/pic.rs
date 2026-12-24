@@ -1,7 +1,8 @@
 //! Controlador de interrupções 8259 (PIC) e relógio PIT.
 //!
 //! O 8259 é o controlador mais simples do PC e basta para um processador
-//! só. O APIC, necessário para vários núcleos, entra na Etapa 3.
+//! só. O APIC, necessário para vários processadores, entra junto com eles
+//! (ver a Etapa 3 em docs/06-etapas.md).
 
 use super::porta::{escrever_u8, ler_u8};
 

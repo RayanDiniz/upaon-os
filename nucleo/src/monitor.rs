@@ -1,7 +1,11 @@
-//! Monitor do núcleo: o primeiro prompt do Upaon, antes de existirem
-//! processos. Lê uma linha e executa comandos simples.
+//! Monitor do núcleo: o primeiro prompt do Upaon. Lê uma linha e executa
+//! comandos simples. Desde a Etapa 3 ele roda programas do initrd em modo
+//! usuário (`rodar`) e espera que terminem. Ele é o processo 0 e roda até
+//! existir o shell `mare` (Etapa 4).
 
-use crate::{arq, entrada, imprimir, logln, memoria, tela, tempo, testes};
+use alloc::vec::Vec;
+
+use crate::{arq, entrada, imprimir, logln, memoria, proc, tela, tempo, testes};
 
 const PROMPT: &str = "upaon> ";
 const TAMANHO_LINHA: usize = 128;
@@ -12,6 +16,9 @@ Comandos do monitor:
   ver          versão, arquitetura, aparelho e tela
   mem          memória física e heap do núcleo
   testes       roda os testes do núcleo
+  programas    lista os programas do initrd
+  rodar <p>... roda os programas ao mesmo tempo e espera (Ctrl+C encerra)
+  processos    lista os processos
   tempo        há quanto tempo está ligado
   eco <texto>  repete o texto
   limpar       limpa a tela
@@ -104,6 +111,21 @@ fn executar(comando: &str) {
             );
         }
         "testes" => testes::rodar(),
+        "programas" => {
+            for arquivo in proc::initrd::arquivos() {
+                logln!(
+                    "  {:<12} {} KiB",
+                    arquivo.nome(),
+                    arquivo.dados.len().div_ceil(1024)
+                );
+            }
+        }
+        "rodar" => rodar_programas(resto),
+        "processos" => {
+            for p in proc::listar() {
+                logln!("  {:>4}  {:<12} {}", p.pid, p.nome, p.estado);
+            }
+        }
         "erro" => provocar_erro(resto.trim()),
         "tempo" => {
             let segundos = tempo::tiques() / tempo::TIQUES_POR_SEGUNDO;
@@ -121,6 +143,67 @@ fn executar(comando: &str) {
         }
         outro => logln!("Comando desconhecido: {outro}. Digite \"ajuda\"."),
     }
+}
+
+/// Ctrl+C no terminal.
+const CTRL_C: u8 = 0x03;
+
+/// Cria um processo para cada programa e espera todos terminarem. Enquanto
+/// espera, o monitor passa a vez e só confere se chegou um Ctrl+C.
+fn rodar_programas(nomes: &str) {
+    let mut pendentes: Vec<proc::Pid> = Vec::new();
+    // Sem interrupções enquanto cria: todos começam juntos, depois das
+    // linhas "Processo N" aparecerem.
+    let interrupcoes = arq::desligar_interrupcoes_salvando();
+    for nome in nomes.split_whitespace() {
+        match proc::criar(nome) {
+            Ok(pid) => {
+                logln!("Processo {pid}: {nome}");
+                pendentes.push(pid);
+            }
+            Err(erro) => logln!("Não consegui rodar {nome}: {erro}."),
+        }
+    }
+    arq::restaurar_interrupcoes(interrupcoes);
+    if nomes.trim().is_empty() {
+        logln!("Diga qual programa rodar, por exemplo: rodar ola. A lista sai em \"programas\".");
+    }
+    let mut digitado = Vec::new();
+    while !pendentes.is_empty() {
+        pendentes.retain(|&pid| match proc::esperar(pid) {
+            Some(fim) => {
+                match fim.motivo {
+                    Some(motivo) => logln!(
+                        "Processo {pid} ({}) foi encerrado pelo núcleo: {motivo}",
+                        fim.nome
+                    ),
+                    None => logln!(
+                        "Processo {pid} ({}) terminou com código {}",
+                        fim.nome,
+                        fim.codigo
+                    ),
+                }
+                false
+            }
+            None => true,
+        });
+        while let Some(byte) = entrada::tirar() {
+            if byte == CTRL_C {
+                for &pid in &pendentes {
+                    proc::matar(pid, "Ctrl+C no monitor");
+                }
+            } else {
+                // O que for digitado enquanto espera fica para o próximo comando.
+                digitado.push(byte);
+            }
+        }
+        if !pendentes.is_empty() && !proc::ceder() {
+            // Ninguém mais pronto (os programas estão dormindo): espera o
+            // próximo tique.
+            arq::esperar_interrupcao();
+        }
+    }
+    entrada::devolver(&digitado);
 }
 
 /// Erros de propósito, para testar a tela de erro.

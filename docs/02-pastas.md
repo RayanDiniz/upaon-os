@@ -21,6 +21,7 @@ upaon-os/
 │       ├── arquivos/  drivers/  rede/  energia/  seguranca/
 │       └── main.rs
 ├── libs/
+│   ├── abi/                 # números das chamadas e mapa da memória, iguais no núcleo e nos programas
 │   ├── libupaon/            # chamadas de sistema e base para os programas
 │   ├── libupa/              # leitura, conferência e instalação de pacotes .upa
 │   ├── libterminal/         # cores, edição de linha e tabelas no terminal
