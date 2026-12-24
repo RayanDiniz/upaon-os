@@ -132,7 +132,17 @@ impl Arq {
     /// Máquina emulada, sem o firmware e o disco.
     pub fn argumentos_maquina(self) -> &'static [&'static str] {
         match self {
-            Arq::Aarch64 => &["-machine", "virt", "-cpu", "cortex-a72", "-m", "512M"],
+            Arq::Aarch64 => &[
+                "-machine",
+                "virt,gic-version=2",
+                "-cpu",
+                "cortex-a72",
+                "-m",
+                "512M",
+                // Tela simples que o firmware UEFI sabe usar.
+                "-device",
+                "ramfb",
+            ],
             Arq::X86_64 => &["-machine", "q35", "-m", "256M"],
         }
     }

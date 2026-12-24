@@ -1,12 +1,13 @@
-//! Saída de texto do núcleo.
+//! Saída de texto do núcleo: vai para a serial e para a tela.
 
 use core::fmt::{self, Write};
 
 use crate::arq::serial;
+use crate::tela;
 
-struct Serial;
+struct Console;
 
-impl Write for Serial {
+impl Write for Console {
     fn write_str(&mut self, texto: &str) -> fmt::Result {
         for byte in texto.bytes() {
             if byte == b'\n' {
@@ -14,16 +15,43 @@ impl Write for Serial {
             }
             serial::escrever_byte(byte);
         }
+        tela::escrever(texto);
         Ok(())
     }
 }
 
-/// Escreve texto formatado no registro do núcleo. Use a macro `logln!`.
+/// Escreve texto formatado. Use as macros `imprimir!` e `logln!`.
 pub fn escrever_fmt(args: fmt::Arguments) {
-    let _ = Serial.write_fmt(args);
+    let _ = Console.write_fmt(args);
 }
 
-/// Escreve uma linha no registro do núcleo (por enquanto, a porta serial).
+/// Escreve na serial e, se der, na tela, sem esperar trava. Só para o pânico.
+pub fn escrever_panico(args: fmt::Arguments) {
+    struct Panico;
+    impl Write for Panico {
+        fn write_str(&mut self, texto: &str) -> fmt::Result {
+            for byte in texto.bytes() {
+                if byte == b'\n' {
+                    serial::escrever_byte(b'\r');
+                }
+                serial::escrever_byte(byte);
+            }
+            tela::escrever_no_panico(texto);
+            Ok(())
+        }
+    }
+    let _ = Panico.write_fmt(args);
+}
+
+/// Escreve texto sem pular linha.
+#[macro_export]
+macro_rules! imprimir {
+    ($($arg:tt)*) => {
+        $crate::console::escrever_fmt(format_args!($($arg)*))
+    };
+}
+
+/// Escreve uma linha.
 #[macro_export]
 macro_rules! logln {
     () => {

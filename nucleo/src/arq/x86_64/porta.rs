@@ -25,3 +25,14 @@ pub unsafe fn ler_u8(porta: u16) -> u8 {
     }
     valor
 }
+
+/// Escreve 16 bits numa porta de E/S.
+///
+/// # Segurança
+/// A mesma de [`escrever_u8`].
+pub unsafe fn escrever_u16(porta: u16, valor: u16) {
+    // SEGURANÇA: repassada a quem chama, conforme a documentação acima.
+    unsafe {
+        core::arch::asm!("out dx, ax", in("dx") porta, in("ax") valor, options(nomem, nostack, preserves_flags));
+    }
+}

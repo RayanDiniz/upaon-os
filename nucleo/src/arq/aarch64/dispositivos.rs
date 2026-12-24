@@ -33,22 +33,15 @@ const MAIR_DISPOSITIVO: u64 = 0x00;
 
 const TAMANHO_BLOCO: u64 = 2 * 1024 * 1024;
 
-/// Mapeia o bloco de 2 MiB que contém `fisico` como memória de dispositivo,
-/// com endereço virtual igual ao físico.
+/// Mapeia os blocos de 2 MiB que contêm cada endereço de `fisicos` como
+/// memória de dispositivo, com endereço virtual igual ao físico.
 ///
 /// `virtual_para_fisico` converte um endereço do núcleo em físico (a partir
 /// do que o Limine informa sobre onde carregou o núcleo).
 ///
 /// # Segurança
 /// Chamar uma vez só, no início, antes de qualquer outro uso da metade baixa.
-pub unsafe fn mapear_identidade(fisico: u64, virtual_para_fisico: impl Fn(u64) -> u64) {
-    let bloco = fisico & !(TAMANHO_BLOCO - 1);
-    assert!(
-        bloco < 1 << 30,
-        "o mapa provisório só cobre o primeiro 1 GiB"
-    );
-    let indice2 = (bloco / TAMANHO_BLOCO) as usize;
-
+pub unsafe fn mapear_identidade(fisicos: &[u64], virtual_para_fisico: impl Fn(u64) -> u64) {
     let n0 = &raw mut NIVEL0;
     let n1 = &raw mut NIVEL1;
     let n2 = &raw mut NIVEL2;
@@ -58,7 +51,15 @@ pub unsafe fn mapear_identidade(fisico: u64, virtual_para_fisico: impl Fn(u64) -
     // a sequência de barreiras é a exigida pelo manual do ARM para trocar
     // tabelas de páginas.
     unsafe {
-        (*n2).0[indice2] = bloco | BLOCO | ATRIBUTO | ACESSADO | SEM_EXECUCAO;
+        for &fisico in fisicos {
+            let bloco = fisico & !(TAMANHO_BLOCO - 1);
+            assert!(
+                bloco < 1 << 30,
+                "o mapa provisório só cobre o primeiro 1 GiB"
+            );
+            let indice2 = (bloco / TAMANHO_BLOCO) as usize;
+            (*n2).0[indice2] = bloco | BLOCO | ATRIBUTO | ACESSADO | SEM_EXECUCAO;
+        }
         (*n1).0[0] = virtual_para_fisico(n2 as u64) | TABELA;
         (*n0).0[0] = virtual_para_fisico(n1 as u64) | TABELA;
 

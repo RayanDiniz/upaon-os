@@ -14,16 +14,17 @@ As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas 
 
 ## Etapa 1 — Ligar e mostrar um prompt
 
-- Descoberta de hardware: árvore de dispositivos no ARM, ACPI no x86_64.
-- Interrupções e temporizador: tabela de vetores, GIC e temporizador genérico no ARM; IDT e APIC no x86_64.
-- Teclado: virtio-keyboard no ARM; PS/2 no x86_64.
-- Texto na tela com fonte própria e a tela de abertura da ZinidTech.
-- Monitor do núcleo com o prompt `upaon>` pela serial e pela tela, com os comandos `ajuda`, `ver`, `mem`, `limpar`, `eco`, `reiniciar`, `desligar`.
-- **Marco:** o QEMU mostra a tela da ZinidTech e o prompt; digitar `ver` mostra a versão. No GitHub Actions, o teste envia `ver` pela serial e confere a resposta.
+- Texto na tela que o firmware deixa pronta, com a fonte 8x8 (crate `font8x8`, domínio público) e a tela de abertura da ZinidTech.
+- Interrupções e relógio: tabela de vetores, GIC v2 e temporizador genérico no ARM; IDT, 8259 e PIT no x86_64 (com o APIC local só passando as interrupções do 8259).
+- Entrada: serial nas duas arquiteturas e teclado PS/2 no x86_64. O teclado no ARM (virtio-keyboard) fica para a Etapa 10, junto com o toque.
+- Monitor do núcleo com o prompt `upaon>` e os comandos `ajuda`, `ver`, `mem`, `tempo`, `eco`, `limpar`, `reiniciar` e `desligar`.
+- Os endereços de dispositivos do QEMU `virt` (serial, GIC) ainda estão fixos no código; a leitura da árvore de dispositivos e do ACPI vai para a Etapa 2, junto com o gerenciador de memória. O APIC completo e o I/O APIC entram na Etapa 3, com vários núcleos.
+- **Marco:** o QEMU mostra a tela da ZinidTech e o prompt; digitar `ver` mostra a versão. No GitHub Actions, o teste envia `ver` pela serial, confere a resposta e a tela, e manda `desligar`, que fecha o QEMU.
 
 ## Etapa 2 — Memória e erros
 
 - Gerenciador de memória física, tabelas de páginas da MMU, heap do núcleo.
+- Leitura da árvore de dispositivos (ARM) e das tabelas ACPI (x86_64), no lugar dos endereços fixos da Etapa 1.
 - Tela de erro do núcleo (com o registro do erro na serial).
 - Testes do núcleo rodando dentro do QEMU.
 - **Marco:** testes de alocação passam; um erro proposital mostra a tela de erro em vez de travar.
