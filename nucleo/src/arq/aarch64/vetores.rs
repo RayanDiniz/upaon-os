@@ -89,6 +89,20 @@ extern "C" fn tratar_irq() {
 
 const TIPOS: [&str; 4] = ["síncrona", "IRQ", "FIQ", "SError"];
 
+/// O que causou uma exceção síncrona, pela classe (EC) do ESR_EL1.
+fn causa(esr: u64) -> &'static str {
+    match (esr >> 26) & 0x3F {
+        0x00 => "instrução desconhecida",
+        0x15 => "chamada de sistema (svc)",
+        0x20 | 0x21 => "falha ao buscar instrução",
+        0x22 => "endereço de instrução desalinhado",
+        0x24 | 0x25 => "falha de acesso à memória",
+        0x26 => "pilha desalinhada",
+        0x3C => "ponto de parada (brk)",
+        _ => "outra",
+    }
+}
+
 extern "C" fn tratar_excecao(tipo: u64) {
     let (esr, elr, far): (u64, u64, u64);
     // SEGURANÇA: só lê os registros que descrevem a exceção.
@@ -98,7 +112,8 @@ extern "C" fn tratar_excecao(tipo: u64) {
         asm!("mrs {}, far_el1", out(reg) far, options(nomem, nostack));
     }
     panic!(
-        "exceção {} (entrada {tipo}), ESR {esr:#x}, ELR {elr:#x}, FAR {far:#x}",
-        TIPOS[(tipo % 4) as usize]
+        "exceção {} ({}, entrada {tipo}), endereço {far:#x}, ESR {esr:#x}, ELR {elr:#x}",
+        TIPOS[(tipo % 4) as usize],
+        causa(esr)
     );
 }

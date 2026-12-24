@@ -1,24 +1,97 @@
 //! Suporte a x86_64.
 
 mod apic;
-mod dispositivos;
 mod idt;
+pub mod mmu;
 mod pic;
 pub mod porta;
 pub mod serial;
 mod teclado;
 
+use core::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::acpi::Tabelas;
+use crate::uma_vez::UmaVez;
+
 pub const NOME: &str = "x86_64";
 
-static APIC: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+static ACPI: UmaVez<Tabelas> = UmaVez::new();
+static APIC: AtomicUsize = AtomicUsize::new(0);
 
-/// Primeiros passos: a serial e o mapa do APIC local.
-pub fn iniciar(virtual_para_fisico: impl Fn(u64) -> u64, deslocamento_hhdm: u64) {
+fn acpi() -> &'static Tabelas {
+    ACPI.pegar().expect("hardware ainda não lido")
+}
+
+/// Primeiro passo: a serial COM1, que no PC fica sempre nas mesmas portas.
+pub fn iniciar_cedo() {
     serial::iniciar();
-    let apic = apic::endereco_fisico();
-    // SEGURANÇA: chamada uma vez, no início do núcleo.
-    unsafe { dispositivos::mapear_identidade(&[apic], virtual_para_fisico, deslocamento_hhdm) };
-    APIC.store(apic, core::sync::atomic::Ordering::Relaxed);
+    crate::console::serial_pronta();
+}
+
+/// Lê o hardware nas tabelas ACPI que o firmware deixou.
+pub fn descobrir(inicio: &crate::Inicio) -> Result<(), &'static str> {
+    let rsdp = inicio
+        .rsdp
+        .ok_or("o carregador não entregou as tabelas ACPI")?;
+    let hhdm = inicio.deslocamento_hhdm;
+    // SEGURANÇA: o RSDP veio do Limine, e as tabelas ACPI ficam na RAM que o
+    // mapa direto cobre.
+    let tabelas = unsafe { crate::acpi::ler(rsdp, |fisico| (fisico + hhdm) as *const u8)? };
+    if tabelas.apic_local == 0 {
+        return Err("o ACPI não informou o endereço do APIC local");
+    }
+    for ioapic in &tabelas.ioapics[..tabelas.quantos_ioapics] {
+        crate::logln!(
+            "I/O APIC em {:#x}, interrupções a partir da {}",
+            ioapic.endereco,
+            ioapic.base_gsi
+        );
+    }
+    ACPI.definir(tabelas);
+    Ok(())
+}
+
+/// Resumo do hardware para o `ver`.
+pub fn hardware() -> super::Hardware {
+    let t = acpi();
+    super::Hardware {
+        origem: "do ACPI",
+        maquina: t.fabricante,
+        processadores: t.processadores,
+    }
+}
+
+/// Mapeia o APIC local e pede ao firmware o modo ACPI, se preciso.
+pub fn iniciar_dispositivos() {
+    let t = acpi();
+    APIC.store(
+        crate::memoria::mapear_dispositivo(t.apic_local, 0x1000),
+        Ordering::Relaxed,
+    );
+    ligar_modo_acpi(&t.energia);
+}
+
+/// Em alguns PCs o firmware começa fora do modo ACPI; sem ele, o
+/// desligamento pelo ACPI não funciona.
+fn ligar_modo_acpi(energia: &crate::acpi::Energia) {
+    const SCI_LIGADO: u16 = 1;
+    if energia.pm1a_controle == 0 || energia.smi_comando == 0 || energia.acpi_ligar == 0 {
+        return;
+    }
+    // SEGURANÇA: portas informadas pelo FADT; a sequência é a da especificação ACPI.
+    unsafe {
+        if porta::ler_u16(energia.pm1a_controle) & SCI_LIGADO != 0 {
+            return;
+        }
+        porta::escrever_u8(energia.smi_comando, energia.acpi_ligar);
+        for _ in 0..1_000_000 {
+            if porta::ler_u16(energia.pm1a_controle) & SCI_LIGADO != 0 {
+                return;
+            }
+            core::hint::spin_loop();
+        }
+    }
+    crate::logln!("Aviso: o firmware não entrou no modo ACPI.");
 }
 
 /// Liga a tabela de interrupções, o controlador de interrupções (8259), o
@@ -26,7 +99,7 @@ pub fn iniciar(virtual_para_fisico: impl Fn(u64) -> u64, deslocamento_hhdm: u64)
 pub fn ligar_interrupcoes() {
     idt::carregar();
     pic::iniciar();
-    apic::passar_8259(APIC.load(core::sync::atomic::Ordering::Relaxed));
+    apic::passar_8259(APIC.load(Ordering::Relaxed) as u64);
     pic::iniciar_relogio(crate::tempo::TIQUES_POR_SEGUNDO as u32);
     teclado::iniciar();
     serial::ligar_recepcao();
@@ -41,6 +114,12 @@ pub fn esperar_interrupcao() {
     unsafe { core::arch::asm!("hlt", options(nomem, nostack)) };
 }
 
+/// Desliga as interrupções.
+pub fn desligar_interrupcoes() {
+    // SEGURANÇA: `cli` só mexe no bit de interrupções.
+    unsafe { core::arch::asm!("cli", options(nomem, nostack)) };
+}
+
 /// Desliga as interrupções e deixa o processador parado para sempre.
 pub fn parar() -> ! {
     loop {
@@ -50,24 +129,38 @@ pub fn parar() -> ! {
     }
 }
 
-/// Reinicia pelo controlador de teclado (funciona no QEMU e na maioria dos
-/// PCs). O jeito pelo ACPI vem quando o núcleo ler as tabelas ACPI.
+/// Reinicia pelo registro de reinício do ACPI e, se não der, pelo
+/// controlador de teclado (funciona na maioria dos PCs).
 pub fn reiniciar() -> ! {
-    // SEGURANÇA: 0x64 é a porta de comando do controlador de teclado; 0xFE
-    // pede o reinício do processador.
+    desligar_interrupcoes();
+    // SEGURANÇA: a porta e o valor de reinício vêm do FADT; 0x64 é a porta
+    // de comando do controlador de teclado, e 0xFE pede o reinício.
     unsafe {
-        core::arch::asm!("cli", options(nomem, nostack));
+        if let Some((porta_reinicio, valor)) = ACPI.pegar().and_then(|t| t.energia.reinicio) {
+            porta::escrever_u8(porta_reinicio, valor);
+        }
         porta::escrever_u8(0x64, 0xFE);
     }
     parar();
 }
 
-/// Desliga. Por enquanto só no QEMU `q35`, pela porta de energia ACPI que
-/// ele expõe em 0x604. Em PCs reais, o desligamento precisa das tabelas
-/// ACPI (etapa futura).
+/// Desliga pelo ACPI: escreve o tipo de sono S5 com o bit SLP_EN nos
+/// registros PM1 que o FADT informou.
 pub fn desligar() -> ! {
-    // SEGURANÇA: no QEMU `q35`, 0x604 é o registro de controle de energia
-    // do ACPI; o valor 0x2000 pede o desligamento (estado S5).
-    unsafe { porta::escrever_u16(0x604, 0x2000) };
+    const SLP_EN: u16 = 1 << 13;
+    let energia = ACPI.pegar().map(|t| t.energia).unwrap_or_default();
+    match energia.s5 {
+        Some((tipo_a, tipo_b)) if energia.pm1a_controle != 0 => {
+            desligar_interrupcoes();
+            // SEGURANÇA: registros PM1 do FADT; o valor vem do objeto \_S5_.
+            unsafe {
+                porta::escrever_u16(energia.pm1a_controle, tipo_a << 10 | SLP_EN);
+                if energia.pm1b_controle != 0 {
+                    porta::escrever_u16(energia.pm1b_controle, tipo_b << 10 | SLP_EN);
+                }
+            }
+        }
+        _ => crate::logln!("Este aparelho não informou como desligar (ACPI \\_S5_)."),
+    }
     parar();
 }

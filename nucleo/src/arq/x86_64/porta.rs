@@ -36,3 +36,16 @@ pub unsafe fn escrever_u16(porta: u16, valor: u16) {
         core::arch::asm!("out dx, ax", in("dx") porta, in("ax") valor, options(nomem, nostack, preserves_flags));
     }
 }
+
+/// Lê 16 bits de uma porta de E/S.
+///
+/// # Segurança
+/// A mesma de [`ler_u8`].
+pub unsafe fn ler_u16(porta: u16) -> u16 {
+    let valor: u16;
+    // SEGURANÇA: repassada a quem chama, conforme a documentação acima.
+    unsafe {
+        core::arch::asm!("in ax, dx", out("ax") valor, in("dx") porta, options(nomem, nostack, preserves_flags));
+    }
+    valor
+}

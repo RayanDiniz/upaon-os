@@ -66,3 +66,24 @@ Escrever tudo do zero, inclusive a parte do Mesa, não é viável para uma pesso
 - Ler o código dos drivers abertos do Linux e do BSD como referência de como o hardware funciona (sem copiar código, por causa das licenças).
 - Ter um aparelho de cada família à mão: Raspberry Pi (ARM Broadcom), um PC com Intel, um PC com AMD, um aparelho Pine (ARM Rockchip ou Allwinner).
 - Testar cada driver com uma serial ligada, para ver os registros do núcleo mesmo quando a tela não funciona.
+
+## 8.6 Memória do núcleo
+
+Desde a Etapa 2, o Upaon monta as próprias tabelas de páginas e para de usar as do Limine. O espaço virtual do núcleo é igual nas duas arquiteturas, sempre na metade alta:
+
+| Região | Onde começa | Para quê |
+|---|---|---|
+| Mapa direto da RAM | o endereço que o Limine informa (`0xffff_8000_0000_0000` no x86_64, `0xffff_0000_0000_0000` no ARM) | Ler e escrever qualquer página física, sem mapear antes |
+| Heap do núcleo | `0xffff_c000_0000_0000` | `Box`, `Vec` e `String`; cresce até 64 GiB |
+| Área de testes | `0xffff_d000_0000_0000` | Usada pelos testes do núcleo |
+| Registros de hardware | `0xffff_e000_0000_0000` | Cada driver pede o mapa dos registros do dispositivo dele, sem cache |
+| Imagem do núcleo | `0xffff_ffff_8000_0000` | Código e dados do núcleo |
+
+A metade baixa fica vazia. Na Etapa 3, cada processo ganha a própria metade baixa, e a metade alta continua a mesma em todos.
+
+Regras que valem para qualquer driver:
+
+1. Registros de hardware só por `memoria::mapear_dispositivo`, nunca pelo mapa direto, para não ficarem na cache.
+2. Memória para DMA vem de `memoria::fisica::alocar_alinhado`, que entrega páginas seguidas e alinhadas.
+3. Nada é executável e gravável ao mesmo tempo.
+

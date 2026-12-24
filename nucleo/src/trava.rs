@@ -35,12 +35,15 @@ impl<T> Trava<T> {
         Guarda { trava: self }
     }
 
-    /// Tenta pegar sem esperar. Usada no pânico, que não pode travar.
-    pub fn tentar(&self) -> Option<Guarda<'_, T>> {
-        self.ocupada
-            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-            .ok()
-            .map(|_| Guarda { trava: self })
+    /// Acesso sem trava, para a tela de erro: o processador já parou o
+    /// resto do trabalho e as interrupções estão desligadas.
+    ///
+    /// # Segurança
+    /// Só no pânico, com as interrupções desligadas e um processador só.
+    #[allow(clippy::mut_from_ref)]
+    pub unsafe fn forcar(&self) -> &mut T {
+        // SEGURANÇA: garantida por quem chama (ver acima).
+        unsafe { &mut *self.valor.get() }
     }
 }
 

@@ -82,10 +82,12 @@ O núcleo, o shell, os comandos e o gerenciador de pacotes são escritos aqui. P
 | Criptografia (Ed25519, SHA-256, Argon2) | `ed25519-dalek`, `sha2`, `argon2` | Nunca se escreve criptografia própria |
 | Compressão | `ruzstd` | Formato zstd, usado nos pacotes |
 | Protocolo de boot | `limine` (crate) | Lê as informações que o Limine entrega |
-| Árvore de dispositivos | `fdt` | Ler o DTB que descreve o hardware ARM |
-| Tabelas ACPI | `acpi` | Descobrir o hardware e desligar no x86_64 |
+| Heap do núcleo | `linked_list_allocator` | Algoritmo de blocos livres já testado; o Upaon cuida das páginas e do crescimento |
+| Fonte da tela | `font8x8` | Desenhos de letras 8x8 em domínio público |
 
 Nenhuma delas é Linux ou depende dele.
+
+A árvore de dispositivos e o básico do ACPI são lidos por código próprio (`dt/` e `acpi/`): o Upaon precisa de pouco deles, e é um bom lugar para aprender como o hardware se descreve. Quando o núcleo precisar interpretar o AML, o código que vem dentro das tabelas ACPI, vale avaliar a crate `acpi`.
 
 ## 1.4 Boot
 
@@ -109,9 +111,9 @@ Firmware UEFI (EDK2 no QEMU e no Raspberry Pi, U-Boot nas TV boxes e no PinePhon
 | Arquitetura x86_64 | `arq/x86_64/` | GDT, IDT, APIC, anéis 0 e 3, troca de contexto, chamadas de sistema (`syscall`/`sysret`) |
 | Descoberta de hardware | `dt/` e `acpi/` | Lê a árvore de dispositivos (ARM) ou as tabelas ACPI e o PCI (x86_64) e liga cada peça ao driver certo |
 | Saída de texto | `console/` | Serial (PL011 no ARM, COM1 no x86_64) para logs e testes, e texto na tela com fonte própria |
-| Memória física | `mem/fisica.rs` | Controla quais páginas de 4 KiB da RAM estão livres |
-| Memória virtual | `mem/virtual.rs` | Tabelas de páginas, espaço separado por processo, páginas não executáveis |
-| Heap do núcleo | `mem/heap.rs` | `alloc` para o núcleo usar `Vec`, `Box` e `String` |
+| Memória física | `memoria/fisica.rs` | Controla quais páginas de 4 KiB da RAM estão livres |
+| Memória virtual | `memoria/paginas.rs` e `arq/*/mmu.rs` | Tabelas de páginas, espaço separado por processo, páginas não executáveis |
+| Heap do núcleo | `memoria/heap.rs` | `alloc` para o núcleo usar `Vec`, `Box` e `String` |
 | Relógio | `tempo/` | Temporizador genérico do ARM ou do APIC (troca de tarefa) e RTC (data e hora) |
 | Processos e agendador | `proc/` | Processos, threads, agendamento preemptivo por fatias de tempo |
 | Carregador de programas | `proc/elf.rs` | Lê ELF64 e monta o processo na memória |

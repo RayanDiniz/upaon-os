@@ -3,9 +3,6 @@
 use core::ptr;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-/// Interrupção da PL011 no QEMU `virt` (SPI 1 = INTID 33).
-pub const INTID: u32 = 33;
-
 const DR: usize = 0x00;
 const FR: usize = 0x18;
 const FR_RXFE: u32 = 1 << 4;

@@ -4,7 +4,7 @@ Upaon é o sistema operacional da ZinidTech, escrito do zero: **um núcleo do qu
 
 O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 
-> **Situação:** projeto de estudo. Etapa 1: o Upaon liga no QEMU em aarch64 e x86_64, mostra a tela da ZinidTech e abre o prompt `upaon>`.
+> **Situação:** projeto de estudo. Etapa 2: o Upaon liga no QEMU em aarch64 e x86_64, lê o hardware pela árvore de dispositivos ou pelo ACPI, usa o próprio gerenciador de memória e mostra uma tela de erro quando algo grave acontece.
 
 ## O plano em uma página
 
@@ -55,7 +55,7 @@ As imagens desta etapa são só UEFI. No `rodar`, o prompt aparece na janela do 
 
 ## Próxima meta
 
-Etapa 2: gerenciador de memória, tela de erro do núcleo e leitura da árvore de dispositivos e do ACPI. Detalhes nas [etapas](docs/06-etapas.md#etapa-2--memória-e-erros).
+Etapa 3: modo usuário, chamadas de sistema e o agendador, para rodar os primeiros programas fora do núcleo. Detalhes nas [etapas](docs/06-etapas.md#etapa-3--processos).
 
 ## Para estudar
 

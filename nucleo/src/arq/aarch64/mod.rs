@@ -1,12 +1,18 @@
 //! Suporte a ARM64 (aarch64).
 
-mod dispositivos;
+mod aparelho;
 mod gic;
+pub mod mmu;
 pub mod serial;
 mod temporizador;
 mod vetores;
 
 use core::arch::{asm, global_asm};
+use core::sync::atomic::{AtomicU32, Ordering};
+
+use aparelho::{Aparelho, MetodoPsci};
+
+use crate::uma_vez::UmaVez;
 
 pub const NOME: &str = "aarch64";
 
@@ -23,35 +29,56 @@ global_asm!(
     "b inicio",
 );
 
-/// Endereços físicos dos registros de dispositivos no QEMU `virt`. Na
-/// próxima etapa eles passam a vir da árvore de dispositivos.
-mod qemu_virt {
-    pub const GIC_DISTRIBUIDOR: u64 = 0x0800_0000;
-    pub const GIC_CPU: u64 = 0x0801_0000;
-    pub const PL011: u64 = 0x0900_0000;
+static APARELHO: UmaVez<Aparelho> = UmaVez::new();
+static INTERRUPCAO_SERIAL: AtomicU32 = AtomicU32::new(u32::MAX);
+static INTERRUPCAO_TEMPORIZADOR: AtomicU32 = AtomicU32::new(u32::MAX);
+
+fn aparelho() -> &'static Aparelho {
+    APARELHO.pegar().expect("hardware ainda não lido")
 }
 
-/// Primeiros passos: mapeia os registros de dispositivos e liga a serial.
-pub fn iniciar(virtual_para_fisico: impl Fn(u64) -> u64, _deslocamento_hhdm: u64) {
-    // SEGURANÇA: chamada uma vez, no início do núcleo.
-    unsafe {
-        dispositivos::mapear_identidade(
-            &[qemu_virt::GIC_DISTRIBUIDOR, qemu_virt::PL011],
-            virtual_para_fisico,
-        )
-    };
-    serial::iniciar(qemu_virt::PL011 as usize);
+/// Nada a fazer antes da tela: a serial só liga depois de ler a árvore de
+/// dispositivos e de mapear os registros dela.
+pub fn iniciar_cedo() {}
+
+/// Lê o hardware na árvore de dispositivos que o carregador entregou.
+pub fn descobrir(inicio: &crate::Inicio) -> Result<(), &'static str> {
+    let ponteiro = inicio
+        .arvore_dispositivos
+        .ok_or("o carregador não entregou a árvore de dispositivos")?;
+    // SEGURANÇA: o Limine deixa a árvore na memória do carregador, que o
+    // núcleo não reaproveita.
+    let arvore = unsafe { crate::dt::Arvore::de_ponteiro(ponteiro)? };
+    APARELHO.definir(aparelho::ler(&arvore)?);
+    Ok(())
+}
+
+/// Resumo do hardware para o `ver`.
+pub fn hardware() -> super::Hardware {
+    let ap = aparelho();
+    super::Hardware {
+        origem: "da árvore de dispositivos",
+        maquina: ap.maquina,
+        processadores: ap.processadores,
+    }
+}
+
+/// Mapeia os registros da serial e do GIC e liga a serial.
+pub fn iniciar_dispositivos() {
+    let ap = aparelho();
+    let mapear = |r: aparelho::Regiao| crate::memoria::mapear_dispositivo(r.endereco, r.tamanho);
+    serial::iniciar(mapear(ap.serial));
+    crate::console::serial_pronta();
+    gic::iniciar(mapear(ap.gic_distribuidor), mapear(ap.gic_cpu));
+    INTERRUPCAO_SERIAL.store(ap.interrupcao_serial, Ordering::Relaxed);
+    INTERRUPCAO_TEMPORIZADOR.store(ap.interrupcao_temporizador, Ordering::Relaxed);
 }
 
 /// Liga a tabela de exceções, o GIC, o temporizador e a recepção da serial.
 pub fn ligar_interrupcoes() {
     vetores::carregar();
-    gic::iniciar(
-        qemu_virt::GIC_DISTRIBUIDOR as usize,
-        qemu_virt::GIC_CPU as usize,
-    );
-    gic::ligar(temporizador::INTID);
-    gic::ligar(serial::INTID);
+    gic::ligar(INTERRUPCAO_TEMPORIZADOR.load(Ordering::Relaxed));
+    gic::ligar(INTERRUPCAO_SERIAL.load(Ordering::Relaxed));
     temporizador::iniciar(crate::tempo::TIQUES_POR_SEGUNDO);
     serial::ligar_recepcao();
     // SEGURANÇA: tabela de exceções e GIC prontos; libera as IRQs (bit I do DAIF).
@@ -61,13 +88,11 @@ pub fn ligar_interrupcoes() {
 /// Chamado pela tabela de exceções a cada IRQ.
 pub(super) fn tratar_irq() {
     while let Some(intid) = gic::reconhecer() {
-        match intid {
-            temporizador::INTID => {
-                crate::tempo::tique();
-                temporizador::rearmar();
-            }
-            serial::INTID => serial::ao_receber(),
-            _ => {}
+        if intid == INTERRUPCAO_TEMPORIZADOR.load(Ordering::Relaxed) {
+            crate::tempo::tique();
+            temporizador::rearmar();
+        } else if intid == INTERRUPCAO_SERIAL.load(Ordering::Relaxed) {
+            serial::ao_receber();
         }
         gic::fim(intid);
     }
@@ -79,20 +104,33 @@ pub fn esperar_interrupcao() {
     unsafe { asm!("wfi", options(nomem, nostack)) };
 }
 
-/// Mascara todas as interrupções e deixa o processador parado para sempre.
-pub fn parar() -> ! {
+/// Mascara todas as interrupções.
+pub fn desligar_interrupcoes() {
     // SEGURANÇA: só mascara interrupções (DAIF); não toca memória.
     unsafe { asm!("msr daifset, #0xf", options(nomem, nostack)) };
+}
+
+/// Mascara todas as interrupções e deixa o processador parado para sempre.
+pub fn parar() -> ! {
+    desligar_interrupcoes();
     loop {
         esperar_interrupcao();
     }
 }
 
-/// Chamada ao firmware pelo PSCI (interface padrão do ARM para energia).
+/// Chamada ao firmware pelo PSCI (interface padrão do ARM para energia),
+/// pelo método que a árvore de dispositivos indicou.
 fn psci(funcao: u32) {
-    // SEGURANÇA: chamada de firmware PSCI pela instrução `hvc`, a usada pelo
-    // QEMU `virt` sem EL3. As funções usadas aqui não voltam.
-    unsafe { asm!("hvc #0", inout("x0") funcao as u64 => _, options(nomem, nostack)) };
+    match APARELHO.pegar().and_then(|ap| ap.psci) {
+        // SEGURANÇA: chamadas de firmware PSCI; as funções usadas aqui não voltam.
+        Some(MetodoPsci::Hvc) => unsafe {
+            asm!("hvc #0", inout("x0") funcao as u64 => _, options(nomem, nostack))
+        },
+        Some(MetodoPsci::Smc) => unsafe {
+            asm!("smc #0", inout("x0") funcao as u64 => _, options(nomem, nostack))
+        },
+        None => crate::logln!("Este aparelho não informou como desligar (PSCI)."),
+    }
 }
 
 /// Reinicia pelo PSCI (SYSTEM_RESET).

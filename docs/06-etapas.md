@@ -18,7 +18,7 @@ As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas 
 - Interrupções e relógio: tabela de vetores, GIC v2 e temporizador genérico no ARM; IDT, 8259 e PIT no x86_64 (com o APIC local só passando as interrupções do 8259).
 - Entrada: serial nas duas arquiteturas e teclado PS/2 no x86_64. O teclado no ARM (virtio-keyboard) fica para a Etapa 10, junto com o toque.
 - Monitor do núcleo com o prompt `upaon>` e os comandos `ajuda`, `ver`, `mem`, `tempo`, `eco`, `limpar`, `reiniciar` e `desligar`.
-- Os endereços de dispositivos do QEMU `virt` (serial, GIC) ainda estão fixos no código; a leitura da árvore de dispositivos e do ACPI vai para a Etapa 2, junto com o gerenciador de memória. O APIC completo e o I/O APIC entram na Etapa 3, com vários núcleos.
+- Nesta etapa, os endereços de dispositivos do QEMU `virt` (serial, GIC) ficaram fixos no código; a Etapa 2 trocou isso pela leitura da árvore de dispositivos e do ACPI. O APIC completo e o I/O APIC entram na Etapa 3, com vários núcleos.
 - **Marco:** o QEMU mostra a tela da ZinidTech e o prompt; digitar `ver` mostra a versão. No GitHub Actions, o teste envia `ver` pela serial, confere a resposta e a tela, e manda `desligar`, que fecha o QEMU.
 
 ## Etapa 2 — Memória e erros
@@ -28,6 +28,22 @@ As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas 
 - Tela de erro do núcleo (com o registro do erro na serial).
 - Testes do núcleo rodando dentro do QEMU.
 - **Marco:** testes de alocação passam; um erro proposital mostra a tela de erro em vez de travar.
+
+Como ficou:
+
+- Páginas físicas por mapa de bits, com pedidos de várias páginas seguidas e alinhadas (os drivers vão usar para DMA).
+- Tabelas de páginas montadas pelo Upaon, com o mesmo código nas duas arquiteturas (só o formato da entrada muda, em `arq/*/mmu.rs`). Código só leitura e executável, dados sem execução, registros de hardware sem cache e a tela com escrita combinada. A metade baixa do espaço de endereços fica vazia, para os programas da Etapa 3. O mapa do espaço do núcleo está na seção 8.6.
+- Heap que cresce sozinho, pedindo páginas novas quando falta espaço.
+- ARM: serial PL011, GIC v2, temporizador e o jeito de chamar o firmware de energia (PSCI) vêm da árvore de dispositivos. No QEMU, a máquina `virt` roda com `acpi=off`, porque com ACPI ligado o firmware entrega tabelas de servidor e não a árvore, que é o que celulares e TVs usam.
+- x86_64: APIC local, I/O APICs, processadores, desligar e reiniciar vêm do ACPI (MADT, FADT e o objeto `\_S5_` do DSDT). O `desligar` já usa o que foi lido, em vez da porta fixa do QEMU.
+- Tela de erro com o que aconteceu e onde, e o registro na serial. Os comandos `erro` e `erro memoria` provocam um erro de propósito.
+- O comando `testes` roda 7 testes do núcleo (páginas físicas, tabelas de páginas e heap). O `cargo xtask testar` liga cada arquitetura três vezes: comandos e testes, `erro` e `erro memoria`.
+
+Ficou para depois:
+
+- GIC v3, usado em muitos celulares: entra junto com os vários núcleos (Etapa 3) ou com o primeiro aparelho que precisar.
+- Reaproveitar a memória que o Limine usou (as tabelas e a pilha dele): exige GDT, pilha e tabelas próprias para cada processador, na Etapa 3.
+- Interpretar o AML do ACPI (bateria, botões, tampa do notebook): Etapa 15, com o Desktop.
 
 ## Etapa 3 — Processos
 
