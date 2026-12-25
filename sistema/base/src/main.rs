@@ -3,6 +3,9 @@
 //! Cada comando é um link para este programa em `/sistema/atual/bin`; o
 //! nome com que ele foi chamado (o primeiro argumento) diz qual comando
 //! rodar. `base <comando> ...` também funciona.
+//!
+//! Os comandos têm nome em português, e o nome do Unix de cada um (`ls`,
+//! `cat`...) também funciona, como atalho: os dois rodam o mesmo comando.
 
 #![no_std]
 #![no_main]
@@ -24,48 +27,76 @@ libupaon::programa!(principal);
 type Comando = fn(&[&str]) -> i32;
 
 /// Os comandos, em ordem alfabética, com uma linha de ajuda. O `xtask`
-/// cria um link em `/sistema/atual/bin` para cada nome desta lista.
+/// cria um link em `/sistema/atual/bin` para cada nome desta lista e de
+/// `ATALHOS`.
 const COMANDOS: &[(&str, Comando, &str)] = &[
     ("ajuda", ajuda, "mostra os comandos"),
-    ("cat", arquivos::cat, "mostra o conteúdo de arquivos"),
-    ("clear", sistema::clear, "limpa a tela"),
-    ("cp", arquivos::cp, "copia um arquivo"),
-    ("desligar", sistema::desligar, "desliga o aparelho"),
-    ("echo", texto::echo, "escreve o texto"),
     (
-        "grep",
-        texto::grep,
-        "mostra as linhas que têm um texto (-v: as que não têm, -i: sem maiúsculas)",
+        "apaga",
+        arquivos::apaga,
+        "remove arquivos (-r: pastas também)",
     ),
-    ("head", texto::head, "primeiras linhas (-n N)"),
-    ("kill", processos::kill, "encerra processos pelo número"),
     (
-        "ls",
-        arquivos::ls,
+        "busca",
+        texto::busca,
+        "linhas com um texto (-v: sem, -i: sem maiúsculas)",
+    ),
+    ("conta", texto::conta, "conta linhas, palavras e bytes"),
+    ("copia", arquivos::copia, "copia um arquivo"),
+    ("desligar", sistema::desligar, "desliga o aparelho"),
+    ("diz", texto::diz, "escreve o texto"),
+    ("espera", processos::espera, "espera alguns segundos"),
+    ("fecha", processos::fecha, "encerra processos pelo número"),
+    ("fim", texto::fim, "últimas linhas (-n N)"),
+    ("inicio", texto::inicio, "primeiras linhas (-n N)"),
+    ("ligado", sistema::ligado, "há quanto tempo está ligado"),
+    ("limpa", sistema::limpa, "limpa a tela"),
+    (
+        "lista",
+        arquivos::lista,
         "lista uma pasta (-l: tipo e tamanho, -a: ocultos)",
     ),
     ("mem", sistema::mem, "memória do aparelho"),
+    ("mostra", arquivos::mostra, "mostra o conteúdo de arquivos"),
+    ("move", arquivos::mover, "move ou renomeia"),
+    ("novo", arquivos::novo, "cria um arquivo vazio"),
+    ("onde", arquivos::onde, "mostra a pasta atual"),
     (
-        "mkdir",
-        arquivos::mkdir,
+        "pasta",
+        arquivos::pasta,
         "cria pastas (-p: com as pastas do caminho)",
     ),
-    ("mv", arquivos::mv, "move ou renomeia"),
-    ("ps", processos::ps, "lista os processos"),
-    ("pwd", arquivos::pwd, "mostra a pasta atual"),
+    ("procs", processos::procs, "lista os processos"),
     ("reiniciar", sistema::reiniciar, "reinicia o aparelho"),
-    ("rm", arquivos::rm, "remove arquivos (-r: pastas também)"),
-    ("rmdir", arquivos::rmdir, "remove pastas vazias"),
-    ("sleep", processos::sleep, "espera alguns segundos"),
-    ("tail", texto::tail, "últimas linhas (-n N)"),
-    ("touch", arquivos::touch, "cria um arquivo vazio"),
-    ("uptime", sistema::uptime, "há quanto tempo está ligado"),
+    ("tirapasta", arquivos::tirapasta, "remove pastas vazias"),
     (
         "ver",
         sistema::ver,
         "versão do Upaon, arquitetura e aparelho",
     ),
-    ("wc", texto::wc, "conta linhas, palavras e bytes"),
+];
+
+/// Os nomes do Unix, como atalhos: (atalho, comando).
+const ATALHOS: &[(&str, &str)] = &[
+    ("cat", "mostra"),
+    ("clear", "limpa"),
+    ("cp", "copia"),
+    ("echo", "diz"),
+    ("grep", "busca"),
+    ("head", "inicio"),
+    ("kill", "fecha"),
+    ("ls", "lista"),
+    ("mkdir", "pasta"),
+    ("mv", "move"),
+    ("ps", "procs"),
+    ("pwd", "onde"),
+    ("rm", "apaga"),
+    ("rmdir", "tirapasta"),
+    ("sleep", "espera"),
+    ("tail", "fim"),
+    ("touch", "novo"),
+    ("uptime", "ligado"),
+    ("wc", "conta"),
 ];
 
 fn principal() -> i32 {
@@ -82,6 +113,9 @@ fn principal() -> i32 {
             }
         }
     }
+    if let Some((_, comando)) = ATALHOS.iter().find(|(atalho, _)| *atalho == nome) {
+        nome = comando;
+    }
     match COMANDOS.iter().find(|(n, _, _)| *n == nome) {
         Some((_, comando, _)) => comando(args.get(1..).unwrap_or(&[])),
         None => {
@@ -92,9 +126,13 @@ fn principal() -> i32 {
 }
 
 fn ajuda(_args: &[&str]) -> i32 {
-    imprimirln!("Comandos básicos:");
+    imprimirln!("Comandos básicos (entre parênteses, o nome do Unix, que também funciona):");
     for (nome, _, ajuda) in COMANDOS {
-        imprimirln!("  {nome:<10} {ajuda}");
+        let nome = match ATALHOS.iter().find(|(_, comando)| comando == nome) {
+            Some((atalho, _)) => alloc::format!("{nome} ({atalho})"),
+            None => String::from(*nome),
+        };
+        imprimirln!("  {nome:<18} {ajuda}");
     }
     imprimirln!(
         "No shell mare: cd, exit e ajuda; | liga comandos, > e >> gravam, < lê, & roda ao fundo."

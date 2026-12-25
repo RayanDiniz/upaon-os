@@ -62,30 +62,37 @@ pub fn gerar_initrd(arq: Arq, release: bool) -> Result<PathBuf, String> {
     Ok(initrd)
 }
 
-/// Os nomes da tabela `COMANDOS` do `base`, lidos do código, para a lista
-/// ficar num lugar só.
+/// Os nomes das tabelas `COMANDOS` e `ATALHOS` do `base` (os comandos em
+/// português e os nomes do Unix), lidos do código, para a lista ficar num
+/// lugar só.
 fn comandos_do_base() -> Result<Vec<String>, String> {
     let caminho = caminhos::raiz().join("sistema/base/src/main.rs");
     let codigo =
         fs::read_to_string(&caminho).map_err(|e| format!("lendo {}: {e}", caminho.display()))?;
-    let comandos = ler_comandos(&codigo);
-    if comandos.is_empty() {
-        return Err(format!(
-            "não achei a tabela COMANDOS em {}",
-            caminho.display()
-        ));
+    let mut nomes = Vec::new();
+    for tabela in ["COMANDOS", "ATALHOS"] {
+        let lidos = ler_tabela(&codigo, tabela);
+        if lidos.is_empty() {
+            return Err(format!(
+                "não achei a tabela {tabela} em {}",
+                caminho.display()
+            ));
+        }
+        nomes.extend(lidos);
     }
-    Ok(comandos)
+    Ok(nomes)
 }
 
-fn ler_comandos(codigo: &str) -> Vec<String> {
+/// O primeiro texto entre aspas de cada item da tabela `const <tabela>`.
+fn ler_tabela(codigo: &str, tabela: &str) -> Vec<String> {
+    let comeco = format!("const {tabela}:");
     // Cada item é `("nome", função, "ajuda")`; o rustfmt às vezes quebra o
     // item em várias linhas, com o nome na linha depois do `(`.
     let mut comandos = Vec::new();
     let mut abriu = false;
     for linha in codigo
         .lines()
-        .skip_while(|l| !l.starts_with("const COMANDOS"))
+        .skip_while(|l| !l.starts_with(&comeco))
         .skip(1)
         .take_while(|l| !l.starts_with("];"))
         .map(str::trim)
@@ -140,14 +147,38 @@ mod testes {
     #[test]
     fn le_a_tabela_do_base() {
         let codigo = "x\nconst COMANDOS: &[(&str, Comando, &str)] = &[\n    (\"cat\", a::cat, \"mostra\"),\n    (\n        \"ls\",\n        a::ls,\n        \"lista\",\n    ),\n    (\"ps\", a::ps, \"processos\"),\n];\n";
-        assert_eq!(ler_comandos(codigo), ["cat", "ls", "ps"]);
+        assert_eq!(ler_tabela(codigo, "COMANDOS"), ["cat", "ls", "ps"]);
+        assert!(ler_tabela(codigo, "ATALHOS").is_empty());
     }
 
     #[test]
     fn acha_os_comandos_de_verdade() {
         let comandos = comandos_do_base().unwrap();
-        for c in ["ls", "cat", "echo", "ps", "kill", "grep"] {
+        for c in [
+            "lista", "mostra", "diz", "procs", "fecha", "busca", "ls", "cat", "ps", "grep",
+        ] {
             assert!(comandos.iter().any(|x| x == c), "falta {c}");
+        }
+        let mut unicos = comandos.clone();
+        unicos.sort();
+        unicos.dedup();
+        assert_eq!(unicos.len(), comandos.len(), "nome repetido no base");
+    }
+
+    #[test]
+    fn cada_atalho_leva_a_um_comando() {
+        let codigo = fs::read_to_string(caminhos::raiz().join("sistema/base/src/main.rs")).unwrap();
+        let comandos = ler_tabela(&codigo, "COMANDOS");
+        let linhas = codigo
+            .lines()
+            .skip_while(|l| !l.starts_with("const ATALHOS:"))
+            .take_while(|l| !l.starts_with("];"));
+        for linha in linhas.filter(|l| l.trim().starts_with("(\"")) {
+            let alvo = linha.split('"').nth(3).unwrap();
+            assert!(
+                comandos.iter().any(|c| c == alvo),
+                "o atalho em {linha:?} leva a nada"
+            );
         }
     }
 }

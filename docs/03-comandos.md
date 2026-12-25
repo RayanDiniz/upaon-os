@@ -2,7 +2,7 @@
 
 O Upaon começa com tudo pela linha de comando. Em qualquer edição, quem usa vê a interface gráfica; o terminal fica para desenvolvimento e manutenção, pela serial ou pelo programa `ponte` (como o `adb shell` do Android). Aqui estão os programas do sistema, o que cada um faz e em que etapa ele entra.
 
-Regra dos nomes: comandos básicos usam os nomes conhecidos do Unix, e as ferramentas próprias do Upaon usam nomes e subcomandos em português. Todo comando aceita `--ajuda`, e `ajuda <comando>` mostra o manual dele.
+Regra dos nomes: tudo tem nome em português. Os comandos básicos também atendem pelo nome conhecido do Unix, como atalho: `lista` e `ls` rodam o mesmo comando (decidido em 25/12/2026; a lista está na seção 10.7). As tabelas da seção 3.3 usam os nomes do Unix para os comandos que ainda não existem; o nome em português de cada um é escolhido quando ele entrar. Todo comando aceita `--ajuda`, e `ajuda <comando>` mostra o manual dele.
 
 ## 3.1 Programas centrais
 
@@ -24,7 +24,7 @@ O nome vem das marés de São Luís, das maiores do Brasil.
 
 | Recurso | Exemplo |
 |---|---|
-| Rodar programas com argumentos | `ls -l /usuarios` |
+| Rodar programas com argumentos | `lista -l /usuarios` |
 | Canais entre programas | `ps \| grep mare` |
 | Redirecionar saída e entrada | `ls > lista.txt`, `cat < lista.txt`, `diario >> log.txt` |
 | Variáveis | `NOME=rayan`, `echo $NOME`, `CAMINHO` (lista de pastas de programas) |

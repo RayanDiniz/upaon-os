@@ -72,7 +72,7 @@ Erros novos: `NAO_ENCONTRADO` (-4), `JA_EXISTE` (-5), `NAO_E_PASTA` (-6), `E_PAS
 
 Na entrada de um programa, o núcleo passa o endereço e o tamanho dos argumentos (`x0` e `x1` no ARM, `rdi` e `rsi` no x86_64). Os argumentos ficam no topo da pilha do programa. A `libupaon` guarda os dois e entrega com `argumentos()`.
 
-Quando um filho termina, os filhos dele passam a ser filhos do `farol`, que os recolhe. Por que um processo foi encerrado (memória que não é dele, `kill`) fica no diário do núcleo: `diario -s nucleo`.
+Quando um filho termina, os filhos dele passam a ser filhos do `farol`, que os recolhe. Por que um processo foi encerrado (memória que não é dele, `fecha`) fica no diário do núcleo: `diario -s nucleo`.
 
 ## 10.5 O `farol`
 
@@ -97,12 +97,12 @@ Ficou para depois: `farol iniciar`, `parar`, `ativar` e `desativar`, dependênci
 
 | Recurso | Exemplo |
 |---|---|
-| Rodar programas com argumentos | `ls -l /sistema/atual/bin` |
-| Procurar o programa no `CAMINHO` | `ls` roda `/sistema/atual/bin/ls`; um nome com `/` é o caminho direto |
+| Rodar programas com argumentos | `lista -l /sistema/atual/bin` |
+| Procurar o programa no `CAMINHO` | `lista` roda `/sistema/atual/bin/lista`; um nome com `/` é o caminho direto |
 | Aspas | `echo "duas palavras"`, `echo 'com "aspas" dentro'` |
-| Canais | `ps \| grep mare \| wc -l` |
-| Redirecionar | `ls > lista`, `echo mais >> lista`, `wc < lista` |
-| Rodar ao fundo | `sleep 30 &` mostra `[pid] sleep` e avisa quando termina |
+| Canais | `procs \| busca mare \| conta -l` |
+| Redirecionar | `lista > nomes`, `diz mais >> nomes`, `conta < nomes` |
+| Rodar ao fundo | `espera 30 &` mostra `[pid] espera` e avisa quando termina |
 | Internos | `cd`, `exit [código]`, `ajuda` |
 
 Quando o `mare` sai (`exit` ou Ctrl+D), o `farol` abre outro.
@@ -111,22 +111,33 @@ Ficou para depois: variáveis e `export`, histórico e edição de linha, `Tab`,
 
 ## 10.7 Comandos
 
-O `base` é um binário só com os comandos básicos, como o BusyBox: cada comando é um link para ele em `/sistema/atual/bin`, e o nome com que ele foi chamado diz o que fazer. A lista fica na tabela `COMANDOS` de [`sistema/base/src/main.rs`](../sistema/base/src/main.rs), e o `xtask` cria um link para cada nome dela.
+O `base` é um binário só com os comandos básicos, como o BusyBox: cada comando é um link para ele em `/sistema/atual/bin`, e o nome com que ele foi chamado diz o que fazer. Os comandos têm nome em português, e o nome do Unix de cada um também funciona, como atalho: `lista` e `ls` rodam o mesmo comando. As listas ficam nas tabelas `COMANDOS` e `ATALHOS` de [`sistema/base/src/main.rs`](../sistema/base/src/main.rs), e o `xtask` cria um link para cada nome delas.
 
-| Comando | O que faz |
-|---|---|
-| `ls` | Lista uma pasta (`-l`: tipo e tamanho; `-a`: ocultos) |
-| `cat`, `head`, `tail` | Mostram arquivos (ou a entrada); `head` e `tail` aceitam `-n N` |
-| `echo` | Escreve o texto |
-| `grep` | Linhas com um texto (`-v`: sem; `-i`: sem diferença de maiúsculas) |
-| `wc` | Linhas, palavras e bytes (`-l`, `-w`, `-c`) |
-| `cp`, `mv`, `rm`, `mkdir`, `rmdir`, `touch`, `pwd` | Arquivos e pastas (`rm -r`, `mkdir -p`) |
-| `ps`, `kill`, `sleep` | Processos |
-| `ver`, `uptime`, `mem`, `clear`, `desligar`, `reiniciar` | Sistema |
-| `ajuda` | A lista acima |
+| Comando | Atalho | O que faz |
+|---|---|---|
+| `lista` | `ls` | Lista uma pasta (`-l`: tipo e tamanho; `-a`: ocultos) |
+| `mostra` | `cat` | Mostra arquivos (ou a entrada) |
+| `onde` | `pwd` | Mostra a pasta atual |
+| `pasta` | `mkdir` | Cria pastas (`-p`: com as pastas do caminho) |
+| `tirapasta` | `rmdir` | Remove pastas vazias |
+| `novo` | `touch` | Cria um arquivo vazio |
+| `apaga` | `rm` | Remove arquivos (`-r`: pastas também) |
+| `copia` | `cp` | Copia um arquivo |
+| `move` | `mv` | Move ou renomeia |
+| `diz` | `echo` | Escreve o texto |
+| `busca` | `grep` | Linhas com um texto (`-v`: sem; `-i`: sem diferença de maiúsculas) |
+| `conta` | `wc` | Linhas, palavras e bytes (`-l`, `-w`, `-c`) |
+| `inicio` | `head` | Primeiras linhas (`-n N`) |
+| `fim` | `tail` | Últimas linhas (`-n N`) |
+| `procs` | `ps` | Lista os processos |
+| `fecha` | `kill` | Encerra processos pelo número |
+| `espera` | `sleep` | Espera alguns segundos |
+| `ligado` | `uptime` | Há quanto tempo está ligado |
+| `limpa` | `clear` | Limpa a tela |
+| `ver`, `mem`, `desligar`, `reiniciar`, `ajuda` | | Já em português, sem atalho |
 
 Programas à parte: `farol`, `mare`, `diario` (`diario`, `diario -s farol`, `diario -s nucleo`, `diario -n 20`) e os da Etapa 3 (`ola`, `contar`, `provas`).
 
 ## 10.8 Testes
 
-O `cargo xtask testar` liga cada arquitetura quatro vezes. Na primeira, com o `farol` e o `mare`, ele digita pela serial: `echo` com aspas, `ls`, `ps` (o `farol` como processo 1), `ps | grep mare | wc -l`, gravar e acrescentar num arquivo e ler de volta com `<` e com canal, `sleep 60 &` seguido de `kill`, `farol estado`, `exit` (o `farol` precisa abrir outro shell), `diario -s farol` e `desligar`. As outras três usam o monitor: os testes do núcleo e os programas da Etapa 3, e as duas telas de erro.
+O `cargo xtask testar` liga cada arquitetura quatro vezes. Na primeira, com o `farol` e o `mare`, ele digita pela serial, misturando os nomes em português e os do Unix: `diz` com aspas, `lista`, `ps` (o `farol` como processo 1), `procs | busca mare | conta -l` e `ps | grep mare | wc -l`, gravar e acrescentar num arquivo e ler de volta com `<` e com canal, `espera 60 &` seguido de `fecha`, `farol estado`, `exit` (o `farol` precisa abrir outro shell), `diario -s farol` e `desligar`. As outras três usam o monitor: os testes do núcleo e os programas da Etapa 3, e as duas telas de erro.

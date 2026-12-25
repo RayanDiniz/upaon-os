@@ -88,6 +88,7 @@ Como ficou (detalhes no [documento de arquivos e shell](10-arquivos-e-shell.md))
 - Sistema de arquivos virtual no núcleo: `ramfs` na raiz, `tarfs` com os programas do initrd em `/sistema/atual/bin`, `infofs` em `/info` (incluindo os processos) e os dispositivos `console` e `nulo` em `/disp`. Descritores por processo, canais de 4 KiB e o console por linhas, com eco e Backspace.
 - 19 chamadas novas (7 a 25): arquivos, pastas, `criar_processo` com argumentos e descritores, `esperar`, `matar`, `criar_canal`, `duplicar`, pasta atual, `mapear` (heap dos programas) e desligar/reiniciar. A `libupaon` ganhou `Vec`, `String`, arquivos e processos.
 - O menu do Limine tem uma segunda entrada, com o monitor do núcleo, que os testes usam. O `cargo xtask testar` liga cada arquitetura quatro vezes; a primeira digita no `mare` pela serial e confere canais, redirecionamento, `&` com `kill`, e o `farol` abrindo outro shell depois de `exit`.
+- Depois da etapa (25/12/2026), os comandos do `base` ganharam nome em português (`lista`, `mostra`, `diz`, `procs`, `fecha`...), e os nomes do Unix continuam funcionando como atalhos. A lista está na seção 10.7.
 - Na PL011 (serial do ARM), um byte que chegava no meio do tratamento da interrupção ficava parado até o próximo, e às vezes o Enter de um comando sumia. Agora o aviso é limpo antes de ler.
 
 Ficou para depois:
@@ -213,7 +214,8 @@ Mini PC x86_64 na TV, TV box Amlogic, Wi-Fi e Bluetooth nos aparelhos reais, câ
 
 ## Decisões em aberto
 
+(Decidido em 25/12/2026: os comandos básicos têm nome em português, e os nomes do Unix ficam como atalhos, para tutoriais e hábitos de quem vem do Linux continuarem servindo.)
+
 - **Licença do código.** Sugestão: MIT ou Apache-2.0, as mais comuns em Rust. Enquanto não houver licença, ninguém pode reutilizar o código legalmente.
-- **Nomes dos comandos básicos.** O plano mantém os nomes do Unix (`ls`, `cp`). Dá para trocar por nomes em português, mas tutoriais e hábitos de quem vem do Linux deixam de servir.
 - **Primeiro aparelho real depois do Raspberry Pi.** O plano vai para TV primeiro (Etapa 12) e celular depois (Etapa 13), porque a TV precisa de menos drivers. Dá para inverter.
 - **Ordem das outras edições.** Desktop, Tablet e Relógio, nessa ordem, porque o Desktop aproveita o x86_64 e o Relógio depende de hardware que quase não existe aberto. Dá para trazer o Desktop para antes, se o computador ficar mais importante.

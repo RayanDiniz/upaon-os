@@ -26,7 +26,7 @@ fn juntar(pasta: &str, nome: &str) -> String {
     }
 }
 
-pub fn ls(args: &[&str]) -> i32 {
+pub fn lista(args: &[&str]) -> i32 {
     let (letras, mut caminhos) = opcoes(args);
     let longo = letras.contains('l');
     let ocultos = letras.contains('a');
@@ -39,7 +39,7 @@ pub fn ls(args: &[&str]) -> i32 {
         let info = match arquivos::info(caminho) {
             Ok(info) => info,
             Err(e) => {
-                eimprimirln!("ls: {caminho}: {e}");
+                eimprimirln!("lista: {caminho}: {e}");
                 codigo = 1;
                 continue;
             }
@@ -69,7 +69,7 @@ pub fn ls(args: &[&str]) -> i32 {
                 }
             }
             Err(e) => {
-                eimprimirln!("ls: {caminho}: {e}");
+                eimprimirln!("lista: {caminho}: {e}");
                 codigo = 1;
             }
         }
@@ -103,7 +103,7 @@ fn copiar_para_saida(origem: &Arquivo) -> Result<(), libupaon::Erro> {
     }
 }
 
-pub fn cat(args: &[&str]) -> i32 {
+pub fn mostra(args: &[&str]) -> i32 {
     if args.is_empty() {
         let entrada = Arquivo::do_descritor(descritor::ENTRADA);
         return copiar_para_saida(&entrada).map_or(1, |_| 0);
@@ -112,19 +112,19 @@ pub fn cat(args: &[&str]) -> i32 {
     for caminho in args {
         let resultado = Arquivo::ler_de(caminho).and_then(|a| copiar_para_saida(&a));
         if let Err(e) = resultado {
-            eimprimirln!("cat: {caminho}: {e}");
+            eimprimirln!("mostra: {caminho}: {e}");
             codigo = 1;
         }
     }
     codigo
 }
 
-pub fn pwd(_args: &[&str]) -> i32 {
+pub fn onde(_args: &[&str]) -> i32 {
     imprimirln!("{}", arquivos::pasta_atual());
     0
 }
 
-pub fn mkdir(args: &[&str]) -> i32 {
+pub fn pasta(args: &[&str]) -> i32 {
     let (letras, caminhos) = opcoes(args);
     let com_pais = letras.contains('p');
     let mut codigo = 0;
@@ -148,14 +148,14 @@ pub fn mkdir(args: &[&str]) -> i32 {
             arquivos::criar_pasta(caminho)
         };
         if let Err(e) = resultado {
-            eimprimirln!("mkdir: {caminho}: {e}");
+            eimprimirln!("pasta: {caminho}: {e}");
             codigo = 1;
         }
     }
     codigo
 }
 
-pub fn rmdir(args: &[&str]) -> i32 {
+pub fn tirapasta(args: &[&str]) -> i32 {
     let mut codigo = 0;
     for caminho in args {
         let resultado = match arquivos::info(caminho) {
@@ -164,7 +164,7 @@ pub fn rmdir(args: &[&str]) -> i32 {
             Err(e) => Err(e),
         };
         if let Err(e) = resultado {
-            eimprimirln!("rmdir: {caminho}: {e}");
+            eimprimirln!("tirapasta: {caminho}: {e}");
             codigo = 1;
         }
     }
@@ -180,7 +180,7 @@ fn remover_tudo(caminho: &str) -> Result<(), libupaon::Erro> {
     arquivos::remover(caminho)
 }
 
-pub fn rm(args: &[&str]) -> i32 {
+pub fn apaga(args: &[&str]) -> i32 {
     let (letras, caminhos) = opcoes(args);
     let recursivo = letras.contains('r');
     let mut codigo = 0;
@@ -192,14 +192,14 @@ pub fn rm(args: &[&str]) -> i32 {
             Err(e) => Err(e),
         };
         if let Err(e) = resultado {
-            eimprimirln!("rm: {caminho}: {e}");
+            eimprimirln!("apaga: {caminho}: {e}");
             codigo = 1;
         }
     }
     codigo
 }
 
-pub fn touch(args: &[&str]) -> i32 {
+pub fn novo(args: &[&str]) -> i32 {
     let mut codigo = 0;
     for caminho in args {
         let resultado = Arquivo::abrir(
@@ -207,7 +207,7 @@ pub fn touch(args: &[&str]) -> i32 {
             libupaon::abi::modo::ESCREVER | libupaon::abi::modo::CRIAR,
         );
         if let Err(e) = resultado {
-            eimprimirln!("touch: {caminho}: {e}");
+            eimprimirln!("novo: {caminho}: {e}");
             codigo = 1;
         }
     }
@@ -222,9 +222,9 @@ fn destino_final(origem: &str, destino: &str) -> String {
     }
 }
 
-pub fn cp(args: &[&str]) -> i32 {
+pub fn copia(args: &[&str]) -> i32 {
     let [origem, destino] = args else {
-        eimprimirln!("Uso: cp <origem> <destino>");
+        eimprimirln!("Uso: copia <origem> <destino>");
         return 1;
     };
     let destino = destino_final(origem, destino);
@@ -233,22 +233,22 @@ pub fn cp(args: &[&str]) -> i32 {
     match resultado {
         Ok(()) => 0,
         Err(e) => {
-            eimprimirln!("cp: {e}");
+            eimprimirln!("copia: {e}");
             1
         }
     }
 }
 
-pub fn mv(args: &[&str]) -> i32 {
+pub fn mover(args: &[&str]) -> i32 {
     let [origem, destino] = args else {
-        eimprimirln!("Uso: mv <origem> <destino>");
+        eimprimirln!("Uso: move <origem> <destino>");
         return 1;
     };
     let destino = destino_final(origem, destino);
     match arquivos::renomear(origem, &destino) {
         Ok(()) => 0,
         Err(e) => {
-            eimprimirln!("mv: {e}");
+            eimprimirln!("move: {e}");
             1
         }
     }

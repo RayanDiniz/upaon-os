@@ -1,4 +1,4 @@
-//! Comandos de processos: ps, kill e sleep.
+//! Comandos de processos: procs, fecha e espera.
 
 use alloc::format;
 use alloc::string::String;
@@ -14,11 +14,11 @@ fn ler_campo(pid: &str, campo: &str) -> String {
         .unwrap_or_default()
 }
 
-pub fn ps(_args: &[&str]) -> i32 {
+pub fn procs(_args: &[&str]) -> i32 {
     let entradas = match arquivos::listar("/info/processos") {
         Ok(e) => e,
         Err(e) => {
-            eimprimirln!("ps: {e}");
+            eimprimirln!("procs: {e}");
             return 1;
         }
     };
@@ -40,9 +40,9 @@ pub fn ps(_args: &[&str]) -> i32 {
     0
 }
 
-pub fn kill(args: &[&str]) -> i32 {
+pub fn fecha(args: &[&str]) -> i32 {
     if args.is_empty() {
-        eimprimirln!("Uso: kill <pid>...");
+        eimprimirln!("Uso: fecha <pid>...");
         return 1;
     }
     let mut codigo = 0;
@@ -52,17 +52,17 @@ pub fn kill(args: &[&str]) -> i32 {
             .map_err(|_| libupaon::Erro::ArgumentoInvalido)
             .and_then(processo::matar);
         if let Err(e) = resultado {
-            eimprimirln!("kill: {arg}: {e}");
+            eimprimirln!("fecha: {arg}: {e}");
             codigo = 1;
         }
     }
     codigo
 }
 
-pub fn sleep(args: &[&str]) -> i32 {
+pub fn espera(args: &[&str]) -> i32 {
     // Segundos, aceitando fração com ponto: "0.5" espera meio segundo.
     let Some(texto) = args.first() else {
-        eimprimirln!("Uso: sleep <segundos>");
+        eimprimirln!("Uso: espera <segundos>");
         return 1;
     };
     let (inteiro, fracao) = texto.split_once('.').unwrap_or((texto, ""));
@@ -80,7 +80,7 @@ pub fn sleep(args: &[&str]) -> i32 {
             0
         }
         None => {
-            eimprimirln!("sleep: número inválido: {texto}");
+            eimprimirln!("espera: número inválido: {texto}");
             1
         }
     }
