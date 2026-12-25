@@ -4,7 +4,7 @@ Upaon é o sistema operacional da ZinidTech, escrito do zero: **um núcleo do qu
 
 O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 
-> **Situação:** projeto de estudo. Etapa 4: o Upaon liga no QEMU em aarch64 e x86_64 e o núcleo inicia o `farol` (processo 1), que abre o shell `mare`. Os comandos (`ls`, `cat`, `echo`, `ps`, `kill`, `grep` e outros) são programas em modo usuário, ligados por canais (`ps | grep mare`) e redirecionamento, sobre arquivos em memória. Um programa que erra é encerrado sozinho; um erro no núcleo mostra a tela de erro.
+> **Situação:** projeto de estudo. Etapa 4: o Upaon liga no QEMU em aarch64 e x86_64 e o núcleo inicia o `farol` (processo 1), que abre o shell `mare`. Os comandos têm nome em português, com os nomes do Unix como atalhos (`lista` ou `ls`, `mostra` ou `cat`, `procs` ou `ps`), e são programas em modo usuário, ligados por canais (`procs | busca mare`) e redirecionamento, sobre arquivos em memória. Um programa que erra é encerrado sozinho; um erro no núcleo mostra a tela de erro.
 
 ## O plano em uma página
 
@@ -55,7 +55,7 @@ Na primeira vez, o `xtask` baixa o Limine 12.12.0 do GitHub e confere o hash SHA
 
 As imagens desta etapa são só UEFI. No `rodar`, o prompt aparece na janela do QEMU e no terminal ao mesmo tempo; no ARM, por enquanto, só se digita pelo terminal.
 
-No prompt `upaon:/$`, experimente `ajuda`, `ls /sistema/atual/bin`, `ps | grep mare`, `echo oi > /temp/a` seguido de `cat /temp/a`, `sleep 30 &` e `diario -s farol`. A segunda entrada do menu de boot, "Upaon (monitor de testes)", abre o monitor antigo do núcleo (`upaon>`), com `testes` e `rodar contar contar`.
+No prompt `upaon:/$`, experimente `ajuda`, `lista /sistema/atual/bin`, `procs | busca mare` (ou `ps | grep mare`), `diz oi > /temp/a` seguido de `mostra /temp/a`, `espera 30 &` e `diario -s farol`. A segunda entrada do menu de boot, "Upaon (monitor de testes)", abre o monitor antigo do núcleo (`upaon>`), com `testes` e `rodar contar contar`.
 
 ## Próxima meta
 

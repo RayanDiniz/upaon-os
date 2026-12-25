@@ -243,9 +243,10 @@ impl Drop for Sessao {
 
 /// Testa o Upaon pela serial, em quatro partidas:
 ///
-/// 1. Na imagem normal, o `farol` (PID 1) abre o shell `mare`: comandos,
-///    canais (`ps | grep mare`), redirecionamento, processo ao fundo e
-///    `kill`, o farol reiniciando o shell depois de `exit`, e `desligar`;
+/// 1. Na imagem normal, o `farol` (PID 1) abre o shell `mare`: comandos
+///    com os nomes em português e os do Unix, canais (`procs | busca mare`
+///    e `ps | grep mare`), redirecionamento, processo ao fundo e `fecha`, o
+///    farol reiniciando o shell depois de `exit`, e `desligar`;
 /// 2. Na imagem do monitor do núcleo: `ver`, `testes` (testes do núcleo),
 ///    os programas em modo usuário (`ola`, dois `contar` ao mesmo tempo e
 ///    `provas`), `mem` e `desligar`, que precisa fechar o QEMU;
@@ -301,10 +302,10 @@ fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar(ABERTURA, limite)?;
     std::thread::sleep(Duration::from_millis(300));
 
-    sessao.comando("echo \"Upaon\" 'em' Rust")?;
+    sessao.comando("diz \"Upaon\" 'em' Rust")?;
     sessao.esperar("Upaon em Rust", limite)?;
 
-    sessao.comando("ls /sistema/atual/bin")?;
+    sessao.comando("lista /sistema/atual/bin")?;
     sessao.esperar_linha("o farol na lista", limite, |l| l.trim() == "farol")?;
 
     sessao.comando("ps")?;
@@ -313,24 +314,29 @@ fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {
         campos.first() == Some(&"1") && campos.last() == Some(&"farol")
     })?;
 
-    // Canais: só o shell tem "mare" no nome (o grep se chama grep).
-    sessao.comando("ps | grep mare | wc -l")?;
+    // Canais: só o shell tem "mare" no nome (o busca se chama busca).
+    // Os nomes em português e os do Unix rodam o mesmo comando.
+    sessao.comando("procs | busca mare | conta -l")?;
     sessao.esperar_linha("uma linha só", limite, |l| l.trim() == "1")?;
+    sessao.comando("ps | grep mare | wc -l")?;
+    sessao.esperar_linha("uma linha só, com os nomes do Unix", limite, |l| {
+        l.trim() == "1"
+    })?;
 
     // Redirecionamento: grava, acrescenta e lê de volta.
     sessao.comando("echo um dois > /temp/teste")?;
-    sessao.comando("echo tres >> /temp/teste")?;
-    sessao.comando("wc < /temp/teste")?;
+    sessao.comando("diz tres >> /temp/teste")?;
+    sessao.comando("conta < /temp/teste")?;
     sessao.esperar_linha("2 linhas, 3 palavras e 13 bytes", limite, |l| {
         l.split_whitespace().collect::<Vec<_>>() == ["2", "3", "13"]
     })?;
-    sessao.comando("cat /temp/teste | grep tr")?;
+    sessao.comando("mostra /temp/teste | grep tr")?;
     sessao.esperar_linha("a linha com tr", limite, |l| l.trim() == "tres")?;
 
-    // Processo ao fundo e kill.
-    sessao.comando("sleep 60 &")?;
-    let linha = sessao.esperar_linha("o número do sleep ao fundo", limite, |l| {
-        l.starts_with('[') && l.trim_end().ends_with("] sleep")
+    // Processo ao fundo e fecha (o kill).
+    sessao.comando("espera 60 &")?;
+    let linha = sessao.esperar_linha("o número do espera ao fundo", limite, |l| {
+        l.starts_with('[') && l.trim_end().ends_with("] espera")
     })?;
     let pid: u32 = linha
         .trim()
@@ -339,8 +345,8 @@ fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {
         .next()
         .and_then(|n| n.parse().ok())
         .ok_or_else(|| format!("não entendi o número do processo em \"{linha}\""))?;
-    sessao.comando(&format!("kill {pid}"))?;
-    sessao.esperar(&format!("[{pid}] sleep terminou (código -1)"), limite)?;
+    sessao.comando(&format!("fecha {pid}"))?;
+    sessao.esperar(&format!("[{pid}] espera terminou (código -1)"), limite)?;
 
     // O farol anota os serviços e reinicia o shell que saiu.
     sessao.comando("farol estado")?;

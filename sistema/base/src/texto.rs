@@ -1,4 +1,4 @@
-//! Comandos de texto: echo, grep, head, tail e wc.
+//! Comandos de texto: diz, busca, inicio, fim e conta.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -9,7 +9,7 @@ use libupaon::{eimprimirln, imprimir, imprimirln};
 
 use crate::opcoes;
 
-pub fn echo(args: &[&str]) -> i32 {
+pub fn diz(args: &[&str]) -> i32 {
     let (sem_linha, args) = match args.first() {
         Some(&"-n") => (true, &args[1..]),
         _ => (false, args),
@@ -54,10 +54,10 @@ fn linhas(dados: &[u8]) -> impl Iterator<Item = String> + '_ {
         .map(|l| String::from_utf8_lossy(l).into_owned())
 }
 
-pub fn grep(args: &[&str]) -> i32 {
+pub fn busca(args: &[&str]) -> i32 {
     let (letras, resto) = opcoes(args);
     let Some((padrao, caminhos)) = resto.split_first() else {
-        eimprimirln!("Uso: grep [-v] [-i] <texto> [arquivos]");
+        eimprimirln!("Uso: busca [-v] [-i] <texto> [arquivos]");
         return 2;
     };
     let inverter = letras.contains('v');
@@ -67,7 +67,7 @@ pub fn grep(args: &[&str]) -> i32 {
     } else {
         String::from(*padrao)
     };
-    let Ok(dados) = ler_entradas("grep", caminhos) else {
+    let Ok(dados) = ler_entradas("busca", caminhos) else {
         return 2;
     };
     let mut achou = false;
@@ -105,12 +105,12 @@ fn numero_de_linhas<'a>(args: &[&'a str]) -> Result<(usize, Vec<&'a str>), ()> {
     Ok((n, resto))
 }
 
-pub fn head(args: &[&str]) -> i32 {
+pub fn inicio(args: &[&str]) -> i32 {
     let Ok((n, caminhos)) = numero_de_linhas(args) else {
-        eimprimirln!("Uso: head [-n N] [arquivos]");
+        eimprimirln!("Uso: inicio [-n N] [arquivos]");
         return 1;
     };
-    let Ok(dados) = ler_entradas("head", &caminhos) else {
+    let Ok(dados) = ler_entradas("inicio", &caminhos) else {
         return 1;
     };
     for linha in linhas(&dados).take(n) {
@@ -119,12 +119,12 @@ pub fn head(args: &[&str]) -> i32 {
     0
 }
 
-pub fn tail(args: &[&str]) -> i32 {
+pub fn fim(args: &[&str]) -> i32 {
     let Ok((n, caminhos)) = numero_de_linhas(args) else {
-        eimprimirln!("Uso: tail [-n N] [arquivos]");
+        eimprimirln!("Uso: fim [-n N] [arquivos]");
         return 1;
     };
-    let Ok(dados) = ler_entradas("tail", &caminhos) else {
+    let Ok(dados) = ler_entradas("fim", &caminhos) else {
         return 1;
     };
     let todas: Vec<String> = linhas(&dados).collect();
@@ -134,9 +134,9 @@ pub fn tail(args: &[&str]) -> i32 {
     0
 }
 
-pub fn wc(args: &[&str]) -> i32 {
+pub fn conta(args: &[&str]) -> i32 {
     let (letras, caminhos) = opcoes(args);
-    let Ok(dados) = ler_entradas("wc", &caminhos) else {
+    let Ok(dados) = ler_entradas("conta", &caminhos) else {
         return 1;
     };
     let linhas = dados.iter().filter(|&&b| b == b'\n').count();

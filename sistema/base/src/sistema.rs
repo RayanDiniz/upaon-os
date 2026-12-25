@@ -1,4 +1,4 @@
-//! Comandos do sistema: ver, mem, uptime, clear, desligar e reiniciar.
+//! Comandos do sistema: ver, mem, ligado, limpa, desligar e reiniciar.
 
 use libupaon::arquivos;
 use libupaon::{eimprimirln, imprimir, imprimirln, tempo};
@@ -24,7 +24,7 @@ pub fn mem(_args: &[&str]) -> i32 {
     mostrar_arquivo("mem", "/info/memoria")
 }
 
-pub fn uptime(_args: &[&str]) -> i32 {
+pub fn ligado(_args: &[&str]) -> i32 {
     let segundos = tempo() / 1000;
     imprimirln!(
         "Ligado há {}h {}min {}s",
@@ -35,7 +35,7 @@ pub fn uptime(_args: &[&str]) -> i32 {
     0
 }
 
-pub fn clear(_args: &[&str]) -> i32 {
+pub fn limpa(_args: &[&str]) -> i32 {
     // Avanço de página: o console do núcleo limpa a tela.
     imprimir!("\u{c}");
     0
