@@ -291,6 +291,4 @@ Mini PC x86_64 na TV, TV box Amlogic, Wi-Fi e Bluetooth nos aparelhos reais, câ
 (Decidido em 25/12/2026: os comandos básicos têm nome em português, e os nomes do Unix ficam como atalhos, para tutoriais e hábitos de quem vem do Linux continuarem servindo.)
 
 - **Licença do código.** Sugestão: MIT ou Apache-2.0, as mais comuns em Rust. Enquanto não houver licença, ninguém pode reutilizar o código legalmente.
-- **Primeiro aparelho ARM real.** Com a Móvel antes da TV, o PinePhone passa a ser o primeiro aparelho ARM (Etapa 13) e o Raspberry Pi vem com a TV (Etapa 14). Dá para usar o Raspberry Pi antes, como placa de passagem para o ARM real, antes do PinePhone.
-
-(Decidido em 25/12/2026: a ordem das edições é Desktop, Móvel e TV. O Desktop vem primeiro, no computador, já com periféricos diferentes, como monitor touchscreen. Tablet e Relógio continuam depois.)
+(Decidido em 25/12/2026: a ordem das edições é Desktop, Móvel e TV. O Desktop vem primeiro, no computador, já com periféricos diferentes, como monitor touchscreen. Tablet e Relógio continuam depois. O PinePhone é o primeiro aparelho ARM real, sem uma placa de passagem antes; o Raspberry Pi vem com a TV.)
