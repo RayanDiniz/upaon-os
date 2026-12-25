@@ -9,7 +9,7 @@ upaon-os/
 ├── README.md
 ├── Cargo.toml               # workspace Rust com todos os pacotes abaixo
 ├── rust-toolchain.toml      # versão fixa do Rust
-├── docs/                    # este plano e, depois, a documentação de cada parte
+├── docs/                    # este plano, a documentação de cada parte e o símbolo (docs/imagens)
 ├── nucleo/                  # o núcleo (kernel)
 │   └── src/
 │       ├── arq/aarch64/     # o que depende do processador ARM
