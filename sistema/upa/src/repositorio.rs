@@ -1,6 +1,15 @@
-//! O repositório de pacotes: a pasta com `chaves.toml`, `chaves.sig`,
-//! `indice.toml`, `indice.sig` e os `.upa`. Por enquanto só o local, de
-//! `/config/upa/repositorio.toml` (até a Etapa 9 trazer o HTTPS).
+//! O repositório de pacotes: `chaves.toml`, `chaves.sig`, `indice.toml`,
+//! `indice.sig` e os `.upa`, numa pasta (o disco `upaon-pacotes`) ou num
+//! endereço `https://` (ou `http://`), conforme `/config/upa/repositorio.toml`:
+//!
+//! ```toml
+//! endereco = "https://exemplo.com/upaon/{arquitetura}"   # ou
+//! pasta = "/repositorio/{arquitetura}"
+//! ```
+//!
+//! Sem o arquivo, a pasta padrão. Pela internet não muda nada na
+//! segurança: as assinaturas e o SHA-256 são conferidos do mesmo jeito; o
+//! HTTPS só esconde o que se baixa e dificulta segurar as atualizações.
 
 use alloc::format;
 use alloc::string::String;
@@ -25,42 +34,98 @@ const PASTA_PADRAO: &str = "/repositorio/{arquitetura}";
 /// O último número de índice que o `upa` aceitou.
 const VERSAO_VISTA: &str = "/sistema/upa/indice-versao";
 
+/// O maior arquivo que o `upa` baixa (um `.upa` ou o índice).
+const MAIOR_ARQUIVO: usize = 64 * 1024 * 1024;
+
+/// De onde vêm os arquivos do repositório.
+pub enum Origem {
+    Pasta(String),
+    Endereco(String),
+}
+
+impl core::fmt::Display for Origem {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Origem::Pasta(p) | Origem::Endereco(p) => f.write_str(p),
+        }
+    }
+}
+
+impl Origem {
+    /// O conteúdo de um arquivo do repositório.
+    pub fn ler(&self, nome: &str) -> Result<Vec<u8>, String> {
+        match self {
+            Origem::Pasta(pasta) => {
+                let caminho = format!("{pasta}/{nome}");
+                arquivos::ler_arquivo(&caminho).map_err(|e| format!("{caminho}: {e}"))
+            }
+            Origem::Endereco(endereco) => {
+                libhttp::baixar(&format!("{endereco}/{nome}"), "Upaon-upa", MAIOR_ARQUIVO)
+            }
+        }
+    }
+
+    fn ler_texto(&self, nome: &str) -> Result<String, String> {
+        String::from_utf8(self.ler(nome)?).map_err(|_| format!("{nome} não é texto"))
+    }
+}
+
 pub struct Repositorio {
-    pub pasta: String,
+    pub origem: Origem,
     pub indice: Indice,
 }
 
-fn ler_texto(caminho: &str) -> Result<String, String> {
-    let bytes = arquivos::ler_arquivo(caminho).map_err(|e| format!("{caminho}: {e}"))?;
-    String::from_utf8(bytes).map_err(|_| format!("{caminho} não é texto"))
+/// A origem configurada em `/config/upa/repositorio.toml` (`endereco` vale
+/// mais que `pasta`), com `{arquitetura}` trocado.
+pub fn origem() -> Origem {
+    let blocos = arquivos::ler_arquivo(CONFIG)
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .and_then(|t| libupa::texto::ler(&t).ok());
+    let campo = |nome: &str| {
+        blocos
+            .as_ref()
+            .and_then(|b| b[0].texto(nome))
+            .map(|t| t.replace("{arquitetura}", ARQUITETURA))
+    };
+    if let Some(endereco) = campo("endereco") {
+        return Origem::Endereco(String::from(endereco.trim_end_matches('/')));
+    }
+    Origem::Pasta(
+        campo("pasta").unwrap_or_else(|| PASTA_PADRAO.replace("{arquitetura}", ARQUITETURA)),
+    )
 }
 
-/// A pasta do repositório: `pasta = "..."` em `/config/upa/repositorio.toml`,
-/// com `{arquitetura}` trocado.
-fn pasta() -> String {
-    let configurada = arquivos::ler_arquivo(CONFIG).ok().and_then(|b| {
-        let texto = String::from_utf8(b).ok()?;
-        let blocos = libupa::texto::ler(&texto).ok()?;
-        blocos[0].texto("pasta").map(String::from)
-    });
-    configurada
-        .unwrap_or_else(|| String::from(PASTA_PADRAO))
-        .replace("{arquitetura}", ARQUITETURA)
+/// Grava a origem em `/config/upa/repositorio.toml`.
+pub fn configurar(origem: &Origem) -> Result<(), String> {
+    let texto = match origem {
+        Origem::Endereco(e) => format!(
+            "# De onde o upa baixa os pacotes (ver o comando upa repositorio).\nendereco = \"{e}\"\n"
+        ),
+        Origem::Pasta(p) => format!(
+            "# De onde o upa lê os pacotes (ver o comando upa repositorio).\npasta = \"{p}\"\n"
+        ),
+    };
+    let _ = arquivos::criar_pasta("/config/upa");
+    Arquivo::criar(CONFIG)
+        .and_then(|a| a.escrever(texto.as_bytes()))
+        .map_err(|e| format!("{CONFIG}: {e}"))
 }
 
 /// Abre o repositório e confere a cadeia de assinaturas e o número do
 /// índice. Um repositório que não passa não é usado.
 pub fn abrir() -> Result<Repositorio, String> {
-    let pasta = pasta();
+    let origem = origem();
     let raiz = CHAVE_RAIZ
         .and_then(assinatura::ler_chave)
         .ok_or("este upa foi compilado sem a chave raiz; não confio em nenhum repositório")?;
-    let ler = |nome: &str| ler_texto(&format!("{pasta}/{nome}"));
-    let indice_texto = ler("indice.toml").map_err(|e| {
-        format!(
+    let indice_texto = origem.ler_texto("indice.toml").map_err(|e| match origem {
+        Origem::Pasta(_) => format!(
             "não achei o repositório ({e}); o disco upaon-pacotes está montado em /repositorio?"
-        )
+        ),
+        Origem::Endereco(_) => format!("não consegui baixar o índice do repositório: {e}"),
     })?;
+    let ler = |nome: &str| origem.ler_texto(nome);
     let indice = assinatura::conferir_repositorio(
         &raiz,
         &ler("chaves.toml")?,
@@ -68,7 +133,7 @@ pub fn abrir() -> Result<Repositorio, String> {
         &indice_texto,
         &ler("indice.sig")?,
     )
-    .map_err(|e| format!("recusei o repositório {pasta}: {e}"))?;
+    .map_err(|e| format!("recusei o repositório {origem}: {e}"))?;
     if indice.arquitetura != ARQUITETURA {
         return Err(format!(
             "o repositório é de {}, e este sistema é {ARQUITETURA}",
@@ -83,7 +148,7 @@ pub fn abrir() -> Result<Repositorio, String> {
             indice.versao
         ));
     }
-    Ok(Repositorio { pasta, indice })
+    Ok(Repositorio { origem, indice })
 }
 
 fn versao_vista() -> Option<u64> {
@@ -108,8 +173,7 @@ impl Repositorio {
             .indice
             .achar(nome, versao)
             .ok_or_else(|| format!("{nome} {versao} não está no repositório"))?;
-        let caminho = format!("{}/{}", self.pasta, entrada.arquivo);
-        let dados = arquivos::ler_arquivo(&caminho).map_err(|e| format!("{caminho}: {e}"))?;
+        let dados = self.origem.ler(&entrada.arquivo)?;
         if dados.len() as u64 != entrada.tamanho || libupa::sha256(&dados) != entrada.sha256 {
             return Err(format!(
                 "recusei {}: o arquivo foi alterado (o SHA-256 não bate com o índice assinado). Nada mudou no sistema",

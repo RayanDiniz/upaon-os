@@ -78,6 +78,24 @@ pub fn iniciar_dispositivos() {
     }
     INTERRUPCAO_SERIAL.store(ap.interrupcao_serial, Ordering::Relaxed);
     INTERRUPCAO_TEMPORIZADOR.store(ap.interrupcao_temporizador, Ordering::Relaxed);
+    if let Some(r) = ap.relogio {
+        RELOGIO.store(mapear(r), Ordering::Relaxed);
+    }
+}
+
+/// Os registros do PL031, depois de mapeados (0 sem relógio).
+static RELOGIO: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// Os segundos desde 1/1/1970 (UTC) no relógio do aparelho, o PL031.
+pub fn relogio() -> Option<u64> {
+    let base = RELOGIO.load(Ordering::Relaxed);
+    if base == 0 {
+        return None;
+    }
+    // SEGURANÇA: o registro 0 do PL031 (RTCDR) só é lido; a região foi
+    // mapeada como dispositivo em `iniciar_dispositivos`.
+    let segundos = unsafe { core::ptr::read_volatile(base as *const u32) };
+    Some(segundos as u64)
 }
 
 /// SCTLR_EL1.UMA: os programas podem mexer nas máscaras de interrupção.

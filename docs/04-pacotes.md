@@ -99,17 +99,15 @@ upaon-os (este repositório)
 └── GitHub Pages (branch gh-pages)    → indice.toml + indice.sig, assinados
 ```
 
-O endereço padrão dos repositórios fica em `/config/upa/repositorios.toml`:
+O endereço do repositório fica em `/config/upa/repositorio.toml` (desde a Etapa 9; o comando `upa repositorio` mostra e troca):
 
 ```toml
-[[repositorio]]
-nome = "principal"
-indice = "https://rayandiniz.github.io/upaon-os/{arquitetura}/indice.toml"   # aarch64 ou x86_64
+endereco = "https://rayandiniz.github.io/upaon-os/{arquitetura}"   # aarch64 ou x86_64
 ```
 
 Por que é seguro trocar de servidor depois: o `upa` confia na **assinatura**, não no endereço. Um espelho na VPS da ZinidTech (por exemplo, um subdomínio `pacotes.` do site) pode servir exatamente os mesmos arquivos, e o `upa` aceita porque a assinatura bate. Se o GitHub sair do ar ou mudar as regras, basta apontar para o espelho.
 
-Uma observação de ordem das etapas: o GitHub só entrega arquivos por HTTPS, e o Upaon só vai ter TLS na Etapa 9. Até lá, o `upa` instala de um repositório local, uma pasta num segundo disco montada no QEMU com os mesmos `indice.toml` e `.upa`. O formato é o mesmo, só muda de onde vem.
+O GitHub só entrega arquivos por HTTPS, e o Upaon tem TLS desde a Etapa 9 ([documento de HTTPS e atualização](15-https-e-atualizacao.md)). O repositório local, uma pasta num segundo disco montada no QEMU com os mesmos `indice.toml` e `.upa`, continua sendo o padrão nos testes. O formato é o mesmo, só muda de onde vem.
 
 ## 4.6 Receita de pacote
 

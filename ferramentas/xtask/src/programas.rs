@@ -96,6 +96,14 @@ pub fn gerar_initrd(arq: Arq, release: bool) -> Result<PathBuf, String> {
     }
     let raiz = caminhos::raiz().join("imagem").join("raiz");
     juntar_raiz(&raiz, &raiz, &mut arquivos)?;
+    // Só a imagem de desenvolvimento confia na autoridade do teste do HTTPS.
+    if !release && let Some(ac) = crate::certificados::autoridade_de_teste()? {
+        arquivos.push(Entrada::Arquivo(
+            "raiz/config/certificados/teste.pem".into(),
+            ac,
+            0o644,
+        ));
+    }
     let initrd = caminhos::saida().join(format!("initrd-{arq}.tar"));
     fs::create_dir_all(caminhos::saida()).map_err(|e| format!("criando a pasta de saída: {e}"))?;
     fs::write(&initrd, tar::montar(&arquivos)?)

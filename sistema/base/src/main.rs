@@ -45,7 +45,7 @@ const COMANDOS: &[(&str, Comando, &str)] = &[
     (
         "baixar",
         rede::baixar,
-        "baixa um arquivo por HTTP (baixar http://... [arquivo])",
+        "baixa um arquivo por HTTP ou HTTPS (baixar https://... [arquivo])",
     ),
     (
         "conexoes",
@@ -73,6 +73,11 @@ const COMANDOS: &[(&str, Comando, &str)] = &[
     ("fim", texto::fim, "últimas linhas (-n N)"),
     ("inicio", texto::inicio, "primeiras linhas (-n N)"),
     ("ligado", sistema::ligado, "há quanto tempo está ligado"),
+    (
+        "data",
+        sistema::data,
+        "a data e a hora (UTC) do relógio do aparelho",
+    ),
     ("limpa", sistema::limpa, "limpa a tela"),
     (
         "lista",
@@ -149,6 +154,7 @@ const ATALHOS: &[(&str, &str)] = &[
     ("touch", "novo"),
     ("umount", "desmonta"),
     ("uptime", "ligado"),
+    ("date", "data"),
     ("wc", "conta"),
     ("wget", "baixar"),
     ("whoami", "quem"),

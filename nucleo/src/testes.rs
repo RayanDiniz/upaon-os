@@ -38,6 +38,8 @@ const TESTES: &[Teste] = &[
     ("initrd: lê o tar e acha os programas", initrd_programas),
     ("initrd: para num cabeçalho estragado", initrd_estragado),
     ("programas: recusa o que não é ELF", elf_invalido),
+    ("relógio: datas para segundos e de volta", relogio_datas),
+    ("sorteio: ChaCha20 bate com a RFC 8439", sorteio_chacha20),
     (
         "processos: cada um tem a própria metade baixa",
         espacos_separados,
@@ -332,5 +334,39 @@ fn criar_e_recolher() -> Resultado {
     conferir(
         fisica::contagem().1 == antes,
         "o processo deixou páginas presas",
+    )
+}
+
+fn relogio_datas() -> Resultado {
+    use crate::tempo::{data, segundos_desde_1970};
+    conferir(
+        segundos_desde_1970(1970, 1, 1, 0, 0, 0) == Some(0),
+        "1970 não é zero",
+    )?;
+    let natal = segundos_desde_1970(2026, 12, 25, 22, 10, 5).ok_or("data recusada")?;
+    conferir(natal == 1_798_236_605, "25/12/2026 errado")?;
+    conferir(data(natal) == (2026, 12, 25, 22, 10, 5), "a volta não bate")?;
+    // 29 de fevereiro num ano bissexto.
+    let bissexto = segundos_desde_1970(2028, 2, 29, 12, 0, 0).ok_or("data recusada")?;
+    conferir(
+        data(bissexto) == (2028, 2, 29, 12, 0, 0),
+        "29/2/2028 errado",
+    )
+}
+
+fn sorteio_chacha20() -> Resultado {
+    // RFC 8439, apêndice A.1, vetor 1: chave e nonce zero, contador 0.
+    let bloco = crate::sorteio::bloco_chacha20(&[0; 8], 0);
+    let esperado = [
+        0x76, 0xb8, 0xe0, 0xad, 0xa0, 0xf1, 0x3d, 0x90, 0x40, 0x5d, 0x6a, 0xe5, 0x53, 0x86, 0xbd,
+        0x28,
+    ];
+    conferir(bloco[..16] == esperado, "o bloco do ChaCha20 não bate")?;
+    let (mut a, mut b) = ([0u8; 64], [0u8; 64]);
+    crate::sorteio::encher(&mut a);
+    crate::sorteio::encher(&mut b);
+    conferir(
+        a != [0u8; 64] && a != b,
+        "o sorteio repetiu ou deu só zeros",
     )
 }

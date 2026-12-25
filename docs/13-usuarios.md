@@ -56,7 +56,7 @@ grupo.upaon = "1000"
 | 36 | `trocar_usuario(uid, gid, grupos, quantos)` | O processo passa a ser de outro usuário. Só a raiz; quem troca não volta a ser raiz. |
 | 37 | `mudar_permissoes(caminho, tamanho, modo)` | `chmod`. |
 | 38 | `mudar_dono(caminho, tamanho, uid, gid)` | `chown`; `u32::MAX` deixa como está. |
-| 39 | `aleatorio(endereco, tamanho)` | Bytes sorteados, para o sal das senhas: o contador do processador e o relógio passam por um misturador. Ainda não servem para chaves de criptografia (Etapa 9). |
+| 39 | `aleatorio(endereco, tamanho)` | Bytes sorteados pelo ChaCha20 do núcleo, alimentado pelo virtio-rng; desde a Etapa 9 servem para chaves de criptografia ([seção 15.2](15-https-e-atualizacao.md#152-números-sorteados)). |
 
 Na `libupaon`: `usuario::quem_sou`, `usuario::trocar`, `usuario::aleatorio`, `arquivos::mudar_permissoes`, `arquivos::mudar_dono`, `arquivos::sem_eco` e `ler_linha`.
 

@@ -13,3 +13,4 @@ bench = false
 [dependencies]
 libupaon = { path = "../../libs/libupaon" }
 libcontas = { path = "../../libs/libcontas" }
+libhttp = { path = "../../libs/libhttp" }

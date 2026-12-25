@@ -1,0 +1,22 @@
+[package]
+name = "libhttp"
+description = "HTTP e HTTPS (TLS 1.3) para os programas do Upaon"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../libupaon" }
+rustls = { version = "0.23", default-features = false }
+rustls-rustcrypto = { version = "0.0.2-alpha", default-features = false, features = ["alloc"] }
+rustls-pki-types = { version = "1", default-features = false, features = ["alloc"] }
+webpki-roots = "1"
+# Os crates de criptografia pedem números sorteados pelo getrandom; o
+# Upaon entrega o do núcleo (ver `sorteio`).
+getrandom = { version = "0.2", features = ["custom"] }
+# Sem SIMD: os alvos do Upaon compilam sem SSE nem NEON.
+sha2 = { version = "0.10", default-features = false, features = ["force-soft"] }

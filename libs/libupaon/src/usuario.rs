@@ -35,8 +35,8 @@ pub fn trocar(uid: u32, gid: u32, grupos: &[u32]) -> Result<(), Erro> {
     .map(|_| ())
 }
 
-/// Enche `espaco` com bytes sorteados (até 256 de cada vez). Bastam para
-/// o sal de uma senha, ainda não para chaves.
+/// Enche `espaco` com bytes sorteados pelo núcleo (de 256 em 256), bons
+/// para chaves.
 pub fn aleatorio(espaco: &mut [u8]) {
     for pedaco in espaco.chunks_mut(256) {
         // SEGURANÇA: o núcleo escreve no máximo `pedaco.len()` bytes.

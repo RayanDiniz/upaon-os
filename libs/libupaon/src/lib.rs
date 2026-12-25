@@ -202,6 +202,32 @@ pub fn tempo() -> u64 {
     unsafe { bruto::chamada0(chamada::TEMPO) as u64 }
 }
 
+/// Os segundos desde 1/1/1970 (UTC), do relógio do aparelho. `None` se ele
+/// não tem relógio.
+pub fn relogio() -> Option<u64> {
+    // SEGURANÇA: chamada sem ponteiros.
+    let s = unsafe { bruto::chamada0(chamada::RELOGIO) } as u64;
+    (s != 0).then_some(s)
+}
+
+/// A data e a hora (UTC) de segundos desde 1/1/1970: (ano, mês, dia, hora,
+/// minuto, segundo).
+pub fn data(segundos: u64) -> (u64, u64, u64, u64, u64, u64) {
+    let dias = segundos / 86_400;
+    let resto = segundos % 86_400;
+    let z = dias + 719_468;
+    let era = z / 146_097;
+    let dia_da_era = z - era * 146_097;
+    let ano_da_era =
+        (dia_da_era - dia_da_era / 1460 + dia_da_era / 36_524 - dia_da_era / 146_096) / 365;
+    let dia_do_ano = dia_da_era - (365 * ano_da_era + ano_da_era / 4 - ano_da_era / 100);
+    let mp = (5 * dia_do_ano + 2) / 153;
+    let dia = dia_do_ano - (153 * mp + 2) / 5 + 1;
+    let mes = if mp < 10 { mp + 3 } else { mp - 9 };
+    let ano = ano_da_era + era * 400 + (mes <= 2) as u64;
+    (ano, mes, dia, resto / 3600, resto % 3600 / 60, resto % 60)
+}
+
 /// Passa a vez para o próximo processo.
 pub fn ceder() {
     // SEGURANÇA: chamada sem ponteiros.

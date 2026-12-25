@@ -97,7 +97,7 @@ Os que já existem (Etapa 4) estão na seção 10.7. Os outros entram conforme f
 
 ### `upa` — pacotes (Etapa 8)
 
-Desde a Etapa 8 existem `upa lista`, `disponiveis`, `instalar`, `remover`, `geracoes`, `voltar` e `verificar`, com um repositório local; os outros vêm com o repositório na internet. Detalhes na [seção 14.4](14-pacotes-e-geracoes.md#144-o-upa).
+Desde a Etapa 8 existem `upa lista`, `disponiveis`, `instalar`, `remover`, `geracoes`, `voltar` e `verificar`, com um repositório local. Desde a Etapa 9 existem `upa atualizar` e `upa repositorio`, com o repositório também na internet, por HTTPS. Detalhes na [seção 14.4](14-pacotes-e-geracoes.md#144-o-upa) e no [documento de HTTPS e atualização](15-https-e-atualizacao.md).
 
 | Comando | O que faz |
 |---|---|
@@ -158,7 +158,7 @@ Existem desde a Etapa 6, no `base`, menos a `muralha`. Detalhes na [seção 12.6
 | `rede desliga <interface>` | Tira o endereço |
 | `ping [-c vezes] <endereço>` | Testa se outra máquina responde |
 | `dns <nome>` | Descobre o IP de um nome |
-| `baixar <url> [arquivo]` | Baixa um arquivo por HTTP e, na Etapa 9, HTTPS |
+| `baixar <url> [arquivo]` | Baixa um arquivo por HTTP ou HTTPS (desde a Etapa 9) |
 | `conexoes` | Lista conexões abertas e portas em escuta |
 | `muralha` | Firewall: regras de entrada e saída por porta e endereço (depois da Etapa 9) |
 

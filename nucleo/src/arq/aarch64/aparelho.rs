@@ -31,6 +31,8 @@ pub struct Aparelho {
     /// Upaon supõe, como no QEMU `virt`, que os endereços PCI das janelas
     /// de memória são os mesmos do processador.
     pub pci_ecam: Option<Regiao>,
+    /// O relógio PL031 (que guarda a data com o aparelho desligado), se há.
+    pub relogio: Option<Regiao>,
 }
 
 /// Controladores GIC v2 que o Upaon conhece.
@@ -104,5 +106,6 @@ pub fn ler(arvore: &Arvore) -> Result<Aparelho, &'static str> {
         pci_ecam: arvore
             .compativel("pci-host-ecam-generic")
             .and_then(|no| regiao(&no, 0)),
+        relogio: arvore.compativel("arm,pl031").and_then(|no| regiao(&no, 0)),
     })
 }

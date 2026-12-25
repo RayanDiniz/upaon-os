@@ -85,6 +85,8 @@ As assinaturas são **Ed25519** e os hashes, **SHA-256**, das bibliotecas `ed255
 | `upa geracoes` | As gerações, a em uso marcada com `*`, e o que entrou (`+`) e saiu (`-`) em cada uma |
 | `upa voltar [n]` | Volta para a geração anterior, ou para a `n` |
 | `upa verificar` | Confere o SHA-256 e as permissões dos arquivos instalados contra os manifestos |
+| `upa atualizar` | Atualiza os pacotes que têm versão nova no repositório (Etapa 9) |
+| `upa repositorio [origem]` | Mostra ou troca o repositório: `https://...` ou uma pasta (Etapa 9) |
 
 Instalar, remover e voltar mudam o sistema, então precisam da raiz: `elevar upa instalar ola`. O que o `upa` faz vai para `diario -s upa`.
 
@@ -130,8 +132,8 @@ upa: recusei exemplo-adulterado-0.1.0-x86_64.upa: o arquivo foi alterado (o SHA-
 
 ## 14.7 Ficou para depois
 
-- O repositório pela internet (HTTPS), a validade do índice com data e as chaves de verdade (Etapa 9).
+- A validade do índice com data e as chaves de verdade (Etapa 9). O repositório pela internet já existe: [documento de HTTPS e atualização](15-https-e-atualizacao.md).
 - Instalar o núcleo e o `farol` por pacote, e as gerações no menu do Limine (com o gerenciador de boot, Etapa 9).
-- `upa limpar` (apagar gerações e pacotes antigos), `upa buscar`, `upa info` e `upa atualizar`.
+- `upa limpar` (apagar gerações e pacotes antigos), `upa buscar` e `upa info`.
 - As ações declaradas dos pacotes (registrar um serviço, criar uma conta de sistema).
 - O resolvedor PubGrub, quando houver muitos pacotes com dependências.
