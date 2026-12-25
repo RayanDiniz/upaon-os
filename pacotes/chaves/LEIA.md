@@ -31,7 +31,7 @@ No computador, dentro do repositório clonado:
 mkdir -p ~/upaon-chaves
 cargo run -p upa-assinar -- chave nova ~/upaon-chaves/raiz.chave
 cargo run -p upa-assinar -- chave nova ~/upaon-chaves/publicacao.chave
-cargo run -p upa-assinar -- chave publica ~/upaon-chaves/raiz.chave > pacotes/chaves/raiz.publica
+cargo run -p upa-assinar -- chave publica ~/upaon-chaves/raiz.chave pacotes/chaves/raiz.publica
 cargo run -p upa-assinar -- lista pacotes/chaves/chaves.toml publicacao-1 ~/upaon-chaves/publicacao.chave
 cargo run -p upa-assinar -- assinar ~/upaon-chaves/raiz.chave pacotes/chaves/chaves.toml
 ```

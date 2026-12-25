@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! upa-assinar chave nova <arquivo>          cria uma chave secreta e mostra a pública
-//! upa-assinar chave publica <arquivo>       mostra a chave pública
+//! upa-assinar chave publica <arquivo> [saída]  mostra (ou grava) a chave pública
 //! upa-assinar assinar <chave> <arquivo>     grava <arquivo>.sig
 //! upa-assinar conferir <pública> <arquivo>  confere <arquivo>.sig
 //! upa-assinar lista <saída> <nome> <chave>  grava a lista de chaves de publicação
@@ -19,7 +19,7 @@ use std::process::ExitCode;
 const AJUDA: &str = "\
 Uso:
   upa-assinar chave nova <arquivo>          cria uma chave secreta e mostra a pública
-  upa-assinar chave publica <arquivo>       mostra a chave pública
+  upa-assinar chave publica <arquivo> [saída]  mostra (ou grava) a chave pública
   upa-assinar assinar <chave> <arquivo>     grava <arquivo>.sig
   upa-assinar conferir <pública> <arquivo>  confere <arquivo>.sig
   upa-assinar lista <saída> <nome> <chave>  grava a lista de chaves de publicação
@@ -43,6 +43,14 @@ fn executar(args: &[String]) -> Result<(), String> {
         ["chave", "publica", arquivo] => {
             let chave = upa_assinar::ler_chave(Path::new(arquivo))?;
             println!("{}", libupa::hex(&upa_assinar::publica(&chave)));
+            Ok(())
+        }
+        ["chave", "publica", arquivo, saida] => {
+            let chave = upa_assinar::ler_chave(Path::new(arquivo))?;
+            let publica = libupa::hex(&upa_assinar::publica(&chave));
+            std::fs::write(saida, format!("{publica}\n"))
+                .map_err(|e| format!("gravando {saida}: {e}"))?;
+            println!("Gravado: {saida}");
             Ok(())
         }
         ["assinar", chave, arquivo] => {
