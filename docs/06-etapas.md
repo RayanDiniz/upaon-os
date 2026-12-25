@@ -130,7 +130,15 @@ Ficou para depois:
 - TLS 1.3 com uma biblioteca Rust que funcione sem sistema operacional, e certificados raiz embutidos.
 - GitHub Actions publicando `.upa` nos Releases e o índice assinado no GitHub Pages.
 - ASLR e KASLR.
-- **Marco:** uma versão nova de um pacote publicada pelo GitHub Actions aparece no `upa atualizar` dentro do QEMU e é instalada.
+- Gerenciador de boot próprio, em Rust, no lugar do Limine (decidido em 25/12/2026). É um programa UEFI para x86_64 e ARM64 (`x86_64-unknown-uefi` e `aarch64-unknown-uefi`, Rust estável), na partição EFI como `BOOTX64.EFI` e `BOOTAA64.EFI`.
+  - Carrega o núcleo e o initrd e entrega ao núcleo o mapa de memória, a tela, a árvore de dispositivos ou o ACPI, a linha de comando e os módulos.
+  - Mostra a tela da ZinidTech desde o início, com o menu das gerações.
+  - Conta as tentativas de boot numa variável UEFI: depois de três boots que não chegam ao `farol`, volta sozinho para a geração anterior.
+  - Confere a assinatura Ed25519 do núcleo e do initrd com a chave da ZinidTech, na mesma estrutura de chaves dos pacotes.
+  - O Limine fica como reserva até o gerenciador próprio passar nos mesmos testes do `cargo xtask testar` nas duas arquiteturas.
+  - Preparação, antes desta etapa, quando couber: o núcleo passa a ler as informações de boot por uma estrutura própria, preenchida a partir do Limine, para a troca mexer só nesse ponto. Até aqui, a marca da ZinidTech no menu pode ser feita no próprio `limine.conf`.
+  - Limites: nos aparelhos que têm firmware antes do sistema (Raspberry Pi com EDK2 ou U-Boot, TV box Amlogic e PinePhone com U-Boot), ele substitui só o Limine. Celulares e TVs comuns com o boot travado pelo fabricante não ligam nem o Limine nem ele. Num PC com Secure Boot e as chaves de fábrica, só liga assinado pela Microsoft (via shim) ou com a chave da ZinidTech cadastrada pelo dono, como o Limine hoje.
+- **Marco:** uma versão nova de um pacote publicada pelo GitHub Actions aparece no `upa atualizar` dentro do QEMU e é instalada. O Upaon liga nas duas arquiteturas pelo gerenciador de boot próprio, e uma geração com núcleo quebrado volta sozinha para a anterior.
 
 ## Etapa 10 — Gráficos e toque
 
