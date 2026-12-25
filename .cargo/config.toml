@@ -15,3 +15,11 @@ rustflags = ["-C", "relocation-model=pie", "--cfg", "curve25519_dalek_backend=\"
 
 [target.aarch64-unknown-none-softfloat]
 rustflags = ["-C", "relocation-model=pie", "-C", "link-arg=-pie", "-C", "link-arg=--no-dynamic-linker", "-C", "link-arg=-znotext", "--cfg", "curve25519_dalek_backend=\"serial\"", "--cfg", "aes_force_soft", "--cfg", "polyval_force_soft", "--cfg", "chacha20_force_soft", "--cfg", "poly1305_force_soft"]
+
+# O gerenciador de boot (boot/arranque), um programa UEFI, confere as
+# assinaturas Ed25519 com a versão sem SIMD da curva.
+[target.x86_64-unknown-uefi]
+rustflags = ["--cfg", "curve25519_dalek_backend=\"serial\""]
+
+[target.aarch64-unknown-uefi]
+rustflags = ["--cfg", "curve25519_dalek_backend=\"serial\""]

@@ -39,6 +39,14 @@ impl Arq {
     }
 
     /// Nome do programa UEFI do Limine para esta arquitetura.
+    /// O alvo do gerenciador de boot (um programa UEFI).
+    pub fn alvo_uefi(self) -> &'static str {
+        match self {
+            Arq::Aarch64 => "aarch64-unknown-uefi",
+            Arq::X86_64 => "x86_64-unknown-uefi",
+        }
+    }
+
     pub fn efi_limine(self) -> &'static str {
         match self {
             Arq::Aarch64 => "BOOTAA64.EFI",

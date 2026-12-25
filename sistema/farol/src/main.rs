@@ -92,7 +92,9 @@ fn vigiar() -> ! {
     anotar("farol iniciado");
     montar_discos();
     if sistema::preparar() {
+        sistema::seguir_o_boot();
         sistema::ligar_geracao();
+        sistema::confirmar_boot();
     }
     configurar_rede();
     let mut vigiados: Vec<Vigiado> = config::ler_todos(PASTA_CONFIG, |aviso| anotar(&aviso))

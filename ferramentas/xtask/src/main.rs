@@ -5,6 +5,7 @@ mod caminhos;
 mod certificados;
 mod comandos;
 mod ext2;
+mod fat;
 mod imagem;
 mod limine;
 mod pacotes;

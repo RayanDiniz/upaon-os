@@ -41,7 +41,8 @@ enum No {
 
 /// Monta a imagem com `mib` MiB (de 1 a 128), o nome de volume `rotulo` e
 /// os arquivos (caminho com `/`, dados). As pastas saem dos caminhos.
-/// Arquivos com até 4 MiB e pastas de um bloco (umas 100 entradas) bastam
+/// Arquivos com até 1 GiB (ponteiros diretos, indireto e duplo indireto) e
+/// pastas de um bloco (umas 100 entradas) bastam
 /// para o repositório local de pacotes.
 pub fn criar_com(
     mib: usize,
@@ -209,7 +210,7 @@ impl Disco {
     fn arquivo(&mut self, inode: u32, dados: &[u8]) -> Result<(), String> {
         let n = dados.len().div_ceil(BLOCO);
         let por_bloco = BLOCO / 4;
-        if n > 12 + por_bloco {
+        if n > 12 + por_bloco + por_bloco * por_bloco {
             return Err(format!(
                 "arquivo grande demais para o disco: {} bytes",
                 dados.len()
@@ -231,11 +232,24 @@ impl Disco {
         }
         if n > 12 {
             let indireto = self.bloco()?;
-            for (k, b) in lista[12..].iter().enumerate() {
+            for (k, b) in lista[12..].iter().take(por_bloco).enumerate() {
                 u32_em(&mut self.img, indireto * BLOCO + 4 * k, *b);
             }
             u32_em(&mut self.img, i + 40 + 4 * 12, indireto as u32);
             setores += BLOCO / 512;
+        }
+        if n > 12 + por_bloco {
+            let duplo = self.bloco()?;
+            setores += BLOCO / 512;
+            for (k, grupo) in lista[12 + por_bloco..].chunks(por_bloco).enumerate() {
+                let indireto = self.bloco()?;
+                setores += BLOCO / 512;
+                for (j, b) in grupo.iter().enumerate() {
+                    u32_em(&mut self.img, indireto * BLOCO + 4 * j, *b);
+                }
+                u32_em(&mut self.img, duplo * BLOCO + 4 * k, indireto as u32);
+            }
+            u32_em(&mut self.img, i + 40 + 4 * 13, duplo as u32);
         }
         u32_em(&mut self.img, i + 28, setores as u32);
         Ok(())
@@ -341,6 +355,9 @@ mod testes {
             return;
         }
         conferir_com_e2fsck(&criar(32).unwrap());
+        // Um arquivo de 6 MiB usa o ponteiro duplo indireto.
+        let grande: Vec<u8> = (0..6 * 1024 * 1024).map(|i| (i % 251) as u8).collect();
+        conferir_com_e2fsck(&criar_com(32, ROTULO, &[("pasta/grande".into(), grande)]).unwrap());
     }
 
     fn conferir_com_e2fsck(img: &[u8]) {
