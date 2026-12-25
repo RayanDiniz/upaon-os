@@ -1,6 +1,6 @@
 # 15. HTTPS e atualização pela internet
 
-Desde a primeira parte da Etapa 9, o Upaon lê a data do relógio do aparelho, sorteia números bons para criptografia, baixa arquivos por HTTPS (TLS 1.3) e atualiza os pacotes de um repositório na internet com `upa atualizar`. Este documento descreve essas peças. O resto da Etapa 9 (a publicação pelo GitHub Actions, o ASLR e o KASLR e o gerenciador de boot próprio) vem nas próximas partes, como diz a seção da Etapa 9 nas [etapas](06-etapas.md#etapa-9--atualização-pela-internet).
+Desde a primeira parte da Etapa 9, o Upaon lê a data do relógio do aparelho, sorteia números bons para criptografia, baixa arquivos por HTTPS (TLS 1.3) e atualiza os pacotes de um repositório na internet com `upa atualizar`. Este documento descreve essas peças. Na segunda parte, o GitHub Actions passou a publicar o repositório e as imagens de teste (15.6). O resto da Etapa 9 (o ASLR e o KASLR e o gerenciador de boot próprio) vem nas próximas partes, como diz a seção da Etapa 9 nas [etapas](06-etapas.md#etapa-9--atualização-pela-internet).
 
 ## 15.1 O relógio
 
@@ -72,10 +72,24 @@ Na partida 3 do `cargo xtask testar`, com o `openssl` do computador:
 
 No núcleo, os testes conferem as contas de datas (2026-12-25 22:10:05 são 1.798.236.605 segundos desde 1970, e 29 de fevereiro de 2028) e o ChaCha20.
 
-## 15.6 Ficou para depois
+## 15.6 Publicação pelo GitHub Actions
+
+`.github/workflows/publicar.yml` roda `cargo xtask publicar` a cada merge na `main` e publica o resultado no GitHub Pages (https://rayandiniz.github.io/upaon-os):
+
+- `/<arq>/`: o repositório de pacotes (`chaves.toml`, `chaves.sig`, `indice.toml`, `indice.sig` e os `.upa`), compilado em modo de lançamento e sem o pacote adulterado do teste.
+- `/imagens/`: as imagens de teste no QEMU (`upaon-qemu-x86_64.iso` e `upaon-qemu-aarch64.iso`) e o `SHA256SUMS`, assinado com a chave de publicação.
+- `/index.html`: a página de baixar, separada por edição.
+
+As imagens publicadas levam no `upa` a chave raiz de verdade (`pacotes/chaves/raiz.publica`), não trazem a autoridade de certificados do teste e já apontam o `upa` para o repositório do site. Numa tag `v*`, as imagens e os pacotes vão também para os Releases.
+
+As chaves de verdade são do dono do projeto: a raiz fica fora do computador e do GitHub, e a de publicação só no segredo `UPAON_CHAVE_PUBLICACAO`. O passo a passo está em `pacotes/chaves/LEIA.md`. Sem as chaves, o fluxo avisa e não publica nada. O `xtask` confere a cadeia (a raiz assina a lista, a chave de publicação está na lista) antes de compilar.
+
+Para publicar uma versão nova de um pacote, aumenta-se a versão na receita; o `upa atualizar` só troca um pacote por uma versão maior.
+
+## 15.7 Ficou para depois
 
 - Revogação de certificados (OCSP e listas de revogação) e retomada de sessão do TLS.
 - TLS 1.2, para servidores antigos que ainda não falam 1.3.
 - Acertar o relógio pela rede (NTP) e aviso de índice vencido no `upa`.
 - Criptografia no `ponte shell`.
-- Na Etapa 9, ainda: o GitHub Actions publicando os pacotes, o índice assinado e as imagens de teste; ASLR e KASLR; o gerenciador de boot próprio.
+- Na Etapa 9, ainda: ASLR e KASLR; o gerenciador de boot próprio.

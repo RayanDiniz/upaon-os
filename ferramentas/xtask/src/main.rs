@@ -9,6 +9,7 @@ mod imagem;
 mod limine;
 mod pacotes;
 mod programas;
+mod publicar;
 mod qemu;
 mod tar;
 
@@ -32,6 +33,9 @@ Comandos:
               (target/upaon/repositorio-<arq>.img); o compilar já faz isso
   disco-novo  Apaga o disco de dados do rodar (target/upaon/dados-<arq>.img)
               e cria outro, vazio (o Upaon instala o sistema de novo)
+  publicar    Monta o repositório de verdade e as imagens de teste em
+              target/upaon/publicado/, com as chaves de pacotes/chaves/ e a
+              variável UPAON_CHAVE_PUBLICACAO (o GitHub Actions faz isso)
   ajuda       Mostra esta mensagem
 ";
 
@@ -100,6 +104,7 @@ fn executar(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         Some("verificar") => comandos::verificar(),
+        Some("publicar") => publicar::publicar(),
         Some("ajuda") | Some("--ajuda") | Some("-h") | Some("--help") | None => {
             print!("{AJUDA}");
             Ok(())

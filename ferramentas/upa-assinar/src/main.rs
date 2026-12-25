@@ -5,6 +5,7 @@
 //! upa-assinar chave publica <arquivo>       mostra a chave pública
 //! upa-assinar assinar <chave> <arquivo>     grava <arquivo>.sig
 //! upa-assinar conferir <pública> <arquivo>  confere <arquivo>.sig
+//! upa-assinar lista <saída> <nome> <chave>  grava a lista de chaves de publicação
 //! ```
 //!
 //! A chave raiz assina só `chaves.toml` (a lista de chaves de publicação);
@@ -20,7 +21,11 @@ Uso:
   upa-assinar chave nova <arquivo>          cria uma chave secreta e mostra a pública
   upa-assinar chave publica <arquivo>       mostra a chave pública
   upa-assinar assinar <chave> <arquivo>     grava <arquivo>.sig
-  upa-assinar conferir <pública> <arquivo>  confere <arquivo>.sig";
+  upa-assinar conferir <pública> <arquivo>  confere <arquivo>.sig
+  upa-assinar lista <saída> <nome> <chave>  grava a lista de chaves de publicação
+                                            (chaves.toml) com a pública de <chave>
+                                            (um arquivo de chave secreta ou a pública
+                                            em hexadecimal); assine depois com a raiz";
 
 fn executar(args: &[String]) -> Result<(), String> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -61,6 +66,21 @@ fn executar(args: &[String]) -> Result<(), String> {
             } else {
                 Err("a assinatura NÃO confere".into())
             }
+        }
+        ["lista", saida, nome, chave] => {
+            let publica = match libupa::assinatura::ler_chave(chave) {
+                Some(p) => p,
+                None => upa_assinar::publica(&upa_assinar::ler_chave(Path::new(chave))?),
+            };
+            let texto = libupa::assinatura::texto_chaves(&[libupa::assinatura::Chave {
+                nome: (*nome).into(),
+                publica,
+            }]);
+            std::fs::write(saida, texto).map_err(|e| format!("gravando {saida}: {e}"))?;
+            println!(
+                "Gravado: {saida}. Agora assine com a chave raiz: upa-assinar assinar <raiz.chave> {saida}"
+            );
+            Ok(())
         }
         _ => Err(AJUDA.into()),
     }

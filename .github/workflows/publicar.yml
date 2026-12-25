@@ -1,0 +1,95 @@
+name: Publicar
+
+# Publica o repositório de pacotes e as imagens de teste no GitHub Pages
+# (https://rayandiniz.github.io/upaon-os) a cada merge na main, e guarda as
+# imagens e os pacotes nos Releases quando uma tag v* é criada. Sem as
+# chaves (pacotes/chaves/LEIA.md), não publica nada.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+jobs:
+  montar:
+    name: Montar o repositório e as imagens
+    runs-on: ubuntu-24.04
+    outputs:
+      pronto: ${{ steps.chaves.outputs.pronto }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Conferir se as chaves existem
+        id: chaves
+        env:
+          UPAON_CHAVE_PUBLICACAO: ${{ secrets.UPAON_CHAVE_PUBLICACAO }}
+        run: |
+          if [ -f pacotes/chaves/raiz.publica ] && [ -f pacotes/chaves/chaves.toml.sig ] && [ -n "$UPAON_CHAVE_PUBLICACAO" ]; then
+            echo "pronto=sim" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Sem as chaves de verdade ainda (veja pacotes/chaves/LEIA.md); nada foi publicado."
+            echo "pronto=nao" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Instalar o xorriso
+        if: steps.chaves.outputs.pronto == 'sim'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xorriso
+
+      - name: Instalar o Rust fixado em rust-toolchain.toml
+        if: steps.chaves.outputs.pronto == 'sim'
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.chaves.outputs.pronto == 'sim'
+
+      - name: Montar o repositório e as imagens
+        if: steps.chaves.outputs.pronto == 'sim'
+        env:
+          UPAON_CHAVE_PUBLICACAO: ${{ secrets.UPAON_CHAVE_PUBLICACAO }}
+        run: cargo xtask publicar
+
+      - name: Preparar o GitHub Pages
+        if: steps.chaves.outputs.pronto == 'sim' && github.ref == 'refs/heads/main'
+        uses: actions/configure-pages@v5
+
+      - name: Enviar o site
+        if: steps.chaves.outputs.pronto == 'sim' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: target/upaon/publicado
+
+      - name: Guardar nos Releases (tag v*)
+        if: steps.chaves.outputs.pronto == 'sim' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "Upaon $GITHUB_REF_NAME" \
+            --notes "Imagens de teste no QEMU e pacotes .upa. As somas SHA-256 estão em SHA256SUMS, assinadas em SHA256SUMS.sig." \
+            target/upaon/publicado/imagens/* \
+            target/upaon/publicado/x86_64/*.upa \
+            target/upaon/publicado/aarch64/*.upa
+
+  site:
+    name: Publicar no GitHub Pages
+    needs: montar
+    if: needs.montar.outputs.pronto == 'sim' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.publicado.outputs.page_url }}
+    steps:
+      - id: publicado
+        uses: actions/deploy-pages@v4
