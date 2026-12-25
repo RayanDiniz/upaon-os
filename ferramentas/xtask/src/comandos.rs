@@ -47,17 +47,16 @@ pub fn verificar() -> Result<(), String> {
     executar(cargo().args(["clippy", "--package", "xtask", "--", "-D", "warnings"]))?;
 
     for arq in Arq::TODAS {
-        println!("==> [{arq}] Clippy do núcleo");
-        executar(cargo().args([
-            "clippy",
-            "--package",
-            "nucleo",
-            "--target",
-            arq.alvo_nucleo(),
-            "--",
-            "-D",
-            "warnings",
-        ]))?;
+        println!("==> [{arq}] Clippy do núcleo e dos programas");
+        let mut cmd = cargo();
+        cmd.args(["clippy", "--target", arq.alvo_nucleo()]);
+        for pacote in ["nucleo", "upaon-abi", "libupaon"]
+            .iter()
+            .chain(crate::programas::PROGRAMAS)
+        {
+            cmd.args(["--package", pacote]);
+        }
+        executar(cmd.args(["--", "-D", "warnings"]))?;
     }
     Ok(())
 }

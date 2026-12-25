@@ -1,4 +1,5 @@
-//! Compila o núcleo e monta a imagem de boot `upaon-<arq>.iso` (UEFI).
+//! Compila o núcleo e os programas e monta a imagem de boot
+//! `upaon-<arq>.iso` (UEFI), com o núcleo e o initrd.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -6,7 +7,7 @@ use std::process::Command;
 
 use crate::arq::Arq;
 use crate::comandos::{cargo, executar};
-use crate::{caminhos, limine};
+use crate::{caminhos, limine, programas};
 
 /// Compila o núcleo e devolve o caminho do ELF gerado.
 pub fn compilar_nucleo(arq: Arq, release: bool) -> Result<PathBuf, String> {
@@ -33,6 +34,7 @@ pub fn compilar_nucleo(arq: Arq, release: bool) -> Result<PathBuf, String> {
 /// Compila tudo e gera a imagem. Devolve o caminho da `upaon-<arq>.iso`.
 pub fn gerar(arq: Arq, release: bool) -> Result<PathBuf, String> {
     let nucleo = compilar_nucleo(arq, release)?;
+    let initrd = programas::gerar_initrd(arq, release)?;
     let limine = limine::preparar()?;
 
     let saida = caminhos::saida();
@@ -43,6 +45,7 @@ pub fn gerar(arq: Arq, release: bool) -> Result<PathBuf, String> {
     }
 
     copiar(&nucleo, &raiz_iso.join("boot/nucleo.elf"))?;
+    copiar(&initrd, &raiz_iso.join("boot/initrd.tar"))?;
     copiar(
         &caminhos::raiz().join("imagem/limine.conf"),
         &raiz_iso.join("boot/limine/limine.conf"),

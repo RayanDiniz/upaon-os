@@ -1,6 +1,9 @@
 //! Suporte a x86_64.
 
 mod apic;
+mod chamada;
+pub mod contexto;
+mod gdt;
 mod idt;
 pub mod mmu;
 mod pic;
@@ -94,10 +97,13 @@ fn ligar_modo_acpi(energia: &crate::acpi::Energia) {
     crate::logln!("Aviso: o firmware não entrou no modo ACPI.");
 }
 
-/// Liga a tabela de interrupções, o controlador de interrupções (8259), o
-/// relógio (PIT), o teclado PS/2 e a recepção da serial.
+/// Liga a GDT e a TSS do Upaon, a tabela de interrupções, as chamadas de
+/// sistema, o controlador de interrupções (8259), o relógio (PIT), o
+/// teclado PS/2 e a recepção da serial.
 pub fn ligar_interrupcoes() {
+    gdt::carregar();
     idt::carregar();
+    chamada::iniciar();
     pic::iniciar();
     apic::passar_8259(APIC.load(Ordering::Relaxed) as u64);
     pic::iniciar_relogio(crate::tempo::TIQUES_POR_SEGUNDO as u32);
@@ -118,6 +124,22 @@ pub fn esperar_interrupcao() {
 pub fn desligar_interrupcoes() {
     // SEGURANÇA: `cli` só mexe no bit de interrupções.
     unsafe { core::arch::asm!("cli", options(nomem, nostack)) };
+}
+
+/// Desliga as interrupções e diz se elas estavam ligadas.
+pub fn desligar_interrupcoes_salvando() -> bool {
+    let flags: u64;
+    // SEGURANÇA: lê as flags pela pilha e desliga as interrupções.
+    unsafe { core::arch::asm!("pushfq", "pop {}", "cli", out(reg) flags, options(nomem)) };
+    flags & (1 << 9) != 0
+}
+
+/// Volta as interrupções ao estado guardado por `desligar_interrupcoes_salvando`.
+pub fn restaurar_interrupcoes(ligadas: bool) {
+    if ligadas {
+        // SEGURANÇA: `sti` só liga as interrupções.
+        unsafe { core::arch::asm!("sti", options(nomem, nostack)) };
+    }
 }
 
 /// Desliga as interrupções e deixa o processador parado para sempre.

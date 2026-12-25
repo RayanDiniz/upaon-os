@@ -1,0 +1,14 @@
+[package]
+name = "ola"
+description = "Primeiro programa do Upaon: diz olá do modo usuário"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "ola"
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../../libs/libupaon" }

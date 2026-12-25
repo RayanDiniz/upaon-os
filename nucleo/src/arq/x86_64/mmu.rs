@@ -6,6 +6,8 @@ use crate::memoria::Tipo;
 
 const PRESENTE: u64 = 1 << 0;
 const ESCRITA: u64 = 1 << 1;
+/// O modo usuário (anel 3) pode acessar. Precisa estar em todos os níveis.
+const USUARIO: u64 = 1 << 2;
 /// Junto com PCD e o bit PAT, escolhe o tipo de cache na tabela PAT.
 const PWT: u64 = 1 << 3;
 const PCD: u64 = 1 << 4;
@@ -28,8 +30,17 @@ const CR0_WP: u64 = 1 << 16;
 const CR4_PGE: u64 = 1 << 7;
 const CR4_LA57: u64 = 1 << 12;
 
-pub fn entrada_tabela(fisico: u64) -> u64 {
-    fisico | PRESENTE | ESCRITA
+/// No x86_64 a mesma tabela do topo (CR3) tem as duas metades, então cada
+/// processo leva uma cópia das entradas do núcleo.
+pub const METADE_ALTA_NA_MESMA_RAIZ: bool = true;
+
+pub fn entrada_tabela(fisico: u64, usuario: bool) -> u64 {
+    fisico | PRESENTE | ESCRITA | if usuario { USUARIO } else { 0 }
+}
+
+/// Se o modo usuário acessa a página, diz se também pode escrever.
+pub fn acesso_usuario(entrada: u64) -> Option<bool> {
+    (entrada & USUARIO != 0).then_some(entrada & ESCRITA != 0)
 }
 
 pub fn valida(entrada: u64) -> bool {
@@ -55,8 +66,14 @@ pub fn entrada_folha(fisico: u64, nivel: usize, tipo: Tipo) -> u64 {
         Tipo::Dados => ESCRITA | SEM_EXECUCAO,
         Tipo::Dispositivo => ESCRITA | SEM_EXECUCAO | PCD | PWT,
         Tipo::Tela => ESCRITA | SEM_EXECUCAO | PWT | bit_pat,
+        // Páginas de programa não são globais: saem da cache de traduções
+        // quando o CR3 troca de processo.
+        Tipo::UsuarioCodigo => USUARIO,
+        Tipo::UsuarioLeitura => USUARIO | SEM_EXECUCAO,
+        Tipo::UsuarioDados => USUARIO | ESCRITA | SEM_EXECUCAO,
     };
-    fisico | PRESENTE | GLOBAL | permissoes | if grande { GRANDE } else { 0 }
+    let global = if tipo.usuario() { 0 } else { GLOBAL };
+    fisico | PRESENTE | global | permissoes | if grande { GRANDE } else { 0 }
 }
 
 /// O x86 não precisa de barreira depois de criar entradas novas.
@@ -68,7 +85,8 @@ pub fn invalidar(virtual_: u64) {
     unsafe { asm!("invlpg [{}]", in(reg) virtual_, options(nostack)) };
 }
 
-fn ler_msr(msr: u32) -> u64 {
+/// Lê um registro específico do modelo (MSR).
+pub fn ler_msr(msr: u32) -> u64 {
     let (baixo, alto): (u32, u32);
     // SEGURANÇA: só lê um MSR que todo processador x86_64 tem.
     unsafe {
@@ -77,19 +95,25 @@ fn ler_msr(msr: u32) -> u64 {
     (alto as u64) << 32 | baixo as u64
 }
 
-unsafe fn escrever_msr(msr: u32, valor: u64) {
+/// Escreve um registro específico do modelo (MSR).
+///
+/// # Segurança
+/// O MSR e o valor precisam fazer sentido; muitos MSRs mudam o modo do
+/// processador.
+pub unsafe fn escrever_msr(msr: u32, valor: u64) {
     // SEGURANÇA: garantida por quem chama.
     unsafe {
         asm!("wrmsr", in("ecx") msr, in("eax") valor as u32, in("edx") (valor >> 32) as u32, options(nostack))
     };
 }
 
-/// Passa a usar a tabela de páginas `raiz`.
+/// Passa a usar a tabela de páginas `raiz`. A `raiz_baixa` só existe no
+/// ARM; aqui a mesma tabela tem as duas metades.
 ///
 /// # Segurança
 /// A tabela precisa mapear tudo o que o núcleo usa agora nos mesmos
 /// endereços. Chamar com as interrupções desligadas.
-pub unsafe fn ativar(raiz: u64) {
+pub unsafe fn ativar(raiz: u64, _raiz_baixa: u64) {
     let (cr0, cr4): (u64, u64);
     // SEGURANÇA: só lê registros de controle.
     unsafe {
@@ -112,5 +136,22 @@ pub unsafe fn ativar(raiz: u64) {
         asm!("mov cr3, {}", in(reg) raiz, options(nostack));
         asm!("mov cr4, {}", in(reg) cr4 & !CR4_PGE, options(nostack));
         asm!("mov cr4, {}", in(reg) cr4 | CR4_PGE, options(nostack));
+    }
+}
+
+/// Troca o espaço de endereços: `raiz` é a tabela do processo (ou a do
+/// núcleo, para o processo 0). As páginas do núcleo são globais e ficam na
+/// cache de traduções; as do processo anterior saem.
+///
+/// # Segurança
+/// A tabela precisa ter a metade alta do núcleo (ver
+/// `Tabela::nova_processo`).
+pub unsafe fn trocar_espaco(raiz: u64) {
+    let atual: u64;
+    // SEGURANÇA: só lê o CR3.
+    unsafe { asm!("mov {}, cr3", out(reg) atual, options(nomem, nostack)) };
+    if atual & MASCARA_ENDERECO != raiz {
+        // SEGURANÇA: garantida por quem chama.
+        unsafe { asm!("mov cr3, {}", in(reg) raiz, options(nostack)) };
     }
 }

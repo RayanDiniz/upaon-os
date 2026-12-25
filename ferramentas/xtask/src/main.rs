@@ -5,7 +5,9 @@ mod caminhos;
 mod comandos;
 mod imagem;
 mod limine;
+mod programas;
 mod qemu;
+mod tar;
 
 use std::process::ExitCode;
 
@@ -15,7 +17,7 @@ const AJUDA: &str = "\
 Uso: cargo xtask <comando> [--arq aarch64|x86_64] [--release]
 
 Comandos:
-  compilar    Compila o núcleo e gera target/upaon/upaon-<arq>.iso
+  compilar    Compila o núcleo e os programas e gera target/upaon/upaon-<arq>.iso
               (as duas arquiteturas, se nenhuma for escolhida)
   imagem      O mesmo que compilar
   rodar       Compila e abre o Upaon no QEMU (aarch64, se nenhuma for escolhida)

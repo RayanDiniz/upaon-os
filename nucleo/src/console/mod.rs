@@ -12,6 +12,10 @@ use crate::trava::Trava;
 
 static SERIAL_PRONTA: AtomicBool = AtomicBool::new(false);
 
+/// Uma escrita formatada inteira por vez: a linha de um processo não se
+/// mistura com a de outro.
+static ESCRITA: Trava<()> = Trava::new(());
+
 /// Texto escrito antes de a serial ficar pronta.
 struct Guardado {
     bytes: [u8; 4096],
@@ -65,6 +69,7 @@ pub fn serial_pronta() {
 
 /// Escreve texto formatado. Use as macros `imprimir!` e `logln!`.
 pub fn escrever_fmt(args: fmt::Arguments) {
+    let _vez = ESCRITA.pegar();
     let _ = Console.write_fmt(args);
 }
 

@@ -21,6 +21,22 @@ pub enum Tipo {
     Dispositivo,
     /// Memória da tela: escrita combinada, sem execução.
     Tela,
+    /// Código de um programa: o programa lê e executa; o núcleo não executa.
+    UsuarioCodigo,
+    /// Constantes de um programa: o programa só lê.
+    UsuarioLeitura,
+    /// Dados e pilha de um programa: o programa lê e escreve, sem execução.
+    UsuarioDados,
+}
+
+impl Tipo {
+    /// Se é memória de um programa (metade baixa, acessível em modo usuário).
+    pub fn usuario(self) -> bool {
+        matches!(
+            self,
+            Tipo::UsuarioCodigo | Tipo::UsuarioLeitura | Tipo::UsuarioDados
+        )
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -28,6 +44,10 @@ pub enum Erro {
     SemMemoria,
     JaMapeado,
 }
+
+/// Entradas da tabela do topo que cobrem a metade baixa (programas). As
+/// outras 256 cobrem a metade alta (núcleo).
+const ENTRADAS_METADE_BAIXA: usize = 256;
 
 /// Nível das páginas de 4 KiB.
 const NIVEL_4K: usize = 3;
@@ -57,9 +77,96 @@ impl Tabela {
         })
     }
 
+    /// Espaço de endereços novo para um processo, com a metade baixa
+    /// vazia. No x86_64 a mesma tabela também tem a metade alta, então as
+    /// entradas do núcleo são copiadas de `nucleo` (as tabelas de baixo são
+    /// as mesmas, e por isso tudo o que o núcleo mapear depois aparece em
+    /// todos os processos; ver `preparar_metade_alta`). No ARM, a metade
+    /// alta fica no TTBR1 e é a mesma para todos sem copiar nada.
+    pub fn nova_processo(nucleo: &Tabela) -> Result<Self, Erro> {
+        let tabela = Self::nova()?;
+        if mmu::METADE_ALTA_NA_MESMA_RAIZ {
+            let de = entradas(nucleo.raiz);
+            let para = entradas(tabela.raiz);
+            para[ENTRADAS_METADE_BAIXA..].copy_from_slice(&de[ENTRADAS_METADE_BAIXA..]);
+        }
+        Ok(tabela)
+    }
+
+    /// Cria agora as 256 tabelas do segundo nível da metade alta, para as
+    /// entradas do topo nunca mais mudarem e poderem ser copiadas para os
+    /// processos (só no x86_64; custa 1 MiB).
+    pub fn preparar_metade_alta(&mut self) -> Result<(), Erro> {
+        let raiz = entradas(self.raiz);
+        for entrada in raiz[ENTRADAS_METADE_BAIXA..].iter_mut() {
+            if !mmu::valida(*entrada) {
+                let nova = fisica::alocar_zerada(1).ok_or(Erro::SemMemoria)?;
+                *entrada = mmu::entrada_tabela(nova, false);
+            }
+        }
+        Ok(())
+    }
+
     /// Endereço físico da tabela do topo (vai para o CR3 ou o TTBR1).
     pub fn raiz(&self) -> u64 {
         self.raiz
+    }
+
+    /// Mapeia uma página de 4 KiB, sem tentar páginas grandes.
+    pub fn mapear_pagina(&mut self, virtual_: u64, fisico: u64, tipo: Tipo) -> Result<(), Erro> {
+        self.mapear_uma(virtual_, fisico, NIVEL_4K, tipo)?;
+        mmu::sincronizar();
+        Ok(())
+    }
+
+    /// Devolve à memória física as páginas e as tabelas da metade baixa (a
+    /// de um processo) e a raiz. A tabela não pode estar em uso. As
+    /// páginas de programa são sempre de 4 KiB e só deste processo.
+    pub fn liberar_processo(self) {
+        fn liberar(tabela: u64, nivel: usize) {
+            for &entrada in entradas(tabela).iter() {
+                if !mmu::valida(entrada) {
+                    continue;
+                }
+                if nivel < NIVEL_4K {
+                    assert!(
+                        mmu::aponta_tabela(entrada, nivel),
+                        "página grande na metade de um processo"
+                    );
+                    liberar(mmu::endereco(entrada), nivel + 1);
+                }
+                fisica::liberar(mmu::endereco(entrada), 1);
+            }
+        }
+        for &entrada in entradas(self.raiz)[..ENTRADAS_METADE_BAIXA].iter() {
+            if mmu::valida(entrada) {
+                liberar(mmu::endereco(entrada), 1);
+                fisica::liberar(mmu::endereco(entrada), 1);
+            }
+        }
+        fisica::liberar(self.raiz, 1);
+    }
+
+    /// Para um endereço da metade baixa: o endereço físico e se o programa
+    /// pode escrever ali. `None` se não estiver mapeado para o programa.
+    pub fn traduzir_usuario(&self, virtual_: u64) -> Option<(u64, bool)> {
+        let mut tabela = self.raiz;
+        for nivel in 0..NIVEL_4K {
+            let entrada = entradas(tabela)[indice(virtual_, nivel)];
+            if !mmu::valida(entrada) || !mmu::aponta_tabela(entrada, nivel) {
+                return None;
+            }
+            tabela = mmu::endereco(entrada);
+        }
+        let entrada = entradas(tabela)[indice(virtual_, NIVEL_4K)];
+        if !mmu::valida(entrada) {
+            return None;
+        }
+        let gravavel = mmu::acesso_usuario(entrada)?;
+        Some((
+            mmu::endereco(entrada) + (virtual_ & (TAMANHO_PAGINA - 1)),
+            gravavel,
+        ))
     }
 
     /// Mapeia `tamanho` bytes a partir de `virtual_` para `fisico`. Usa
@@ -111,7 +218,7 @@ impl Tabela {
             let entrada = &mut entradas(tabela)[indice(virtual_, nivel)];
             if !mmu::valida(*entrada) {
                 let nova = fisica::alocar_zerada(1).ok_or(Erro::SemMemoria)?;
-                *entrada = mmu::entrada_tabela(nova);
+                *entrada = mmu::entrada_tabela(nova, tipo.usuario());
             } else if !mmu::aponta_tabela(*entrada, nivel) {
                 return Err(Erro::JaMapeado);
             }

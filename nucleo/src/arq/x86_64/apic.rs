@@ -4,7 +4,8 @@
 //! Na revisão 6 do protocolo, o Limine deixa o APIC local num estado
 //! conhecido, com as entradas LINT mascaradas. Sem destravar a LINT0 (modo
 //! ExtINT), as interrupções do 8259 nunca chegam. O APIC completo, com
-//! temporizador próprio e I/O APIC, entra na Etapa 3.
+//! temporizador próprio e I/O APIC, entra junto com os vários processadores
+//! (ver a Etapa 3 em docs/06-etapas.md).
 
 use core::ptr;
 

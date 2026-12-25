@@ -8,8 +8,11 @@ use alloc::vec::Vec;
 use alloc::{format, vec};
 use core::alloc::Layout;
 
+use upaon_abi::memoria::INICIO_PROGRAMA;
+
 use crate::logln;
-use crate::memoria::{self, JANELA_TESTES, TAMANHO_PAGINA, Tipo, fisica};
+use crate::memoria::{self, JANELA_HEAP, JANELA_TESTES, TAMANHO_PAGINA, Tipo, fisica};
+use crate::proc::{self, initrd};
 
 type Resultado = Result<(), &'static str>;
 type Teste = (&'static str, fn() -> Resultado);
@@ -32,6 +35,17 @@ const TESTES: &[Teste] = &[
     ("heap: cresce além do tamanho inicial", heap_cresce),
     ("heap: reaproveita o que foi liberado", heap_reaproveita),
     ("heap: alinhamento de 4 KiB", heap_alinhamento),
+    ("initrd: lê o tar e acha os programas", initrd_programas),
+    ("initrd: para num cabeçalho estragado", initrd_estragado),
+    ("programas: recusa o que não é ELF", elf_invalido),
+    (
+        "processos: cada um tem a própria metade baixa",
+        espacos_separados,
+    ),
+    (
+        "processos: criar e recolher devolve a memória",
+        criar_e_recolher,
+    ),
 ];
 
 /// Roda todos os testes e escreve o resultado de cada um.
@@ -185,4 +199,128 @@ fn heap_alinhamento() -> Resultado {
     // SEGURANÇA: o bloco veio de `alloc` com este layout.
     unsafe { alloc::alloc::dealloc(bloco, layout) };
     conferir(alinhado, "o bloco não veio alinhado")
+}
+
+/// Monta um `tar` de um arquivo só, como o xtask monta o initrd.
+fn tar_de_um(caminho: &str, dados: &[u8]) -> Vec<u8> {
+    let mut tar = vec![0u8; 512];
+    tar[..caminho.len()].copy_from_slice(caminho.as_bytes());
+    let tamanho = format!("{:011o}", dados.len());
+    tar[124..135].copy_from_slice(tamanho.as_bytes());
+    tar[156] = b'0';
+    tar[257..263].copy_from_slice(b"ustar\0");
+    tar[148..156].fill(b' ');
+    let soma: usize = tar.iter().map(|&b| b as usize).sum();
+    tar[148..155].copy_from_slice(format!("{soma:06o}\0").as_bytes());
+    tar.extend_from_slice(dados);
+    tar.resize(tar.len().next_multiple_of(512) + 1024, 0);
+    tar
+}
+
+fn initrd_programas() -> Resultado {
+    let ola = initrd::achar("ola").ok_or("o programa ola não está no initrd")?;
+    conferir(ola.dados.starts_with(b"\x7fELF"), "o ola não é um ELF")?;
+    conferir(initrd::achar("contar").is_some(), "falta o contar")?;
+    let tar = tar_de_um("pasta/oi", b"Upaon");
+    let lidos: Vec<_> = initrd::Arquivos::de(&tar).collect();
+    conferir(lidos.len() == 1, "o tar de teste não deu um arquivo")?;
+    conferir(
+        lidos[0].nome() == "oi" && lidos[0].dados == b"Upaon",
+        "nome ou conteúdo errado",
+    )
+}
+
+fn initrd_estragado() -> Resultado {
+    let mut tar = tar_de_um("oi", b"Upaon");
+    tar[0] = b'X'; // muda o nome sem acertar a soma de conferência
+    conferir(
+        initrd::Arquivos::de(&tar).next().is_none(),
+        "aceitou um cabeçalho com a soma errada",
+    )
+}
+
+fn elf_invalido() -> Resultado {
+    let (_, antes) = fisica::contagem();
+    let lixo = [0x7fu8, b'E', b'L', b'F', 1, 1, 1, 0];
+    conferir(
+        matches!(
+            proc::criar_de("lixo", &lixo),
+            Err(proc::ErroCriar::Elf(proc::elf::Erro::NaoEElf))
+        ),
+        "aceitou um ELF de 32 bits pela metade",
+    )?;
+    conferir(
+        proc::criar_de("lixo", b"isto nao e um programa").is_err(),
+        "aceitou texto como programa",
+    )?;
+    conferir(
+        fisica::contagem().1 == antes,
+        "a tentativa deixou páginas presas",
+    )
+}
+
+fn espacos_separados() -> Resultado {
+    let (_, antes) = fisica::contagem();
+    let mut um = memoria::nova_tabela_processo().map_err(|_| "sem memória")?;
+    let outro = memoria::nova_tabela_processo().map_err(|_| "sem memória")?;
+    let pagina = fisica::alocar_zerada(1).ok_or("sem páginas livres")?;
+    um.mapear_pagina(INICIO_PROGRAMA, pagina, Tipo::UsuarioDados)
+        .map_err(|_| "não mapeou")?;
+    let resultado = (|| {
+        conferir(
+            um.traduzir_usuario(INICIO_PROGRAMA + 8) == Some((pagina + 8, true)),
+            "tradução errada no processo",
+        )?;
+        conferir(
+            outro.traduzir_usuario(INICIO_PROGRAMA).is_none(),
+            "o outro processo vê a página",
+        )?;
+        conferir(
+            memoria::traduzir(INICIO_PROGRAMA).is_none(),
+            "o núcleo vê a página do processo",
+        )?;
+        conferir(
+            um.traduzir_usuario(JANELA_HEAP).is_none(),
+            "o processo acessa o heap do núcleo",
+        )?;
+        if crate::arq::mmu::METADE_ALTA_NA_MESMA_RAIZ {
+            conferir(
+                um.traduzir(JANELA_HEAP) == memoria::traduzir(JANELA_HEAP),
+                "a metade alta do processo não é a do núcleo",
+            )?;
+        }
+        Ok(())
+    })();
+    um.liberar_processo();
+    outro.liberar_processo();
+    resultado?;
+    conferir(
+        fisica::contagem().1 == antes,
+        "as tabelas dos processos não voltaram",
+    )
+}
+
+fn criar_e_recolher() -> Resultado {
+    let uma_vez = || -> Result<(), &'static str> {
+        // Sem interrupções, para o processo não chegar a rodar.
+        let interrupcoes = crate::arq::desligar_interrupcoes_salvando();
+        let criado = proc::criar("ola");
+        let matou = criado.as_ref().is_ok_and(|&pid| proc::matar(pid, "teste"));
+        crate::arq::restaurar_interrupcoes(interrupcoes);
+        let pid = criado.map_err(|_| "não criou o processo")?;
+        conferir(matou, "não encerrou o processo")?;
+        let fim = proc::esperar(pid).ok_or("não recolheu o processo")?;
+        conferir(
+            fim.codigo == proc::CODIGO_ENCERRADO,
+            "código de saída errado",
+        )
+    };
+    // A primeira vez pode fazer o heap crescer; a conta vale na segunda.
+    uma_vez()?;
+    let (_, antes) = fisica::contagem();
+    uma_vez()?;
+    conferir(
+        fisica::contagem().1 == antes,
+        "o processo deixou páginas presas",
+    )
 }

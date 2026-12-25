@@ -1,0 +1,13 @@
+[package]
+name = "libupaon"
+description = "Base dos programas do Upaon: chamadas de sistema, saída de texto e ponto de entrada"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+test = false
+bench = false
+
+[dependencies]
+upaon-abi = { path = "../abi" }

@@ -1,0 +1,10 @@
+[package]
+name = "upaon-abi"
+description = "Números e regras que o núcleo e os programas do Upaon combinam entre si"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+test = false
+bench = false
