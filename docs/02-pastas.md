@@ -109,6 +109,8 @@ O Upaon não segue a árvore do Linux (`/usr`, `/etc`, `/var`). A ideia é que c
 └── montar/                  # cartões SD e pendrives montados
 ```
 
+Desde a Etapa 4, uma parte disso já existe, toda na memória (o disco chega na Etapa 5): `/sistema/atual/bin` com os programas do initrd, `/config/farol`, `/estado/diario` e `/estado/servicos`, `/temp`, `/usuarios`, `/raiz`, `/info` (com `diario`, `memoria`, `nucleo`, `tempo` e `processos/<pid>/{nome,estado,pai}`) e `/disp` (com `console` e `nulo`). Ainda não há gerações: `/sistema/atual` é uma pasta comum. Detalhes no [documento de arquivos e shell](10-arquivos-e-shell.md).
+
 ### Gerações: por que o sistema fica em `/sistema/geracoes`
 
 Toda vez que o `upa` instala, remove ou atualiza algo, ele monta uma geração nova ao lado da atual, com links para as versões certas em `/pacotes`. Só no fim ele troca o link `/sistema/atual` de uma vez.

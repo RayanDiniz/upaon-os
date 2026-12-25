@@ -4,7 +4,7 @@ Upaon é o sistema operacional da ZinidTech, escrito do zero: **um núcleo do qu
 
 O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 
-> **Situação:** projeto de estudo. Etapa 3: o Upaon liga no QEMU em aarch64 e x86_64, lê o hardware, usa o próprio gerenciador de memória e roda programas em modo usuário, vários ao mesmo tempo, com chamadas de sistema. Um programa que erra é encerrado sozinho; um erro no núcleo mostra a tela de erro.
+> **Situação:** projeto de estudo. Etapa 4: o Upaon liga no QEMU em aarch64 e x86_64 e o núcleo inicia o `farol` (processo 1), que abre o shell `mare`. Os comandos (`ls`, `cat`, `echo`, `ps`, `kill`, `grep` e outros) são programas em modo usuário, ligados por canais (`ps | grep mare`) e redirecionamento, sobre arquivos em memória. Um programa que erra é encerrado sozinho; um erro no núcleo mostra a tela de erro.
 
 ## O plano em uma página
 
@@ -32,6 +32,7 @@ O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 7. [Plataformas](docs/07-plataformas.md): as edições (celular, TV, computador, tablet, relógio), o que cada uma exige, hardware alvo, tela, entrada, energia, apps e a integração entre aparelhos.
 8. [Núcleo para qualquer hardware](docs/08-nucleo-e-drivers.md): drivers, ARM, Intel, AMD e o tamanho real do trabalho com GPUs.
 9. [Processos e chamadas de sistema](docs/09-processos.md): como um programa roda, a memória de cada processo, o agendador e as chamadas.
+10. [Arquivos em memória, o farol e o shell](docs/10-arquivos-e-shell.md): os sistemas de arquivos, descritores e canais, o `farol`, o `mare` e os comandos.
 
 ## Como compilar e rodar
 
@@ -54,11 +55,11 @@ Na primeira vez, o `xtask` baixa o Limine 12.12.0 do GitHub e confere o hash SHA
 
 As imagens desta etapa são só UEFI. No `rodar`, o prompt aparece na janela do QEMU e no terminal ao mesmo tempo; no ARM, por enquanto, só se digita pelo terminal.
 
-No prompt `upaon>`, experimente `programas`, `rodar ola` e `rodar contar contar` (dois programas ao mesmo tempo, com as linhas se alternando).
+No prompt `upaon:/$`, experimente `ajuda`, `ls /sistema/atual/bin`, `ps | grep mare`, `echo oi > /temp/a` seguido de `cat /temp/a`, `sleep 30 &` e `diario -s farol`. A segunda entrada do menu de boot, "Upaon (monitor de testes)", abre o monitor antigo do núcleo (`upaon>`), com `testes` e `rodar contar contar`.
 
 ## Próxima meta
 
-Etapa 4: o primeiro processo do sistema (`farol`), o shell `mare`, os comandos básicos e os arquivos em memória. Depois vêm o disco (Etapa 5) e a rede (Etapa 6). Detalhes nas [etapas](docs/06-etapas.md#etapa-4--shell-e-comandos-básicos).
+Etapa 5: o disco. Driver virtio-blk, ext2 com leitura e escrita, `mount` e o editor `editar`, para um arquivo continuar lá depois de reiniciar. Depois vem a rede (Etapa 6). Detalhes nas [etapas](docs/06-etapas.md#etapa-5--armazenamento-e-arquivos).
 
 ## Para estudar
 

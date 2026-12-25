@@ -218,9 +218,9 @@ fn tar_de_um(caminho: &str, dados: &[u8]) -> Vec<u8> {
 }
 
 fn initrd_programas() -> Resultado {
-    let ola = initrd::achar("ola").ok_or("o programa ola não está no initrd")?;
+    let ola = initrd::achar("bin/ola").ok_or("o programa ola não está no initrd")?;
     conferir(ola.dados.starts_with(b"\x7fELF"), "o ola não é um ELF")?;
-    conferir(initrd::achar("contar").is_some(), "falta o contar")?;
+    conferir(initrd::achar("bin/contar").is_some(), "falta o contar")?;
     let tar = tar_de_um("pasta/oi", b"Upaon");
     let lidos: Vec<_> = initrd::Arquivos::de(&tar).collect();
     conferir(lidos.len() == 1, "o tar de teste não deu um arquivo")?;
@@ -239,18 +239,27 @@ fn initrd_estragado() -> Resultado {
     )
 }
 
+fn partida_de_teste() -> proc::Partida<'static> {
+    proc::Partida {
+        nome: "lixo",
+        argumentos: b"lixo\0",
+        descritores: [None, None, None],
+        pasta: "/",
+    }
+}
+
 fn elf_invalido() -> Resultado {
     let (_, antes) = fisica::contagem();
     let lixo = [0x7fu8, b'E', b'L', b'F', 1, 1, 1, 0];
     conferir(
         matches!(
-            proc::criar_de("lixo", &lixo),
+            proc::criar_de(&lixo, partida_de_teste()),
             Err(proc::ErroCriar::Elf(proc::elf::Erro::NaoEElf))
         ),
         "aceitou um ELF de 32 bits pela metade",
     )?;
     conferir(
-        proc::criar_de("lixo", b"isto nao e um programa").is_err(),
+        proc::criar_de(b"isto nao e um programa", partida_de_teste()).is_err(),
         "aceitou texto como programa",
     )?;
     conferir(
@@ -309,7 +318,7 @@ fn criar_e_recolher() -> Resultado {
         crate::arq::restaurar_interrupcoes(interrupcoes);
         let pid = criado.map_err(|_| "não criou o processo")?;
         conferir(matou, "não encerrou o processo")?;
-        let fim = proc::esperar(pid).ok_or("não recolheu o processo")?;
+        let fim = proc::recolher(pid).ok_or("não recolheu o processo")?;
         conferir(
             fim.codigo == proc::CODIGO_ENCERRADO,
             "código de saída errado",

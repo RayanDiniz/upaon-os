@@ -1,0 +1,14 @@
+[package]
+name = "farol"
+description = "Primeiro processo do Upaon (PID 1): liga e vigia os serviços"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "farol"
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../../libs/libupaon" }

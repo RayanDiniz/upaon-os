@@ -55,8 +55,11 @@ pub fn ligar_recepcao() {
 
 /// Lê os bytes que chegaram e põe na fila de entrada.
 pub fn ao_receber() {
+    // Limpa o aviso antes de ler, não depois: um byte que chegue entre a
+    // última leitura e a limpeza ficaria parado na fila da PL011, sem
+    // interrupção, até o próximo byte (o Enter de um comando sumia).
+    escrever(ICR, INT_RX | INT_RX_TEMPO);
     while ler(FR) & FR_RXFE == 0 {
         crate::entrada::colocar((ler(DR) & 0xFF) as u8);
     }
-    escrever(ICR, INT_RX | INT_RX_TEMPO);
 }

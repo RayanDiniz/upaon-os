@@ -36,7 +36,11 @@ O nome vem das marés de São Luís, das maiores do Brasil.
 
 Prompt padrão: `rayan@upaon:~$` para usuário comum e `raiz@upaon:/#` para o administrador, com cores.
 
+Na Etapa 4 entraram os programas com argumentos e aspas, os canais, os redirecionamentos, o `&` e os internos `cd`, `exit` e `ajuda`, com o prompt `upaon:<pasta>$` (ainda não há usuários). O resto da tabela vem aos poucos; a situação de cada recurso fica na seção 10.6.
+
 ## 3.3 Comandos básicos (no binário `base`)
+
+Os que já existem (Etapa 4) estão na seção 10.7. Os outros entram conforme forem precisando.
 
 ### Arquivos e pastas
 
@@ -110,20 +114,20 @@ Prompt padrão: `rayan@upaon:~$` para usuário comum e `raiz@upaon:/#` para o ad
 
 | Comando | O que faz |
 |---|---|
-| `farol lista` | Serviços configurados e o estado de cada um |
+| `farol lista` | Serviços configurados (já existe) |
+| `farol estado` | Estado de cada serviço (já existe); com um serviço, PID, há quanto tempo roda e as últimas linhas do diário |
 | `farol iniciar <serviço>` / `farol parar <serviço>` | Liga / desliga um serviço agora |
 | `farol ativar <serviço>` / `farol desativar <serviço>` | Liga / não liga o serviço quando o sistema inicia |
-| `farol estado <serviço>` | PID, há quanto tempo roda e as últimas linhas do diário |
 
-Cada serviço é um arquivo TOML simples em `/config/farol/`, com o programa, o usuário que roda e as dependências.
+Cada serviço é um arquivo TOML simples em `/config/farol/`. Na Etapa 4 ele tem `descricao`, `programa` e `reiniciar` (seção 10.5); o usuário que roda e as dependências vêm depois.
 
 ### `diario` — registros (Etapa 4)
 
 | Comando | O que faz |
 |---|---|
-| `diario` | Mostra os registros mais recentes |
-| `diario -s <serviço>` | Só de um serviço |
-| `diario -n` | Só do núcleo (como o `dmesg`) |
+| `diario` | Mostra os registros do núcleo e de cada serviço (já existe) |
+| `diario -s <serviço>` | Só de um serviço; `diario -s nucleo` é só o do núcleo, como o `dmesg` (já existe) |
+| `diario -n <linhas>` | Só as últimas linhas de cada um (já existe) |
 | `diario -f` | Acompanha ao vivo |
 
 ### `contas` — usuários e grupos (Etapa 7)
@@ -176,7 +180,7 @@ Editor de tela cheia simples, no estilo do nano: abre, edita, salva (`Ctrl+S`), 
 
 ## 3.5 Monitor do núcleo (Etapas 1 a 3)
 
-Antes do shell, o próprio núcleo mostra um prompt `upaon>` com poucos comandos: `ajuda`, `ver`, `mem`, `testes`, `tempo`, `eco`, `limpar`, `reiniciar`, `desligar` e `erro`. Ele serve para provar que tela, teclado, interrupções e memória funcionam. Desde a Etapa 3 ele também roda programas em modo usuário:
+Antes do shell, o próprio núcleo mostrava um prompt `upaon>` com poucos comandos: `ajuda`, `ver`, `mem`, `testes`, `tempo`, `eco`, `limpar`, `reiniciar`, `desligar` e `erro`. Ele serve para provar que tela, teclado, interrupções e memória funcionam. Desde a Etapa 3 ele também roda programas em modo usuário:
 
 | Comando | O que faz |
 |---|---|
@@ -184,4 +188,4 @@ Antes do shell, o próprio núcleo mostra um prompt `upaon>` com poucos comandos
 | `rodar <programa>...` | Roda os programas ao mesmo tempo e espera todos terminarem; Ctrl+C encerra |
 | `processos` | Lista os processos e o estado de cada um |
 
-Quando o `mare` ficar pronto, na Etapa 4, o monitor só aparece se o sistema não achar o `farol`.
+Desde a Etapa 4 quem abre o prompt é o `mare`. O monitor só aparece na segunda entrada do menu de boot, "Upaon (monitor de testes)", ou se o sistema não achar o `farol`. Os testes automáticos do núcleo usam essa entrada.

@@ -1,16 +1,25 @@
 //! Compila os programas do sistema e monta o initrd (`initrd.tar`), que o
 //! Limine carrega na memória junto com o núcleo.
+//!
+//! Dentro do initrd:
+//!
+//! - `bin/<programa>`: os programas, que o núcleo mostra em
+//!   `/sistema/atual/bin`;
+//! - `bin/<comando>`: um link para `bin/base` para cada comando do `base`;
+//! - `raiz/<caminho>`: arquivos de `imagem/raiz/`, que o núcleo copia para
+//!   os arquivos em memória no começo (por exemplo, `/config/farol`).
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::arq::Arq;
+use crate::caminhos;
 use crate::comandos::{cargo, executar};
-use crate::{caminhos, tar};
+use crate::tar::{self, Entrada};
 
-/// Programas que vão para o initrd, na pasta `programas/`. Cada um é um
-/// pacote do workspace em `sistema/<nome>`.
-pub const PROGRAMAS: &[&str] = &["ola", "contar", "provas"];
+/// Programas que vão para o initrd, na pasta `bin/`. Cada um é um pacote do
+/// workspace em `sistema/<nome>`.
+pub const PROGRAMAS: &[&str] = &["farol", "mare", "base", "diario", "ola", "contar", "provas"];
 
 /// Compila os programas para a arquitetura e monta o initrd. Devolve o
 /// caminho do `initrd-<arq>.tar`.
@@ -34,11 +43,111 @@ pub fn gerar_initrd(arq: Arq, release: bool) -> Result<PathBuf, String> {
     for programa in PROGRAMAS {
         let caminho = pasta.join(programa);
         let dados = fs::read(&caminho).map_err(|e| format!("lendo {}: {e}", caminho.display()))?;
-        arquivos.push((format!("programas/{programa}"), dados));
+        arquivos.push(Entrada::Arquivo(format!("bin/{programa}"), dados));
     }
+    for comando in comandos_do_base()? {
+        if PROGRAMAS.contains(&comando.as_str()) {
+            return Err(format!(
+                "o comando {comando} do base tem o nome de um programa"
+            ));
+        }
+        arquivos.push(Entrada::Link(format!("bin/{comando}"), "bin/base".into()));
+    }
+    let raiz = caminhos::raiz().join("imagem").join("raiz");
+    juntar_raiz(&raiz, &raiz, &mut arquivos)?;
     let initrd = caminhos::saida().join(format!("initrd-{arq}.tar"));
     fs::create_dir_all(caminhos::saida()).map_err(|e| format!("criando a pasta de saída: {e}"))?;
     fs::write(&initrd, tar::montar(&arquivos)?)
         .map_err(|e| format!("gravando {}: {e}", initrd.display()))?;
     Ok(initrd)
+}
+
+/// Os nomes da tabela `COMANDOS` do `base`, lidos do código, para a lista
+/// ficar num lugar só.
+fn comandos_do_base() -> Result<Vec<String>, String> {
+    let caminho = caminhos::raiz().join("sistema/base/src/main.rs");
+    let codigo =
+        fs::read_to_string(&caminho).map_err(|e| format!("lendo {}: {e}", caminho.display()))?;
+    let comandos = ler_comandos(&codigo);
+    if comandos.is_empty() {
+        return Err(format!(
+            "não achei a tabela COMANDOS em {}",
+            caminho.display()
+        ));
+    }
+    Ok(comandos)
+}
+
+fn ler_comandos(codigo: &str) -> Vec<String> {
+    // Cada item é `("nome", função, "ajuda")`; o rustfmt às vezes quebra o
+    // item em várias linhas, com o nome na linha depois do `(`.
+    let mut comandos = Vec::new();
+    let mut abriu = false;
+    for linha in codigo
+        .lines()
+        .skip_while(|l| !l.starts_with("const COMANDOS"))
+        .skip(1)
+        .take_while(|l| !l.starts_with("];"))
+        .map(str::trim)
+    {
+        let resto = if abriu {
+            abriu = false;
+            linha
+        } else if linha == "(" {
+            abriu = true;
+            continue;
+        } else {
+            match linha.strip_prefix('(') {
+                Some(resto) => resto,
+                None => continue,
+            }
+        };
+        if let Some(nome) = resto.strip_prefix('"').and_then(|r| r.split('"').next()) {
+            comandos.push(nome.to_string());
+        }
+    }
+    comandos
+}
+
+/// Junta os arquivos de `imagem/raiz/` como `raiz/<caminho>`, em ordem.
+fn juntar_raiz(raiz: &Path, pasta: &Path, arquivos: &mut Vec<Entrada>) -> Result<(), String> {
+    let Ok(lidas) = fs::read_dir(pasta) else {
+        return Ok(());
+    };
+    let mut entradas: Vec<_> = lidas.filter_map(Result::ok).map(|e| e.path()).collect();
+    entradas.sort();
+    for caminho in entradas {
+        if caminho.is_dir() {
+            juntar_raiz(raiz, &caminho, arquivos)?;
+        } else {
+            let relativo = caminho.strip_prefix(raiz).map_err(|e| e.to_string())?;
+            let nome = relativo
+                .to_str()
+                .ok_or_else(|| format!("nome estranho: {}", caminho.display()))?
+                .replace('\\', "/");
+            let dados =
+                fs::read(&caminho).map_err(|e| format!("lendo {}: {e}", caminho.display()))?;
+            arquivos.push(Entrada::Arquivo(format!("raiz/{nome}"), dados));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn le_a_tabela_do_base() {
+        let codigo = "x\nconst COMANDOS: &[(&str, Comando, &str)] = &[\n    (\"cat\", a::cat, \"mostra\"),\n    (\n        \"ls\",\n        a::ls,\n        \"lista\",\n    ),\n    (\"ps\", a::ps, \"processos\"),\n];\n";
+        assert_eq!(ler_comandos(codigo), ["cat", "ls", "ps"]);
+    }
+
+    #[test]
+    fn acha_os_comandos_de_verdade() {
+        let comandos = comandos_do_base().unwrap();
+        for c in ["ls", "cat", "echo", "ps", "kill", "grep"] {
+            assert!(comandos.iter().any(|x| x == c), "falta {c}");
+        }
+    }
 }

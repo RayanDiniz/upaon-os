@@ -1,15 +1,30 @@
 //! Monta arquivos `tar` no formato `ustar`, o suficiente para o initrd:
-//! arquivos comuns, com nomes de até 100 letras.
+//! arquivos comuns e links, com nomes de até 100 letras.
 
 const BLOCO: usize = 512;
 
-/// Monta um `tar` com os arquivos dados (caminho, conteúdo).
-pub fn montar(arquivos: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
+/// Uma entrada do `tar`.
+pub enum Entrada {
+    /// Um arquivo comum (caminho, conteúdo).
+    Arquivo(String, Vec<u8>),
+    /// Um link (caminho, para onde aponta), como os comandos do `base`.
+    Link(String, String),
+}
+
+/// Monta um `tar` com as entradas dadas.
+pub fn montar(entradas: &[Entrada]) -> Result<Vec<u8>, String> {
     let mut tar = Vec::new();
-    for (caminho, dados) in arquivos {
-        tar.extend_from_slice(&cabecalho(caminho, dados.len())?);
-        tar.extend_from_slice(dados);
-        tar.resize(tar.len().next_multiple_of(BLOCO), 0);
+    for entrada in entradas {
+        match entrada {
+            Entrada::Arquivo(caminho, dados) => {
+                tar.extend_from_slice(&cabecalho(caminho, dados.len(), None)?);
+                tar.extend_from_slice(dados);
+                tar.resize(tar.len().next_multiple_of(BLOCO), 0);
+            }
+            Entrada::Link(caminho, alvo) => {
+                tar.extend_from_slice(&cabecalho(caminho, 0, Some(alvo))?);
+            }
+        }
     }
     // O fim do arquivo são dois blocos zerados.
     tar.resize(tar.len() + 2 * BLOCO, 0);
@@ -23,11 +38,13 @@ fn octal(campo: &mut [u8], valor: usize) {
     campo[campo.len() - 1] = 0;
 }
 
-fn cabecalho(caminho: &str, tamanho: usize) -> Result<[u8; BLOCO], String> {
-    if caminho.len() >= 100 || !caminho.is_ascii() {
-        return Err(format!(
-            "nome grande demais ou com acento para o initrd: {caminho}"
-        ));
+fn cabecalho(caminho: &str, tamanho: usize, link: Option<&str>) -> Result<[u8; BLOCO], String> {
+    for nome in [Some(caminho), link].into_iter().flatten() {
+        if nome.len() >= 100 || !nome.is_ascii() {
+            return Err(format!(
+                "nome grande demais ou com acento para o initrd: {nome}"
+            ));
+        }
     }
     let mut c = [0u8; BLOCO];
     c[..caminho.len()].copy_from_slice(caminho.as_bytes());
@@ -36,7 +53,14 @@ fn cabecalho(caminho: &str, tamanho: usize) -> Result<[u8; BLOCO], String> {
     octal(&mut c[116..124], 0); // grupo
     octal(&mut c[124..136], tamanho);
     octal(&mut c[136..148], 0); // data (fixa, para o initrd sair sempre igual)
-    c[156] = b'0'; // arquivo comum
+    match link {
+        // Link "duro": aponta para outra entrada do mesmo tar.
+        Some(alvo) => {
+            c[156] = b'1';
+            c[157..157 + alvo.len()].copy_from_slice(alvo.as_bytes());
+        }
+        None => c[156] = b'0', // arquivo comum
+    }
     c[257..263].copy_from_slice(b"ustar\0");
     c[263..265].copy_from_slice(b"00");
     // Soma de conferência: todos os bytes, com o próprio campo como espaços.
@@ -53,10 +77,11 @@ mod testes {
 
     #[test]
     fn monta_um_arquivo() {
-        let tar = montar(&[("programas/ola".to_string(), b"oi".to_vec())]).unwrap();
+        let tar = montar(&[Entrada::Arquivo("bin/ola".to_string(), b"oi".to_vec())]).unwrap();
         // Cabeçalho, um bloco de dados e os dois blocos do fim.
         assert_eq!(tar.len(), 4 * BLOCO);
-        assert_eq!(&tar[..13], b"programas/ola");
+        assert_eq!(&tar[..7], b"bin/ola");
+        assert_eq!(tar[156], b'0');
         assert_eq!(&tar[257..262], b"ustar");
         assert_eq!(&tar[124..135], b"00000000002");
         assert_eq!(&tar[BLOCO..BLOCO + 2], b"oi");
@@ -76,7 +101,18 @@ mod testes {
     }
 
     #[test]
+    fn monta_um_link() {
+        let tar = montar(&[Entrada::Link("bin/ls".into(), "bin/base".into())]).unwrap();
+        // Só o cabeçalho e os dois blocos do fim.
+        assert_eq!(tar.len(), 3 * BLOCO);
+        assert_eq!(tar[156], b'1');
+        assert_eq!(&tar[157..165], b"bin/base");
+        assert_eq!(&tar[124..135], b"00000000000");
+    }
+
+    #[test]
     fn recusa_nome_grande() {
-        assert!(montar(&[("x".repeat(120), vec![])]).is_err());
+        assert!(montar(&[Entrada::Arquivo("x".repeat(120), vec![])]).is_err());
+        assert!(montar(&[Entrada::Link("bin/a".into(), "x".repeat(120))]).is_err());
     }
 }

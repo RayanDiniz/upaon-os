@@ -53,16 +53,26 @@ pub unsafe fn trocar(guardar_sp: *mut usize, novo_sp: usize) {
 /// que ainda não rodou: um `Quadro` que entra no programa em EL0 e, abaixo
 /// dele, o que `upaon_trocar` espera desempilhar, com o x30 (endereço de
 /// volta) apontando para `upaon_retorno_excecao`. Devolve o `sp` da troca.
+/// Os `argumentos` chegam ao programa no `x0` e no `x1`.
 ///
 /// # Segurança
 /// `topo` precisa ser o topo de uma pilha do núcleo mapeada e sem uso.
-pub unsafe fn preparar_processo(topo: u64, entrada: u64, pilha_usuario: u64) -> usize {
+pub unsafe fn preparar_processo(
+    topo: u64,
+    entrada: u64,
+    pilha_usuario: u64,
+    argumentos: [u64; 2],
+) -> usize {
     // SPSR = 0: volta para EL0, usando o SP_EL0, com as interrupções ligadas.
+    let mut x = [0; 31];
+    // Os dois argumentos da função de entrada do programa.
+    x[0] = argumentos[0];
+    x[1] = argumentos[1];
     let quadro = Quadro {
+        x,
         sp_el0: pilha_usuario,
         elr: entrada,
         spsr: 0,
-        ..Quadro::default()
     };
     let endereco_quadro = topo - core::mem::size_of::<Quadro>() as u64;
     let sp = endereco_quadro - 96;

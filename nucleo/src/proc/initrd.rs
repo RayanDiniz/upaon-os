@@ -13,9 +13,11 @@ static INITRD: UmaVez<&'static [u8]> = UmaVez::new();
 /// Um arquivo dentro do `tar`.
 #[derive(Clone, Copy)]
 pub struct Arquivo<'a> {
-    /// Caminho completo, como `programas/ola`.
+    /// Caminho completo, como `bin/ola`.
     pub caminho: &'a str,
     pub dados: &'a [u8],
+    /// Num link (tipo `1` do `tar`), o caminho do arquivo de verdade.
+    pub ligado_a: Option<&'a str>,
 }
 
 impl Arquivo<'_> {
@@ -35,9 +37,20 @@ pub fn arquivos() -> Arquivos<'static> {
     Arquivos::de(INITRD.pegar().copied().unwrap_or(&[]))
 }
 
-/// Acha um programa pelo nome (sem as pastas).
-pub fn achar(nome: &str) -> Option<Arquivo<'static>> {
-    arquivos().find(|a| a.nome() == nome)
+/// Acha um arquivo pelo caminho completo, seguindo links (um nível).
+pub fn achar(caminho: &str) -> Option<Arquivo<'static>> {
+    let arquivo = arquivos().find(|a| a.caminho == caminho)?;
+    match arquivo.ligado_a {
+        Some(alvo) => {
+            let alvo = arquivos().find(|a| a.caminho == alvo && a.ligado_a.is_none())?;
+            Some(Arquivo {
+                caminho: arquivo.caminho,
+                dados: alvo.dados,
+                ligado_a: None,
+            })
+        }
+        None => Some(arquivo),
+    }
 }
 
 /// Percorre os arquivos de um `tar`. Para no fim do arquivo, num bloco
@@ -122,11 +135,28 @@ impl<'a> Iterator for Arquivos<'a> {
             self.resto =
                 &self.resto[(inicio + tamanho.next_multiple_of(BLOCO)).min(self.resto.len())..];
             // Por enquanto, nomes com prefixo (mais de 100 letras) ficam de fora.
-            if (tipo == b'0' || tipo == 0)
-                && prefixo.is_empty()
-                && let Some(caminho) = nome
-            {
-                return Some(Arquivo { caminho, dados });
+            if !prefixo.is_empty() {
+                continue;
+            }
+            let Some(caminho) = nome else { continue };
+            match tipo {
+                b'0' | 0 => {
+                    return Some(Arquivo {
+                        caminho,
+                        dados,
+                        ligado_a: None,
+                    });
+                }
+                b'1' => {
+                    if let Some(alvo) = texto(&cabecalho[157..257]) {
+                        return Some(Arquivo {
+                            caminho,
+                            dados: &[],
+                            ligado_a: Some(alvo),
+                        });
+                    }
+                }
+                _ => {}
             }
         }
     }

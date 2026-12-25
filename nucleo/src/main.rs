@@ -16,6 +16,7 @@ extern crate alloc;
 #[cfg(target_arch = "x86_64")]
 mod acpi;
 mod arq;
+mod arquivos;
 mod chamadas;
 mod console;
 #[cfg(target_arch = "aarch64")]
@@ -37,9 +38,9 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use limine::BaseRevision;
 use limine::request::{
-    BootloaderInfoRequest, DeviceTreeBlobRequest, ExecutableAddressRequest, FramebufferRequest,
-    HhdmRequest, MemoryMapRequest, ModuleRequest, RequestsEndMarker, RequestsStartMarker,
-    RsdpRequest,
+    BootloaderInfoRequest, DeviceTreeBlobRequest, ExecutableAddressRequest,
+    ExecutableCmdlineRequest, FramebufferRequest, HhdmRequest, MemoryMapRequest, ModuleRequest,
+    RequestsEndMarker, RequestsStartMarker, RsdpRequest,
 };
 
 /// Versão do Upaon, vinda do `Cargo.toml` do workspace.
@@ -78,6 +79,11 @@ static ARVORE_DISPOSITIVOS: DeviceTreeBlobRequest = DeviceTreeBlobRequest::new()
 #[used]
 #[unsafe(link_section = ".pedidos_limine")]
 static RSDP: RsdpRequest = RsdpRequest::new();
+
+/// Opções da entrada do menu de boot (`cmdline` no `imagem/limine.conf`).
+#[used]
+#[unsafe(link_section = ".pedidos_limine")]
+static LINHA_DE_COMANDO: ExecutableCmdlineRequest = ExecutableCmdlineRequest::new();
 
 /// O initrd, carregado pelo Limine como módulo (ver `imagem/limine.conf`).
 #[used]
@@ -177,7 +183,7 @@ extern "C" fn inicio() -> ! {
             let dados = unsafe { core::slice::from_raw_parts(inicio, modulo.size() as usize) };
             proc::initrd::iniciar(dados);
             logln!(
-                "Initrd: {} programa(s), {} KiB",
+                "Initrd: {} arquivo(s), {} KiB",
                 proc::initrd::arquivos().count(),
                 dados.len() >> 10
             );
@@ -185,12 +191,36 @@ extern "C" fn inicio() -> ! {
         None => logln!("Aviso: o carregador não entregou o initrd; não há programas."),
     }
 
+    arquivos::iniciar();
+
     arq::iniciar_dispositivos();
     proc::iniciar();
     arq::ligar_interrupcoes();
     logln!("Upaon iniciado");
 
-    monitor::rodar();
+    let pediu_monitor = LINHA_DE_COMANDO
+        .get_response()
+        .and_then(|r| r.cmdline().to_str().ok())
+        .is_some_and(|linha| linha.split_whitespace().any(|o| o == "monitor"));
+    if pediu_monitor {
+        logln!("Monitor do núcleo, como pedido no menu de boot.");
+        monitor::rodar();
+    }
+    match proc::criar("farol") {
+        Ok(_) => {
+            // O farol (processo 1) cuida do resto. O núcleo vira o ocioso.
+            proc::nucleo_ocioso();
+            loop {
+                if !proc::ceder() {
+                    arq::esperar_interrupcao();
+                }
+            }
+        }
+        Err(erro) => {
+            logln!("Não consegui rodar o farol ({erro}); abrindo o monitor do núcleo.");
+            monitor::rodar();
+        }
+    }
 }
 
 /// Nome e versão do carregador de boot.

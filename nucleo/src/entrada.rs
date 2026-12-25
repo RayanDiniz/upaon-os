@@ -19,6 +19,8 @@ pub fn colocar(byte: u8) {
     }
     FILA[fim].store(byte, Ordering::Relaxed);
     FIM.store(proximo, Ordering::Release);
+    // Quem espera uma linha do console pode continuar.
+    crate::proc::acordar(crate::proc::Evento::Entrada);
 }
 
 /// Tira o próximo byte da fila, se houver.
