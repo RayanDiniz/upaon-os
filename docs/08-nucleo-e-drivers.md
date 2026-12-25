@@ -28,9 +28,9 @@ Intel e AMD usam o mesmo conjunto de instruções (x86_64), então a maior parte
 |---|---|---|
 | Base em todo hardware | Serial, temporizador, interrupções, memória, tela simples do UEFI | Etapas 0 a 2 |
 | Virtuais (QEMU) | virtio-blk, virtio-net, virtio-gpu, virtio-input, virtio-sound | Etapas 5 a 10 |
-| PC | PCI Express, USB (xHCI), NVMe, SATA (AHCI), áudio HDA, ACPI (bateria, tampa, botões) | Etapas 11 e 15 |
-| ARM | Raspberry Pi (VideoCore, SD, USB), Amlogic, Rockchip e Allwinner (PinePhone, PineTab, Pinebook) | Etapas 11 a 16 |
-| Rede sem fio | Wi-Fi e Bluetooth (chips Realtek, Intel, Broadcom), com firmware do fabricante | Depois da Etapa 14 |
+| PC | PCI Express, USB (xHCI), telas de toque USB (HID), NVMe, SATA (AHCI), áudio HDA, ACPI (bateria, tampa, botões) | Etapas 11 e 12 |
+| ARM | Allwinner e Rockchip (PinePhone, PineTab, Pinebook), Raspberry Pi (VideoCore, SD, USB), Amlogic | Etapas 13, 14 e 16 |
+| Rede sem fio | Wi-Fi e Bluetooth (chips Realtek, Intel, Broadcom), com firmware do fabricante | Depois da Etapa 15 |
 | GPU | Ver seção 8.4 | Em fases, das Etapas 10 a 19 |
 
 ## 8.4 GPUs: o tamanho real do trabalho
@@ -54,9 +54,9 @@ Uma GPU tem duas partes:
 
 1. **Tela simples em qualquer hardware**: usar o modo gráfico que o UEFI deixa pronto. Funciona em todo PC e placa, sem driver de GPU. (Etapa 1)
 2. **GPU virtual**: virtio-gpu no QEMU, primeiro 2D e depois 3D pelo próprio QEMU. Permite fazer o compositor e a `libtela` com aceleração antes de existir driver real. (Etapa 10)
-3. **Primeira GPU real com tela**: troca de resolução e vários monitores na Intel integrada e no VideoCore do Raspberry Pi. (Etapas 11 e 15)
-4. **Aceleração 3D aproveitando o Mesa**: o Mesa é uma biblioteca aberta (licença MIT) que roda fora do núcleo e já foi levada para outros sistemas que não são Linux. O Upaon escreve a parte do núcleo (memória da GPU, envio de comandos, tela) e oferece ao Mesa a interface que ele espera. Assim o Upaon ganha Vulkan e OpenGL sem reescrever milhões de linhas de compiladores de shader. Ordem: Raspberry Pi (V3D), Intel, AMD, Mali. (Etapa 19)
-5. **Decodificação de vídeo por hardware**: para a TV e o celular, nos decodificadores do Amlogic, do Raspberry Pi e da Intel. (Etapas 12 e 19)
+3. **Primeira GPU real com tela**: troca de resolução e vários monitores na Intel integrada e no VideoCore do Raspberry Pi. (Etapas 11, 12 e 14)
+4. **Aceleração 3D aproveitando o Mesa**: o Mesa é uma biblioteca aberta (licença MIT) que roda fora do núcleo e já foi levada para outros sistemas que não são Linux. O Upaon escreve a parte do núcleo (memória da GPU, envio de comandos, tela) e oferece ao Mesa a interface que ele espera. Assim o Upaon ganha Vulkan e OpenGL sem reescrever milhões de linhas de compiladores de shader. Ordem: Intel, AMD, Raspberry Pi (V3D), Mali. (Etapa 19)
+5. **Decodificação de vídeo por hardware**: para a TV e o celular, nos decodificadores do Amlogic, do Raspberry Pi e da Intel. (Etapas 14 e 19)
 
 Escrever tudo do zero, inclusive a parte do Mesa, não é viável para uma pessoa. Reaproveitar o Mesa não faz do Upaon um Linux: o núcleo, os drivers do núcleo e o sistema continuam sendo do Upaon.
 

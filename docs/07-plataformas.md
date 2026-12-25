@@ -38,18 +38,19 @@ O Upaon é **um núcleo do qual se monta um sistema completo, com interface grá
 
 O Desktop é a edição completa, onde se trabalha e se cria, inclusive os apps das outras edições. Celular, TV, tablet e relógio são leves e eficientes: só o necessário fica ligado, e o núcleo de cada uma é compilado sem o que ela não usa (seção 8.1).
 
-Ordem sugerida: as edições Móvel e TV vêm primeiro (Etapas 12 e 13), porque são o foco do produto. Depois vêm Desktop, Tablet e Relógio (Etapas 15 a 17).
+Ordem decidida em 25/12/2026: a Desktop vem primeiro, num PC (Etapas 11 e 12), já com periféricos diferentes, como monitor touchscreen; depois a Móvel (Etapa 13) e a TV (Etapa 14). Tablet e Relógio vêm depois (Etapas 16 e 17).
 
 ## 7.2 Hardware alvo
 
 | Fase | Aparelho | Por quê |
 |---|---|---|
 | Desenvolvimento | **QEMU `virt` aarch64 e QEMU `q35` x86_64** | De graça, com tela (virtio-gpu), toque e teclado (virtio-input), disco e rede virtuais. Testes automáticos no GitHub. |
-| Primeira placa real | **Raspberry Pi 4 ou 5** ligado na TV por HDMI | Barato, muito documentado e já faz o papel de uma "TV box". Boot UEFI pelos projetos de firmware da comunidade. |
+| Primeira máquina real | **Qualquer PC ou notebook x86_64 com UEFI**, com mouse, teclado e, se tiver, monitor touchscreen USB | Boot por pendrive, sem nada travado, e o mesmo x86_64 do QEMU. É onde a Edição Desktop nasce (Etapas 11 e 12). |
+| Celular de verdade | **PinePhone ou PinePhone Pro** | Celulares feitos para sistemas alternativos, com esquemas e documentação públicos e bootloader liberado. É o primeiro aparelho ARM (Etapa 13). |
+| TV de verdade | **Raspberry Pi 4 ou 5** ligado na TV por HDMI | Barato, muito documentado e já faz o papel de uma "TV box". Boot UEFI pelos projetos de firmware da comunidade (Etapa 14). |
 | Smart TV de verdade | **TV box com chip Amlogic** (família S905) | É o hardware das TV boxes vendidas no Brasil, e boa parte dele tem documentação aberta graças ao Linux. Boot pelo U-Boot, que também oferece UEFI. |
-| Celular de verdade | **PinePhone ou PinePhone Pro** | Celulares feitos para sistemas alternativos, com esquemas e documentação públicos e bootloader liberado. |
 | x86_64 de verdade | **Mini PC ligado na TV** ou tablet Intel/AMD com UEFI | Boot por pendrive, sem nada travado. Bom para testar a edição TV fora do emulador. |
-| Computador | **Qualquer PC ou notebook x86_64 com UEFI**, e notebooks ARM abertos como o Pinebook Pro | Boot por pendrive. A tela começa pelo modo gráfico que o UEFI deixa pronto, sem aceleração. |
+| Computador ARM | Notebooks ARM abertos, como o Pinebook Pro | Boot pelo U-Boot com UEFI. A tela começa pelo modo gráfico que o firmware deixa pronto, sem aceleração. |
 | Tablet | **PineTab 2** (ARM) ou tablet Intel/AMD com UEFI | Hardware documentado ou sem bootloader travado. |
 | Relógio | **QEMU com tela pequena** primeiro | Quase não há relógio aberto com processador que rode o Upaon (ver abaixo). |
 

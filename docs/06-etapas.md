@@ -2,7 +2,7 @@
 
 Cada etapa termina com um marco que dá para testar, nas duas arquiteturas (aarch64 e x86_64). Os testes rodam no QEMU sem janela, dentro do GitHub Actions, lendo o que o sistema escreve na serial. Uma etapa só começa depois da anterior aprovada.
 
-As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas as edições. As etapas 10 a 14 trazem a parte gráfica, o hardware real e as edições TV e Móvel. As etapas 15 a 17 trazem as edições Desktop, Tablet e Relógio, e as 18 a 20 a integração, a aceleração gráfica e o Desktop como estação de desenvolvimento.
+As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas as edições. As etapas 10 a 14 trazem a parte gráfica e as edições na ordem decidida em 25/12/2026: primeiro a Desktop, no computador (Etapas 11 e 12), depois a Móvel, no celular (Etapa 13), e depois a TV (Etapa 14). As etapas 15 a 17 trazem os apps de terceiros e as edições Tablet e Relógio, e as 18 a 20 a integração, a aceleração gráfica e o Desktop como estação de desenvolvimento.
 
 ## Etapa 0 — Ambiente
 
@@ -43,7 +43,7 @@ Ficou para depois:
 
 - GIC v3, usado em muitos celulares: entra junto com os vários processadores (ver a Etapa 3) ou com o primeiro aparelho que precisar.
 - Reaproveitar a memória que o Limine usou (as tabelas e a pilha dele): exige GDT, pilha e tabelas próprias para cada processador. A GDT própria entrou na Etapa 3; o resto vai com os vários processadores.
-- Interpretar o AML do ACPI (bateria, botões, tampa do notebook): Etapa 15, com o Desktop.
+- Interpretar o AML do ACPI (bateria, botões, tampa do notebook): Etapa 12, com o Desktop.
 
 ## Etapa 3 — Processos
 
@@ -64,7 +64,7 @@ Como ficou (detalhes no [documento de processos](09-processos.md)):
 
 Ficou para depois:
 
-- Vários processadores ao mesmo tempo: APIC completo e I/O APIC no x86_64, GIC v3 no ARM, uma pilha e uma TSS por processador e travas que funcionem entre processadores. Entra antes do primeiro aparelho real (Etapa 11), que já tem 4 núcleos. Até lá o Upaon usa um processador só.
+- Vários processadores ao mesmo tempo: APIC completo e I/O APIC no x86_64, GIC v3 no ARM, uma pilha e uma TSS por processador e travas que funcionem entre processadores. Entra antes do primeiro aparelho real (o PC da Etapa 11), que já tem vários núcleos. Até lá o Upaon usa um processador só.
 - Reaproveitar a memória que o Limine usou: o processo 0 ainda roda na pilha que o Limine deu. Vai junto com os vários processadores, quando cada processador ganha a pilha dele.
 - Registros de ponto flutuante na troca de processo: os programas ainda não usam ponto flutuante por hardware. Entra quando um programa precisar, no máximo na Etapa 10 (calculadora).
 - Números de espaço de endereços (ASID no ARM, PCID no x86_64), para não limpar a cache de traduções a cada troca: é só desempenho, fica para quando houver muitos processos.
@@ -205,45 +205,48 @@ Ficou para depois:
 
 ## Etapa 10 — Gráficos e toque
 
-- Driver virtio-gpu e virtio-input (toque e teclado) no QEMU.
+- Driver virtio-gpu e virtio-input (toque, mouse e teclado) no QEMU.
 - Compositor `vitral`, serviço `entrada` e a biblioteca `libtela`.
 - Primeiro app gráfico: a calculadora da ZinidTech.
 - **Marco:** no QEMU, a calculadora abre na tela, responde ao toque (clique do mouse como toque) e às setas do teclado.
 
-## Etapa 11 — Primeira placa real: Raspberry Pi na TV
+## Etapa 11 — Primeira máquina real: um PC
 
-- Boot UEFI no Raspberry Pi 4 ou 5, imagem para cartão SD.
-- Drivers de serial, tela HDMI, cartão SD e USB (teclado e controle remoto USB).
-- **Marco:** o Raspberry Pi ligado na TV mostra a tela da ZinidTech e abre a calculadora com um controle ou teclado USB.
+- Boot por pendrive num PC ou notebook x86_64 com UEFI, com a imagem gravada como no QEMU.
+- Drivers de PC: PCI Express, USB (xHCI) com teclado, mouse e telas de toque USB (HID), NVMe e SATA (AHCI), tela pelo modo gráfico que o UEFI deixa pronto.
+- Vários processadores ao mesmo tempo (ver a Etapa 3), porque o PC já tem vários núcleos.
+- **Marco:** um PC liga pelo pendrive no Upaon, mostra a tela da ZinidTech e abre a calculadora pelo mouse, pelo teclado e, num monitor touchscreen USB, pelo toque.
 
-## Etapa 12 — Edição Upaon TV
+## Etapa 12 — Edição Upaon Desktop
 
+- Área de trabalho com janelas, barra de tarefas, menu de apps e atalhos.
+- Periféricos diferentes ao mesmo tempo: mouse, teclado e monitor touchscreen. Tocar, arrastar e pinçar movem e redimensionam as janelas como o mouse; mais de um monitor, cada um com a sua resolução.
+- Áudio HDA e USB.
+- No notebook: touchpad, bateria e tampa pelo ACPI, brilho da tela.
+- **Marco:** um PC x86_64 liga pelo pendrive na área de trabalho do Upaon, com dois apps em janelas que se movem pelo mouse e pelo toque num monitor touchscreen.
+
+## Etapa 13 — Edição Upaon Móvel
+
+- Porte para o PinePhone, o primeiro aparelho ARM real: boot pelo U-Boot com UEFI, tela, toque, botões, bateria, suspensão, cartão SD e USB.
+- Tela inicial de toque, barra de status, teclado na tela, rotação pelo acelerômetro.
+- Serviço `energia` com suspender e acordar.
+- **Marco:** o PinePhone liga no Upaon, abre apps pelo toque, mostra a bateria e acorda pelo botão depois de suspender.
+
+## Etapa 14 — Edição Upaon TV
+
+- Raspberry Pi 4 ou 5 ligado na TV: boot UEFI, imagem para cartão SD, tela HDMI e USB.
 - Interface de 10 pés: fileiras de apps, navegação por foco, OK, Voltar e Início.
 - Controle remoto por HDMI-CEC (o controle da própria TV), infravermelho e Bluetooth.
 - Som pelo HDMI e um tocador de vídeo (primeiro decodificando no processador; depois por hardware).
 - Modo de espera.
 - **Marco:** o controle remoto da TV navega pela interface do Upaon no Raspberry Pi, abre um app e toca um vídeo com som.
 
-## Etapa 13 — Edição Upaon Móvel
-
-- Porte para o PinePhone: tela, toque, botões, bateria, suspensão.
-- Tela inicial de toque, barra de status, teclado na tela, rotação pelo acelerômetro.
-- Serviço `energia` com suspender e acordar.
-- **Marco:** o PinePhone liga no Upaon, abre apps pelo toque, mostra a bateria e acorda pelo botão depois de suspender.
-
-## Etapa 14 — Apps de terceiros
+## Etapa 15 — Apps de terceiros
 
 - SDK para criar apps do Upaon, com modelo de app e manifesto de permissões.
 - Pedido e retirada de permissões pela interface.
 - Loja de apps como interface gráfica do `upa`.
 - **Marco:** um app feito fora do repositório principal é publicado, instalado pela loja no QEMU, pede permissão de rede e funciona só depois do sim.
-
-## Etapa 15 — Edição Upaon Desktop
-
-- Área de trabalho com janelas, barra de tarefas, menu de apps e atalhos.
-- Drivers de PC: USB (teclado, mouse), NVMe e SATA, áudio HDA, tela pelo modo gráfico do UEFI.
-- No notebook: touchpad, bateria e tampa pelo ACPI, brilho da tela.
-- **Marco:** um PC x86_64 liga pelo pendrive na área de trabalho do Upaon, com dois apps em janelas que se movem pelo mouse.
 
 ## Etapa 16 — Edição Upaon Tablet
 
@@ -268,9 +271,9 @@ Ficou para depois:
 ## Etapa 19 — Aceleração gráfica (GPU)
 
 - Parte do núcleo para GPU como processo de driver isolado: memória da GPU, envio de comandos, tela.
-- Mesa por cima, para Vulkan e OpenGL, começando pelo Raspberry Pi (V3D), depois Intel, AMD e Mali.
+- Mesa por cima, para Vulkan e OpenGL, começando pela Intel integrada (a do PC da Edição Desktop), depois AMD, Raspberry Pi (V3D) e Mali.
 - Decodificação de vídeo por hardware.
-- **Marco:** o compositor `vitral` desenha pela GPU no Raspberry Pi e num PC Intel, e um vídeo em 1080p toca sem pesar no processador.
+- **Marco:** o compositor `vitral` desenha pela GPU num PC Intel e no Raspberry Pi, e um vídeo em 1080p toca sem pesar no processador.
 
 ## Etapa 20 — Desktop como estação de desenvolvimento
 
@@ -288,5 +291,6 @@ Mini PC x86_64 na TV, TV box Amlogic, Wi-Fi e Bluetooth nos aparelhos reais, câ
 (Decidido em 25/12/2026: os comandos básicos têm nome em português, e os nomes do Unix ficam como atalhos, para tutoriais e hábitos de quem vem do Linux continuarem servindo.)
 
 - **Licença do código.** Sugestão: MIT ou Apache-2.0, as mais comuns em Rust. Enquanto não houver licença, ninguém pode reutilizar o código legalmente.
-- **Primeiro aparelho real depois do Raspberry Pi.** O plano vai para TV primeiro (Etapa 12) e celular depois (Etapa 13), porque a TV precisa de menos drivers. Dá para inverter.
-- **Ordem das outras edições.** Desktop, Tablet e Relógio, nessa ordem, porque o Desktop aproveita o x86_64 e o Relógio depende de hardware que quase não existe aberto. Dá para trazer o Desktop para antes, se o computador ficar mais importante.
+- **Primeiro aparelho ARM real.** Com a Móvel antes da TV, o PinePhone passa a ser o primeiro aparelho ARM (Etapa 13) e o Raspberry Pi vem com a TV (Etapa 14). Dá para usar o Raspberry Pi antes, como placa de passagem para o ARM real, antes do PinePhone.
+
+(Decidido em 25/12/2026: a ordem das edições é Desktop, Móvel e TV. O Desktop vem primeiro, no computador, já com periféricos diferentes, como monitor touchscreen. Tablet e Relógio continuam depois.)
