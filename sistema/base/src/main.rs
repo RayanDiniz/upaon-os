@@ -14,6 +14,7 @@ extern crate alloc;
 
 mod arquivos;
 mod processos;
+mod rede;
 mod sistema;
 mod texto;
 
@@ -41,6 +42,16 @@ const COMANDOS: &[(&str, Comando, &str)] = &[
         texto::busca,
         "linhas com um texto (-v: sem, -i: sem maiúsculas)",
     ),
+    (
+        "baixar",
+        rede::baixar,
+        "baixa um arquivo por HTTP (baixar http://... [arquivo])",
+    ),
+    (
+        "conexoes",
+        rede::conexoes,
+        "conexões TCP abertas e portas em escuta",
+    ),
     ("conta", texto::conta, "conta linhas, palavras e bytes"),
     ("copia", arquivos::copia, "copia um arquivo"),
     ("desligar", sistema::desligar, "desliga o aparelho"),
@@ -51,6 +62,7 @@ const COMANDOS: &[(&str, Comando, &str)] = &[
     ),
     ("discos", arquivos::discos, "lista os discos"),
     ("diz", texto::diz, "escreve o texto"),
+    ("dns", rede::dns, "descobre o endereço IP de um nome"),
     ("espera", processos::espera, "espera alguns segundos"),
     ("fecha", processos::fecha, "encerra processos pelo número"),
     ("fim", texto::fim, "últimas linhas (-n N)"),
@@ -77,7 +89,17 @@ const COMANDOS: &[(&str, Comando, &str)] = &[
         arquivos::pasta,
         "cria pastas (-p: com as pastas do caminho)",
     ),
+    (
+        "ping",
+        rede::ping,
+        "testa se outra máquina responde (-c vezes)",
+    ),
     ("procs", processos::procs, "lista os processos"),
+    (
+        "rede",
+        rede::rede,
+        "interfaces de rede (rede dhcp|fixo|desliga <interface>)",
+    ),
     ("reiniciar", sistema::reiniciar, "reinicia o aparelho"),
     ("tirapasta", arquivos::tirapasta, "remove pastas vazias"),
     (
@@ -94,6 +116,7 @@ const ATALHOS: &[(&str, &str)] = &[
     ("cp", "copia"),
     ("echo", "diz"),
     ("grep", "busca"),
+    ("ifconfig", "rede"),
     ("head", "inicio"),
     ("kill", "fecha"),
     ("lsblk", "discos"),
@@ -101,6 +124,8 @@ const ATALHOS: &[(&str, &str)] = &[
     ("mkdir", "pasta"),
     ("mount", "monta"),
     ("mv", "move"),
+    ("netstat", "conexoes"),
+    ("nslookup", "dns"),
     ("ps", "procs"),
     ("pwd", "onde"),
     ("rm", "apaga"),
@@ -111,6 +136,7 @@ const ATALHOS: &[(&str, &str)] = &[
     ("umount", "desmonta"),
     ("uptime", "ligado"),
     ("wc", "conta"),
+    ("wget", "baixar"),
 ];
 
 fn principal() -> i32 {

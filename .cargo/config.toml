@@ -1,5 +1,6 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+ponte = "run --quiet --package ponte --"
 
 # O núcleo é carregado num endereço fixo (ver nucleo/linker-x86_64.ld).
 [target.x86_64-unknown-none]

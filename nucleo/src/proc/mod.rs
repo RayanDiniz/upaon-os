@@ -51,6 +51,8 @@ pub enum Evento {
     Canal(u64),
     /// Um filho do processo dado terminou.
     Filho(Pid),
+    /// Algo mudou na rede (e, por garantia, a cada 50 ms).
+    Rede,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -483,8 +485,10 @@ pub fn ceder() -> bool {
 }
 
 /// Chamado a cada tique do relógio, já fora do tratamento da interrupção
-/// (o controlador já foi avisado): troca de processo se houver outro pronto.
+/// (o controlador já foi avisado): sonda a rede e troca de processo se
+/// houver outro pronto.
 pub fn tique() {
+    crate::rede::sondar();
     ceder();
 }
 

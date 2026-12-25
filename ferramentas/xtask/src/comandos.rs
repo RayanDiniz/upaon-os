@@ -27,6 +27,12 @@ pub fn cargo() -> Command {
 pub fn testar(arqs: &[Arq]) -> Result<(), String> {
     println!("==> Testes das ferramentas");
     executar(cargo().args(["test", "--quiet", "--package", "xtask"]))?;
+    // O ponte de verdade, que a partida da rede usa para abrir o shell.
+    executar(cargo().args(["build", "--quiet", "--package", "ponte"]))?;
+    let ponte = caminhos::raiz()
+        .join("target")
+        .join("debug")
+        .join(format!("ponte{}", std::env::consts::EXE_SUFFIX));
 
     for &arq in arqs {
         println!("==> [{arq}] Montando a imagem");
@@ -37,6 +43,7 @@ pub fn testar(arqs: &[Arq]) -> Result<(), String> {
             &iso,
             &imagem::iso_monitor(arq),
             &imagem::disco_de_teste(arq)?,
+            &ponte,
         )?;
         println!("==> [{arq}] O Upaon ligou.");
     }
@@ -49,7 +56,16 @@ pub fn verificar() -> Result<(), String> {
     executar(cargo().args(["fmt", "--all", "--check"]))?;
 
     println!("==> Clippy das ferramentas");
-    executar(cargo().args(["clippy", "--package", "xtask", "--", "-D", "warnings"]))?;
+    executar(cargo().args([
+        "clippy",
+        "--package",
+        "xtask",
+        "--package",
+        "ponte",
+        "--",
+        "-D",
+        "warnings",
+    ]))?;
 
     for arq in Arq::TODAS {
         println!("==> [{arq}] Clippy do núcleo e dos programas");

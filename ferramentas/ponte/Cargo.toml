@@ -1,0 +1,8 @@
+[package]
+name = "ponte"
+description = "Conversa com um Upaon pela rede, do computador de desenvolvimento (como o adb)"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]

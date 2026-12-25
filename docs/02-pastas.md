@@ -34,7 +34,7 @@ upaon-os/
 │   ├── base/                # comandos básicos num binário só (ls, cp, cat...)
 │   ├── upa/                 # gerenciador de pacotes
 │   ├── diario/              # registro de eventos (logs)
-│   ├── rede/                # configuração de rede, ping, baixar
+│   ├── cais/                # recebe o ponte shell pela rede (os comandos de rede estão no base)
 │   ├── contas/              # usuários e grupos
 │   ├── editar/              # editor de texto
 │   ├── vitral/              # compositor: junta as telas dos apps

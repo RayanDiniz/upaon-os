@@ -108,7 +108,17 @@ fn ler(nome: &str, texto: &str) -> Result<Servico, String> {
 
 /// Lê `/config/montagens.toml`: uma linha `rotulo = "/pasta"` para cada
 /// disco a montar, achado pelo nome do volume.
-pub fn ler_montagens(caminho: &str, mut avisar: impl FnMut(String)) -> Vec<(String, String)> {
+pub fn ler_montagens(caminho: &str, avisar: impl FnMut(String)) -> Vec<(String, String)> {
+    ler_pares(caminho, "rotulo = \"/pasta\"", avisar)
+}
+
+/// Lê um arquivo de linhas `chave = "valor"`. `exemplo` vai no aviso de
+/// uma linha errada.
+pub fn ler_pares(
+    caminho: &str,
+    exemplo: &str,
+    mut avisar: impl FnMut(String),
+) -> Vec<(String, String)> {
     let Ok(bytes) = arquivos::ler_arquivo(caminho) else {
         return Vec::new();
     };
@@ -125,10 +135,7 @@ pub fn ler_montagens(caminho: &str, mut avisar: impl FnMut(String)) -> Vec<(Stri
         });
         match valor {
             Some(par) => lista.push(par),
-            None => avisar(format!(
-                "{caminho}, linha {}: use rotulo = \"/pasta\"",
-                numero + 1
-            )),
+            None => avisar(format!("{caminho}, linha {}: use {exemplo}", numero + 1)),
         }
     }
     lista

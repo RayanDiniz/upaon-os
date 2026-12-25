@@ -61,6 +61,7 @@ A resposta é zero ou mais quando dá certo e negativa quando dá erro. No x86_6
 | 6 | `ceder()` | Passa a vez para o próximo processo. |
 | 7 a 25 | arquivos, processos e canais | Ver a seção 10.4. |
 | 26 a 28 | discos e console | Ver as seções 11.5 e 11.7. |
+| 29 a 34 | rede | Ver a seção 12.5. |
 
 | Erro | Código | Quando |
 |---|---|---|

@@ -1,9 +1,10 @@
-//! Drivers dentro do núcleo. Por enquanto: o barramento PCI e o disco
-//! virtio do QEMU (Etapa 5).
+//! Drivers dentro do núcleo. Por enquanto: o barramento PCI, o disco
+//! virtio do QEMU (Etapa 5) e a placa de rede virtio (Etapa 6).
 
 pub mod pci;
 mod virtio;
 mod virtio_blk;
+mod virtio_net;
 
 /// Procura os dispositivos e liga os que o Upaon conhece.
 pub fn iniciar() {
@@ -25,6 +26,18 @@ pub fn iniciar() {
                     }
                 }
                 Err(e) => crate::logln!("Aviso: o disco virtio em {funcao} não ligou: {e}"),
+            }
+        }
+        if virtio_net::reconhece(&funcao) {
+            if crate::rede::tem_placa() {
+                crate::logln!(
+                    "Aviso: a placa de rede em {funcao} ficou de fora (o Upaon usa uma só, por enquanto)"
+                );
+                continue;
+            }
+            match virtio_net::ligar(&funcao) {
+                Ok(placa) => crate::rede::iniciar(placa),
+                Err(e) => crate::logln!("Aviso: a placa de rede virtio em {funcao} não ligou: {e}"),
             }
         }
     }

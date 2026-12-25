@@ -115,7 +115,7 @@ Como ficou (detalhes no [documento de disco e editor](11-disco-e-editor.md)):
 
 Ficou para depois:
 
-- Interrupções do virtio (entram com a rede, na Etapa 6), cache de blocos e várias operações de disco ao mesmo tempo. Hoje uma operação de disco segura o processador até terminar.
+- Interrupções do virtio (a rede da Etapa 6 também confere a placa a cada tique; ver a seção 12.9), cache de blocos e várias operações de disco ao mesmo tempo. Hoje uma operação de disco segura o processador até terminar.
 - Pontes PCI e outros barramentos além do 0, e ler a tradução de endereços PCI da árvore de dispositivos (`ranges`), para aparelhos que não sejam o QEMU.
 - Datas nos arquivos (precisa de um relógio de data), donos e permissões (Etapa 7), links (`ln`) e o resto do ext2, como o ext3 e o ext4.
 - Instalar o próprio sistema no disco, em vez do initrd: vai com os pacotes (Etapa 8).
@@ -127,6 +127,20 @@ Ficou para depois:
 - `rede`, `ping`, `dns`, `baixar` (HTTP), `conexoes`, e o `ponte` para shell remoto pela rede.
 - Como os usuários e as senhas só chegam na Etapa 7, até lá o `ponte shell` só aceita conexões da rede interna do QEMU.
 - **Marco:** no QEMU, o Upaon pega IP por DHCP, `ping 10.0.2.2` responde e `ponte shell` abre o shell do Upaon a partir do computador.
+
+Como ficou (detalhes no [documento de rede](12-rede.md)):
+
+- Driver virtio-net e a camada `hal/rede.rs`; a pilha `smoltcp` no núcleo, com IPv4, ARP, ICMP, TCP, DHCP e DNS. Ainda sem interrupções: a rede é conferida a cada tique do relógio.
+- Conexões TCP como descritores, e as chamadas `configurar_rede`, `conectar`, `escutar`, `aceitar`, `ping` e `resolver` (29 a 34). `/info/rede` e `/info/conexoes` mostram o estado.
+- O `farol` configura a rede de `/config/rede.toml` (DHCP no QEMU). Comandos `rede`, `ping`, `dns`, `baixar` (HTTP) e `conexoes`, com os atalhos `ifconfig`, `nslookup`, `wget` e `netstat`.
+- O `ponte shell`: o serviço `cais` no Upaon (porta 5555) e o `ponte` no computador (`cargo ponte shell`). Até a Etapa 7, o `cais` só aceita conexões da rede interna do QEMU.
+- O `cargo xtask testar` liga cada arquitetura seis vezes; a terceira é a da rede: DHCP, `ping 10.0.2.2`, `baixar` de um servidor HTTP aberto pelo teste e o `ponte` de verdade abrindo um shell.
+
+Ficou para depois:
+
+- Interrupções das placas virtio, IPv6, UDP para os programas e várias placas.
+- HTTPS (Etapa 9), a `muralha` e as senhas no `cais` (Etapa 7); `ponte enviar`, `receber`, `instalar` e `diario`.
+- O `editar` e o Ctrl+C pelo `ponte`, que precisam de um terminal virtual.
 
 ## Etapa 7 — Usuários e permissões
 

@@ -9,6 +9,8 @@
 //! - `discos`: os discos achados, com o tamanho e o rótulo do `ext2`
 //! - `montagens`: os discos montados e onde
 //! - `console`: colunas e linhas de texto do console (80 24 só com serial)
+//! - `rede`: as interfaces, com MAC, modo, endereço, rota e DNS
+//! - `conexoes`: as conexões TCP e as portas em escuta
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -20,12 +22,14 @@ use upaon_abi::{erro, tipo};
 use crate::{arq, console, memoria, proc, tela, tempo};
 
 const RAIZ: &[&str] = &[
+    "conexoes",
     "diario",
     "discos",
     "memoria",
     "montagens",
     "nucleo",
     "processos",
+    "rede",
     "tempo",
 ];
 const DO_PROCESSO: &[&str] = &["estado", "nome", "pai"];
@@ -91,6 +95,8 @@ fn achar(relativo: &str) -> Result<Coisa, isize> {
             let (colunas, linhas) = tela::tamanho_console().unwrap_or((80, 24));
             arquivo(format!("{colunas} {linhas}\n"))
         }
+        ["rede"] => arquivo(crate::rede::info()),
+        ["conexoes"] => arquivo(crate::rede::conexoes()),
         ["discos"] => {
             let mut texto = String::new();
             for (nome, disco) in crate::hal::armazenamento::listar() {

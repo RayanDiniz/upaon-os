@@ -9,15 +9,18 @@ members = [
     "sistema/base",
     "sistema/diario",
     "sistema/editar",
+    "sistema/cais",
     "sistema/ola",
     "sistema/contar",
     "sistema/provas",
     "ferramentas/xtask",
+    "ferramentas/ponte",
 ]
 # O núcleo e os programas só compilam para os alvos sem sistema operacional
 # (aarch64-unknown-none-softfloat e x86_64-unknown-none), então `cargo build`
-# sem argumentos compila apenas as ferramentas. Use `cargo xtask compilar`.
-default-members = ["ferramentas/xtask"]
+# sem argumentos compila apenas as ferramentas (xtask e ponte). Use
+# `cargo xtask compilar`.
+default-members = ["ferramentas/xtask", "ferramentas/ponte"]
 
 [workspace.package]
 version = "0.0.1"

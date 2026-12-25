@@ -5,6 +5,7 @@
 //!
 //! - monta os discos de `/config/montagens.toml` (por exemplo, o disco de
 //!   dados em `/usuarios`);
+//! - configura a rede de `/config/rede.toml` (DHCP ou endereço fixo);
 //! - lê os serviços em `/config/farol/*.toml` e inicia cada um;
 //! - reinicia um serviço que terminou, conforme `reiniciar`, com um limite
 //!   para um serviço que cai sem parar não tomar o aparelho;
@@ -38,6 +39,7 @@ use alloc::vec::Vec;
 use libupaon::abi::modo;
 use libupaon::arquivos::{self, Arquivo};
 use libupaon::processo::{self, HERDAR};
+use libupaon::rede;
 use libupaon::{argumentos, eimprimirln, imprimirln};
 
 use config::{Reiniciar, Servico};
@@ -46,6 +48,7 @@ libupaon::programa!(principal);
 
 const PASTA_CONFIG: &str = "/config/farol";
 const ARQUIVO_MONTAGENS: &str = "/config/montagens.toml";
+const ARQUIVO_REDE: &str = "/config/rede.toml";
 const PASTA_ESTADO: &str = "/estado/servicos";
 const ARQUIVO_DIARIO: &str = "/estado/diario/farol.log";
 
@@ -83,6 +86,7 @@ fn vigiar() -> ! {
     let _ = arquivos::criar_pasta(PASTA_ESTADO);
     anotar("farol iniciado");
     montar_discos();
+    configurar_rede();
     let mut vigiados: Vec<Vigiado> = config::ler_todos(PASTA_CONFIG, |aviso| anotar(&aviso))
         .into_iter()
         .map(|servico| Vigiado {
@@ -118,6 +122,44 @@ fn montar_discos() {
                     "farol: o disco {rotulo} não montou em {pasta} ({e}); os arquivos de lá ficam só na memória"
                 );
             }
+        }
+    }
+}
+
+/// Configura as interfaces de rede. Uma interface que falta (o aparelho
+/// sem placa) só vira um aviso no diário.
+fn configurar_rede() {
+    for (interface, valor) in
+        config::ler_pares(ARQUIVO_REDE, "interface = \"dhcp\"", |aviso| anotar(&aviso))
+    {
+        let palavras: Vec<&str> = valor.split_whitespace().collect();
+        let resposta = match palavras.as_slice() {
+            ["dhcp"] => rede::configurar_dhcp(&interface).map_err(|e| format!("{e}")),
+            ["fixo", endereco, rota, resto @ ..] if resto.len() <= 1 => {
+                match (
+                    rede::ler_endereco_com_mascara(endereco),
+                    rota.parse::<rede::Ipv4>(),
+                    resto.first().map(|d| d.parse::<rede::Ipv4>()).transpose(),
+                ) {
+                    (Some((ip, prefixo)), Ok(rota), Ok(dns)) => rede::configurar_fixo(
+                        &interface,
+                        ip,
+                        prefixo,
+                        Some(rota),
+                        Some(dns.unwrap_or(rota)),
+                    )
+                    .map_err(|e| format!("{e}")),
+                    _ => Err("endereço inválido".into()),
+                }
+            }
+            ["desligada"] => rede::desligar(&interface).map_err(|e| format!("{e}")),
+            _ => Err(format!(
+                "\"{valor}\" não é dhcp, desligada nem fixo <ip/máscara> <rota> [dns]"
+            )),
+        };
+        match resposta {
+            Ok(()) => anotar(&format!("rede {interface}: {valor}")),
+            Err(e) => anotar(&format!("rede {interface} não configurou: {e}")),
         }
     }
 }

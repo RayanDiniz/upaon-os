@@ -1,7 +1,7 @@
 //! `libupaon`: a base de todo programa do Upaon.
 //!
 //! Embrulha as chamadas de sistema em funções Rust, dá aos programas um
-//! heap (`Vec`, `String`, `Box`), arquivos, processos e canais, oferece
+//! heap (`Vec`, `String`, `Box`), arquivos, processos, canais e rede, oferece
 //! `imprimir!` e `imprimirln!` e define o ponto de entrada com a macro
 //! `programa!`:
 //!
@@ -32,6 +32,7 @@ pub mod arquivos;
 pub mod bruto;
 mod heap;
 pub mod processo;
+pub mod rede;
 
 use core::fmt::{self, Write};
 
@@ -58,6 +59,9 @@ pub enum Erro {
     ArgumentoInvalido,
     NaoSuportado,
     SemEspaco,
+    SemRede,
+    Recusado,
+    TempoEsgotado,
     Outro(isize),
 }
 
@@ -81,6 +85,9 @@ impl Erro {
             erro::ARGUMENTO_INVALIDO => Erro::ArgumentoInvalido,
             erro::NAO_SUPORTADO => Erro::NaoSuportado,
             erro::SEM_ESPACO => Erro::SemEspaco,
+            erro::SEM_REDE => Erro::SemRede,
+            erro::RECUSADO => Erro::Recusado,
+            erro::TEMPO_ESGOTADO => Erro::TempoEsgotado,
             outro => Erro::Outro(outro),
         }
     }
@@ -106,6 +113,9 @@ impl fmt::Display for Erro {
             Erro::ArgumentoInvalido => "argumento inválido",
             Erro::NaoSuportado => "o Upaon ainda não sabe fazer isso",
             Erro::SemEspaco => "o disco está cheio",
+            Erro::SemRede => "sem rede (a interface não tem endereço ou servidor de DNS)",
+            Erro::Recusado => "a conexão foi recusada",
+            Erro::TempoEsgotado => "não respondeu a tempo",
             Erro::Outro(codigo) => return write!(f, "erro {codigo}"),
         };
         f.write_str(texto)
