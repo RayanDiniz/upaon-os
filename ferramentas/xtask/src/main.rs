@@ -3,6 +3,7 @@
 mod arq;
 mod caminhos;
 mod comandos;
+mod ext2;
 mod imagem;
 mod limine;
 mod programas;
@@ -24,6 +25,8 @@ Comandos:
   testar      Roda os testes e liga o Upaon no QEMU sem janela
               (as duas arquiteturas, se nenhuma for escolhida)
   verificar   Confere a formatação e roda o clippy
+  disco-novo  Apaga o disco de dados do rodar (target/upaon/dados-<arq>.img)
+              e cria outro, vazio
   ajuda       Mostra esta mensagem
 ";
 
@@ -72,9 +75,18 @@ fn executar(args: &[String]) -> Result<(), String> {
         Some("rodar") => {
             let arq = opcoes.arq.unwrap_or(Arq::PADRAO);
             let iso = imagem::gerar(arq, opcoes.release)?;
-            qemu::rodar(arq, &iso)
+            qemu::rodar(arq, &iso, &imagem::disco_de_dados(arq)?)
         }
         Some("testar") => comandos::testar(&escolhidas),
+        Some("disco-novo") => {
+            for arq in escolhidas {
+                let caminho = imagem::disco_de_dados(arq)?;
+                std::fs::remove_file(&caminho)
+                    .map_err(|e| format!("apagando {}: {e}", caminho.display()))?;
+                imagem::disco_de_dados(arq)?;
+            }
+            Ok(())
+        }
         Some("verificar") => comandos::verificar(),
         Some("ajuda") | Some("--ajuda") | Some("-h") | Some("--help") | None => {
             print!("{AJUDA}");

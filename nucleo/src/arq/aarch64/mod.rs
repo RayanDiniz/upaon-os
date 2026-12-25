@@ -4,6 +4,7 @@ mod aparelho;
 pub mod contexto;
 mod gic;
 pub mod mmu;
+pub mod pci;
 pub mod serial;
 mod temporizador;
 mod vetores;
@@ -71,6 +72,10 @@ pub fn iniciar_dispositivos() {
     serial::iniciar(mapear(ap.serial));
     crate::console::serial_pronta();
     gic::iniciar(mapear(ap.gic_distribuidor), mapear(ap.gic_cpu));
+    if let Some(ecam) = ap.pci_ecam {
+        let tamanho = ecam.tamanho.min(pci::TAMANHO_MAPEADO);
+        pci::definir_ecam(crate::memoria::mapear_dispositivo(ecam.endereco, tamanho));
+    }
     INTERRUPCAO_SERIAL.store(ap.interrupcao_serial, Ordering::Relaxed);
     INTERRUPCAO_TEMPORIZADOR.store(ap.interrupcao_temporizador, Ordering::Relaxed);
 }

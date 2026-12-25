@@ -64,7 +64,7 @@ Os que já existem (Etapa 4) estão na seção 10.7. Os outros entram conforme f
 | `diff` | Mostra a diferença entre dois arquivos |
 | `chmod` / `chown` | Muda permissões / dono de um arquivo |
 | `du` / `df` | Espaço usado por pastas / espaço livre nos discos |
-| `mount` / `umount` | Monta / desmonta um disco numa pasta |
+| `mount` / `umount` | Monta / desmonta um disco numa pasta (já existem, como `monta` e `desmonta`, seção 11.5) |
 | `tar` | Junta e separa pacotes de arquivos |
 | `sha256` | Calcula o hash de um arquivo, para conferir downloads |
 
@@ -157,7 +157,7 @@ Cada serviço é um arquivo TOML simples em `/config/farol/`. Na Etapa 4 ele tem
 
 ### `editar` — editor de texto (Etapa 5)
 
-Editor de tela cheia simples, no estilo do nano: abre, edita, salva (`Ctrl+S`), procura (`Ctrl+F`) e sai (`Ctrl+Q`). Com a barra de atalhos sempre visível embaixo.
+Editor de tela cheia simples, no estilo do nano: abre, edita, salva (`Ctrl+S`), procura (`Ctrl+F`) e sai (`Ctrl+Q`). Com a barra de atalhos sempre visível embaixo. Já existe desde a Etapa 5 (seção 11.7).
 
 ### Aparelho (Etapas 10 a 13)
 

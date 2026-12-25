@@ -582,6 +582,7 @@ fn marcar_terminado(
     };
     processo.estado = Estado::Terminado(codigo);
     processo.motivo = motivo;
+    crate::console::soltar_modo_cru(pid);
     let pai = processo.pai;
     let descritores = core::mem::take(&mut processo.descritores);
     // Avisa o pai, e o adotivo se ganhou um filho já terminado.

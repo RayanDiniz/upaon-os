@@ -173,9 +173,43 @@ static LINHA: Trava<Linha> = Trava::new(Linha {
 
 const CTRL_D: u8 = 0x04;
 
+/// Processo que pôs o console no modo cru, ou 0 no modo normal (por linha).
+static DONO_DO_MODO_CRU: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// Põe o console no modo cru (cada tecla vai na hora, sem eco) para o
+/// processo `pid`, ou volta ao modo normal com `pid` 0.
+pub fn modo_cru(pid: u32) {
+    DONO_DO_MODO_CRU.store(pid, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// Volta ao modo normal se quem pôs o modo cru foi o processo `pid` (que
+/// terminou): um editor que caiu não deixa o shell sem eco.
+pub fn soltar_modo_cru(pid: u32) {
+    let _ = DONO_DO_MODO_CRU.compare_exchange(
+        pid,
+        0,
+        core::sync::atomic::Ordering::Relaxed,
+        core::sync::atomic::Ordering::Relaxed,
+    );
+}
+
 /// Entrega a linha digitada, se já houver uma. `None` = ainda não há linha
 /// inteira (quem lê deve esperar `Evento::Entrada`); `Some(0)` = fim.
+/// No modo cru, entrega as teclas que chegaram, sem esperar o Enter.
 pub fn tentar_ler_linha(espaco: &mut [u8]) -> Option<usize> {
+    if DONO_DO_MODO_CRU.load(core::sync::atomic::Ordering::Relaxed) != 0 {
+        let mut n = 0;
+        while n < espaco.len() {
+            match crate::entrada::tirar() {
+                Some(byte) => {
+                    espaco[n] = byte;
+                    n += 1;
+                }
+                None => break,
+            }
+        }
+        return (n > 0 || espaco.is_empty()).then_some(n);
+    }
     let mut linha = LINHA.pegar();
     while !linha.pronta {
         let byte = crate::entrada::tirar()?;

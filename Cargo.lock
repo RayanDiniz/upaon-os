@@ -95,6 +95,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "editar"
+version = "0.0.1"
+dependencies = [
+ "libupaon",
+]
+
+[[package]]
 name = "errno"
 version = "0.3.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -116,3 +116,31 @@ fn copiar(de: &Path, para: &Path) -> Result<(), String> {
         .map_err(|e| format!("copiando {} para {}: {e}", de.display(), para.display()))?;
     Ok(())
 }
+
+/// O disco de dados do `rodar`, que guarda os arquivos entre uma vez e
+/// outra. É criado vazio se não existir; para começar do zero, é só apagar
+/// o arquivo.
+pub fn disco_de_dados(arq: Arq) -> Result<PathBuf, String> {
+    let caminho = caminhos::saida().join(format!("dados-{arq}.img"));
+    if !caminho.exists() {
+        gravar_disco_novo(&caminho)?;
+        println!("Disco de dados novo: {}", caminho.display());
+    }
+    Ok(caminho)
+}
+
+/// Um disco de dados vazio só para os testes, refeito a cada vez.
+pub fn disco_de_teste(arq: Arq) -> Result<PathBuf, String> {
+    let caminho = caminhos::saida().join(format!("dados-teste-{arq}.img"));
+    gravar_disco_novo(&caminho)?;
+    Ok(caminho)
+}
+
+fn gravar_disco_novo(caminho: &Path) -> Result<(), String> {
+    fs::create_dir_all(caminhos::saida()).map_err(|e| format!("criando a pasta de saída: {e}"))?;
+    fs::write(caminho, crate::ext2::criar(TAMANHO_DISCO_MIB)?)
+        .map_err(|e| format!("gravando {}: {e}", caminho.display()))
+}
+
+/// Tamanho do disco de dados do QEMU.
+const TAMANHO_DISCO_MIB: usize = 32;

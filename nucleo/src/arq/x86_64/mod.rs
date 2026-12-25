@@ -6,6 +6,7 @@ pub mod contexto;
 mod gdt;
 mod idt;
 pub mod mmu;
+pub mod pci;
 mod pic;
 pub mod porta;
 pub mod serial;

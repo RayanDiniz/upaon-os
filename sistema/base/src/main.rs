@@ -44,6 +44,12 @@ const COMANDOS: &[(&str, Comando, &str)] = &[
     ("conta", texto::conta, "conta linhas, palavras e bytes"),
     ("copia", arquivos::copia, "copia um arquivo"),
     ("desligar", sistema::desligar, "desliga o aparelho"),
+    (
+        "desmonta",
+        arquivos::desmonta,
+        "desmonta o disco de uma pasta",
+    ),
+    ("discos", arquivos::discos, "lista os discos"),
     ("diz", texto::diz, "escreve o texto"),
     ("espera", processos::espera, "espera alguns segundos"),
     ("fecha", processos::fecha, "encerra processos pelo número"),
@@ -57,6 +63,11 @@ const COMANDOS: &[(&str, Comando, &str)] = &[
         "lista uma pasta (-l: tipo e tamanho, -a: ocultos)",
     ),
     ("mem", sistema::mem, "memória do aparelho"),
+    (
+        "monta",
+        arquivos::monta,
+        "monta um disco numa pasta (sem nada: mostra os montados)",
+    ),
     ("mostra", arquivos::mostra, "mostra o conteúdo de arquivos"),
     ("move", arquivos::mover, "move ou renomeia"),
     ("novo", arquivos::novo, "cria um arquivo vazio"),
@@ -85,8 +96,10 @@ const ATALHOS: &[(&str, &str)] = &[
     ("grep", "busca"),
     ("head", "inicio"),
     ("kill", "fecha"),
+    ("lsblk", "discos"),
     ("ls", "lista"),
     ("mkdir", "pasta"),
+    ("mount", "monta"),
     ("mv", "move"),
     ("ps", "procs"),
     ("pwd", "onde"),
@@ -95,6 +108,7 @@ const ATALHOS: &[(&str, &str)] = &[
     ("sleep", "espera"),
     ("tail", "fim"),
     ("touch", "novo"),
+    ("umount", "desmonta"),
     ("uptime", "ligado"),
     ("wc", "conta"),
 ];
@@ -137,7 +151,7 @@ fn ajuda(_args: &[&str]) -> i32 {
     imprimirln!(
         "No shell mare: cd, exit e ajuda; | liga comandos, > e >> gravam, < lê, & roda ao fundo."
     );
-    imprimirln!("Outros programas: diario, farol lista, ola, contar, provas.");
+    imprimirln!("Outros programas: editar, diario, farol lista, ola, contar, provas.");
     0
 }
 

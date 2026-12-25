@@ -3,6 +3,8 @@
 //!
 //! Como PID 1, ele:
 //!
+//! - monta os discos de `/config/montagens.toml` (por exemplo, o disco de
+//!   dados em `/usuarios`);
 //! - lê os serviços em `/config/farol/*.toml` e inicia cada um;
 //! - reinicia um serviço que terminou, conforme `reiniciar`, com um limite
 //!   para um serviço que cai sem parar não tomar o aparelho;
@@ -43,6 +45,7 @@ use config::{Reiniciar, Servico};
 libupaon::programa!(principal);
 
 const PASTA_CONFIG: &str = "/config/farol";
+const ARQUIVO_MONTAGENS: &str = "/config/montagens.toml";
 const PASTA_ESTADO: &str = "/estado/servicos";
 const ARQUIVO_DIARIO: &str = "/estado/diario/farol.log";
 
@@ -79,6 +82,7 @@ struct Vigiado {
 fn vigiar() -> ! {
     let _ = arquivos::criar_pasta(PASTA_ESTADO);
     anotar("farol iniciado");
+    montar_discos();
     let mut vigiados: Vec<Vigiado> = config::ler_todos(PASTA_CONFIG, |aviso| anotar(&aviso))
         .into_iter()
         .map(|servico| Vigiado {
@@ -98,6 +102,22 @@ fn vigiar() -> ! {
             Ok(Some((pid, codigo))) => terminou(&mut vigiados, pid, codigo),
             // Nenhum filho: nada a fazer até alguém pedir.
             _ => libupaon::dormir(1000),
+        }
+    }
+}
+
+/// Monta os discos da configuração. Um disco que falta não impede o resto:
+/// o sistema continua, com a pasta na memória.
+fn montar_discos() {
+    for (rotulo, pasta) in config::ler_montagens(ARQUIVO_MONTAGENS, |aviso| anotar(&aviso)) {
+        match arquivos::montar(&format!("rotulo={rotulo}"), &pasta) {
+            Ok(()) => anotar(&format!("disco {rotulo} montado em {pasta}")),
+            Err(e) => {
+                anotar(&format!("disco {rotulo} não montou em {pasta}: {e}"));
+                eimprimirln!(
+                    "farol: o disco {rotulo} não montou em {pasta} ({e}); os arquivos de lá ficam só na memória"
+                );
+            }
         }
     }
 }

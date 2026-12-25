@@ -19,9 +19,11 @@ mod arq;
 mod arquivos;
 mod chamadas;
 mod console;
+mod drivers;
 #[cfg(target_arch = "aarch64")]
 mod dt;
 mod entrada;
+mod hal;
 mod memoria;
 mod monitor;
 mod proc;
@@ -194,6 +196,7 @@ extern "C" fn inicio() -> ! {
     arquivos::iniciar();
 
     arq::iniciar_dispositivos();
+    drivers::iniciar();
     proc::iniciar();
     arq::ligar_interrupcoes();
     logln!("Upaon iniciado");

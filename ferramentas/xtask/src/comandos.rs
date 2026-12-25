@@ -32,7 +32,12 @@ pub fn testar(arqs: &[Arq]) -> Result<(), String> {
         println!("==> [{arq}] Montando a imagem");
         let iso = imagem::gerar(arq, false)?;
         println!("==> [{arq}] Ligando o Upaon no QEMU");
-        qemu::testar_boot(arq, &iso, &imagem::iso_monitor(arq))?;
+        qemu::testar_boot(
+            arq,
+            &iso,
+            &imagem::iso_monitor(arq),
+            &imagem::disco_de_teste(arq)?,
+        )?;
         println!("==> [{arq}] O Upaon ligou.");
     }
     println!("Tudo certo.");

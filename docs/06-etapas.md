@@ -104,6 +104,23 @@ Ficou para depois:
 - Editor `editar`.
 - **Marco:** criar um arquivo com o `editar`, reiniciar o QEMU e o arquivo continuar lá.
 
+Como ficou (detalhes no [documento de disco e editor](11-disco-e-editor.md)):
+
+- PCI nas duas arquiteturas (portas no x86_64, ECAM da árvore de dispositivos no ARM), transporte virtio 1.0 e o driver virtio-blk, ainda sem interrupções. A camada de armazenamento dá nome aos discos (`disco0`, `disco1`...).
+- `ext2` com leitura e escrita no núcleo: arquivos com blocos indiretos e duplamente indiretos, pastas, renomear e apagar. O `e2fsck` do Linux confere o disco nos testes.
+- Chamadas `montar` e `desmontar`, comandos `monta`, `desmonta` e `discos` (com os atalhos `mount`, `umount` e `lsblk`). No boot, o `farol` monta o disco de dados em `/usuarios` pelo rótulo, de `/config/montagens.toml`.
+- O `xtask` cria o disco de dados do QEMU (um `ext2` vazio de 32 MiB) sem precisar de ferramentas do Linux; `cargo xtask disco-novo` começa outro.
+- O `editar`, no estilo do nano: setas, Home, End, Ctrl+S, Ctrl+F e Ctrl+Q. Para ele, o console ganhou o modo cru (chamada `modo_console`), a tela do aparelho passou a entender as sequências de controle do terminal, e o teclado PS/2 ganhou Ctrl e as setas.
+- O `cargo xtask testar` liga cada arquitetura cinco vezes. Na primeira, o `editar` grava uma nota em `/usuarios`; na segunda, com o mesmo disco, a nota continua lá, um programa copiado para o disco roda de lá, e o disco é movido e apagado e conferido pelo `e2fsck`.
+
+Ficou para depois:
+
+- Interrupções do virtio (entram com a rede, na Etapa 6), cache de blocos e várias operações de disco ao mesmo tempo. Hoje uma operação de disco segura o processador até terminar.
+- Pontes PCI e outros barramentos além do 0, e ler a tradução de endereços PCI da árvore de dispositivos (`ranges`), para aparelhos que não sejam o QEMU.
+- Datas nos arquivos (precisa de um relógio de data), donos e permissões (Etapa 7), links (`ln`) e o resto do ext2, como o ext3 e o ext4.
+- Instalar o próprio sistema no disco, em vez do initrd: vai com os pacotes (Etapa 8).
+- No `editar`: copiar e colar, desfazer, quebrar linhas longas e o teclado ABNT2.
+
 ## Etapa 6 — Rede
 
 - Driver virtio-net, `smoltcp`, DHCP, DNS.
