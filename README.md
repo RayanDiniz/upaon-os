@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/imagens/upaon.svg" alt="Upaon, da ZinidTech" width="408">
+</p>
+
 # Upaon
 
 Upaon é o sistema operacional da ZinidTech, escrito do zero: **um núcleo do qual se monta um sistema completo, com interface gráfica, para cada plataforma**, começando por smartphones e smart TVs e depois computador, tablet e relógio. Não é Linux, não é Android e não usa o núcleo de nenhum dos dois.
