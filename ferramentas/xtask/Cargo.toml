@@ -6,6 +6,8 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+libupa = { path = "../../libs/libupa", features = ["criar"] }
+upa-assinar = { path = "../upa-assinar" }
 flate2 = "1.1"
 sha2 = "0.11"
 tar = "0.4"

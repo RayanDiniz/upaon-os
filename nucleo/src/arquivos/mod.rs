@@ -7,11 +7,16 @@
 //! |----------------------|----------|---------------------------------------------|
 //! | `/`                  | `ramfs`  | Tudo o que é criado ou mudado, na memória   |
 //! | `/sistema/atual/bin` | `tarfs`  | Os programas do initrd, só para leitura      |
+//! | `/sistema/inicial/bin` | `tarfs` | Os mesmos, que continuam lá depois que o sistema instalado toma o lugar |
 //! | `/info`              | `infofs` | Informações vivas do núcleo e dos processos |
 //! | `/disp`              | `disp`   | `console` e `nulo`                          |
 //!
 //! Discos com `ext2` são montados depois, em qualquer pasta, com
-//! `montar` (o `farol` monta o disco de dados em `/usuarios` no boot).
+//! `montar`. Desde a Etapa 8, `montar` também liga uma pasta de um disco já
+//! montado em outro lugar (como o `mount --bind` do Linux): o `farol` monta o
+//! disco de dados em `/disco` e liga `/disco/usuarios` em `/usuarios`,
+//! `/disco/config` em `/config` e a geração do sistema em uso em
+//! `/sistema/atual`. Vale a montagem com o caminho mais longo.
 //!
 //! Os erros são os códigos de `upaon_abi::erro`, que vão direto para os
 //! programas.
@@ -44,6 +49,9 @@ use crate::trava::Trava;
 
 /// Pasta dos programas do sistema.
 pub const PASTA_PROGRAMAS: &str = "/sistema/atual/bin";
+/// Os mesmos programas, que continuam à vista depois que o sistema
+/// instalado no disco toma o lugar de `/sistema/atual`.
+pub const PASTA_PROGRAMAS_INICIAIS: &str = "/sistema/inicial/bin";
 /// Prefixo, dentro do initrd, dos programas.
 const PREFIXO_PROGRAMAS: &str = "bin/";
 /// Prefixo, dentro do initrd, dos arquivos copiados para a raiz.
@@ -61,6 +69,11 @@ const PASTAS_INICIAIS: &[(&str, u32)] = &[
     ("/sistema", 0o755),
     ("/sistema/atual", 0o755),
     ("/sistema/atual/bin", 0o755),
+    ("/sistema/inicial", 0o755),
+    ("/sistema/inicial/bin", 0o755),
+    ("/disco", 0o700),
+    ("/pacotes", 0o755),
+    ("/repositorio", 0o755),
     ("/info", 0o555),
     ("/disp", 0o755),
 ];
@@ -161,6 +174,7 @@ fn dar_ao_processo(absoluto: &str, modo: u32) {
 /// Os dados de um caminho, sem conferir permissões.
 pub fn metadados(absoluto: &str) -> Result<Meta, isize> {
     let (montagem, relativo) = resolver(absoluto);
+    let relativo = relativo.as_str();
     let (tipo, tamanho, (modo, dono, grupo)) = match montagem {
         Montagem::Ram => {
             let (t, n, d) = ramfs::metadados(relativo)?;
@@ -191,7 +205,8 @@ pub fn metadados(absoluto: &str) -> Result<Meta, isize> {
 
 /// Muda permissões, dono e grupo, sem conferir quem pede.
 fn mudar(absoluto: &str, modo: u32, dono: u32, grupo: u32) -> Result<(), isize> {
-    match resolver(absoluto) {
+    let (montagem, relativo) = resolver(absoluto);
+    match (montagem, relativo.as_str()) {
         (Montagem::Ram, relativo) => ramfs::mudar_dono(
             relativo,
             ramfs::Dono {
@@ -245,17 +260,22 @@ enum Montagem {
     Disco(Arc<ext2::Ext2>),
 }
 
-/// Um disco montado.
+/// Um disco montado, ou uma pasta de disco ligada em outro lugar.
 struct Montado {
     pasta: String,
+    /// O nome do disco (`disco1`), ou o caminho de onde veio a ligação.
     disco: String,
     fs: Arc<ext2::Ext2>,
+    /// A pasta do disco que aparece em `pasta` (vazio: o disco todo).
+    base: String,
+    ligacao: bool,
 }
 
 static MONTADOS: Trava<Vec<Montado>> = Trava::new(Vec::new());
 
 const MONTAGENS: &[(&str, Montagem)] = &[
     (PASTA_PROGRAMAS, Montagem::Tar),
+    (PASTA_PROGRAMAS_INICIAIS, Montagem::Tar),
     ("/info", Montagem::Info),
     ("/disp", Montagem::Disp),
 ];
@@ -266,26 +286,37 @@ fn dentro<'a>(absoluto: &'a str, ponto: &str) -> Option<&'a str> {
     (resto.is_empty() || resto.starts_with('/')).then_some(resto)
 }
 
-/// Qual sistema cuida do caminho absoluto, e o caminho dentro dele.
-fn resolver(absoluto: &str) -> (Montagem, &str) {
-    // Os discos montados primeiro, do ponto mais longo para o mais curto.
-    let mut melhor: Option<(usize, Arc<ext2::Ext2>)> = None;
+/// Qual sistema cuida do caminho absoluto, e o caminho dentro dele. Vale a
+/// montagem com o ponto mais longo.
+fn resolver(absoluto: &str) -> (Montagem, String) {
+    let mut melhor: Option<(usize, Arc<ext2::Ext2>, String)> = None;
+    // Os programas do initrd saem de `/sistema/atual/bin` quando uma geração
+    // do sistema instalado é ligada em `/sistema/atual`.
+    let mut atual_ligada = false;
     for m in MONTADOS.pegar().iter() {
-        if dentro(absoluto, &m.pasta).is_some()
-            && melhor.as_ref().is_none_or(|(n, _)| m.pasta.len() > *n)
+        atual_ligada |= m.pasta == "/sistema/atual" || m.pasta == PASTA_PROGRAMAS;
+        if let Some(resto) = dentro(absoluto, &m.pasta)
+            && melhor.as_ref().is_none_or(|(n, _, _)| m.pasta.len() > *n)
         {
-            melhor = Some((m.pasta.len(), m.fs.clone()));
+            let mut relativo = m.base.clone();
+            relativo.push_str(resto);
+            melhor = Some((m.pasta.len(), m.fs.clone(), relativo));
         }
-    }
-    if let Some((n, fs)) = melhor {
-        return (Montagem::Disco(fs), &absoluto[n..]);
     }
     for (ponto, montagem) in MONTAGENS {
-        if let Some(resto) = dentro(absoluto, ponto) {
-            return (montagem.clone(), resto);
+        if *ponto == PASTA_PROGRAMAS && atual_ligada {
+            continue;
+        }
+        if let Some(resto) = dentro(absoluto, ponto)
+            && melhor.as_ref().is_none_or(|(n, _, _)| ponto.len() > *n)
+        {
+            return (montagem.clone(), String::from(resto));
         }
     }
-    (Montagem::Ram, absoluto)
+    if let Some((_, fs, relativo)) = melhor {
+        return (Montagem::Disco(fs), relativo);
+    }
+    (Montagem::Ram, String::from(absoluto))
 }
 
 fn e_ponto_de_montagem(absoluto: &str) -> bool {
@@ -293,9 +324,14 @@ fn e_ponto_de_montagem(absoluto: &str) -> bool {
 }
 
 /// Monta o `ext2` de um disco na `pasta` (absoluta, já existente).
-/// `origem` é o nome do disco (`disco1`) ou `rotulo=<nome do volume>`.
+/// `origem` é o nome do disco (`disco1`), `rotulo=<nome do volume>` ou uma
+/// pasta (absoluta) de um disco já montado, que passa a aparecer também em
+/// `pasta`.
 pub fn montar(origem: &str, pasta: &str) -> Result<(), isize> {
     use crate::hal::armazenamento;
+    if origem.starts_with('/') {
+        return ligar_pasta(origem, pasta);
+    }
     let (nome, disco) = match origem.strip_prefix("rotulo=") {
         Some(rotulo) => armazenamento::listar()
             .into_iter()
@@ -334,6 +370,41 @@ pub fn montar(origem: &str, pasta: &str) -> Result<(), isize> {
         pasta: String::from(pasta),
         disco: nome,
         fs,
+        base: String::new(),
+        ligacao: false,
+    });
+    Ok(())
+}
+
+/// Liga a pasta `origem`, de um disco montado, em `pasta`. Uma ligação que
+/// já estava em `pasta` é trocada de uma vez (o `upa` troca assim a geração
+/// em `/sistema/atual`, sem um instante sem programas).
+fn ligar_pasta(origem: &str, pasta: &str) -> Result<(), isize> {
+    if !crate::proc::credenciais().raiz() {
+        return Err(erro::SEM_PERMISSAO);
+    }
+    let (montagem, base) = resolver(origem);
+    let Montagem::Disco(fs) = montagem else {
+        return Err(erro::NAO_SUPORTADO);
+    };
+    if !matches!(info(origem), Ok((tipo::PASTA, _))) || !matches!(info(pasta), Ok((tipo::PASTA, _)))
+    {
+        return Err(erro::NAO_E_PASTA);
+    }
+    let mut montados = MONTADOS.pegar();
+    match montados.iter().position(|m| m.pasta == pasta) {
+        Some(i) if montados[i].ligacao => {
+            montados.remove(i);
+        }
+        Some(_) => return Err(erro::JA_EXISTE),
+        None => {}
+    }
+    montados.push(Montado {
+        pasta: String::from(pasta),
+        disco: String::from(origem),
+        fs,
+        base: String::from(base.trim_end_matches('/')),
+        ligacao: true,
     });
     Ok(())
 }
@@ -355,9 +426,33 @@ pub fn desmontar(pasta: &str) -> Result<(), isize> {
     Ok(())
 }
 
+/// Cria `para` como outro nome do arquivo `de` (uma ligação, o `ln` sem
+/// `-s`). Os dois precisam estar no mesmo disco. Quem pede precisa poder
+/// criar na pasta de `para` e ser o dono de `de` (ou a raiz).
+pub fn ligar(de: &str, para: &str) -> Result<(), isize> {
+    let meta = conferir(de, 0)?;
+    if meta.tipo == tipo::PASTA {
+        return Err(erro::E_PASTA);
+    }
+    let c = crate::proc::credenciais();
+    if !c.raiz() && c.efetivo != meta.dono {
+        return Err(erro::SEM_PERMISSAO);
+    }
+    conferir_pai(para)?;
+    let ((ma, de), (mb, para)) = (resolver(de), resolver(para));
+    match ((ma, de.as_str()), (mb, para.as_str())) {
+        ((Montagem::Disco(a), de), (Montagem::Disco(b), para)) if Arc::ptr_eq(&a, &b) => {
+            a.ligar(de, para)
+        }
+        _ => Err(erro::NAO_SUPORTADO),
+    }
+}
+
 /// Um disco montado, para o `/info/montagens`.
 pub struct InfoMontagem {
+    /// O disco, ou a pasta de onde veio a ligação.
     pub disco: String,
+    pub ligacao: bool,
     pub pasta: String,
     pub rotulo: String,
     pub so_leitura: bool,
@@ -367,17 +462,18 @@ pub struct InfoMontagem {
 }
 
 pub fn montagens() -> Vec<InfoMontagem> {
-    let montados: Vec<(String, String, Arc<ext2::Ext2>)> = MONTADOS
+    let montados: Vec<(String, String, Arc<ext2::Ext2>, bool)> = MONTADOS
         .pegar()
         .iter()
-        .map(|m| (m.disco.clone(), m.pasta.clone(), m.fs.clone()))
+        .map(|m| (m.disco.clone(), m.pasta.clone(), m.fs.clone(), m.ligacao))
         .collect();
     montados
         .into_iter()
-        .map(|(disco, pasta, fs)| {
+        .map(|(disco, pasta, fs, ligacao)| {
             let (blocos, livres, bloco) = fs.espaco();
             InfoMontagem {
                 disco,
+                ligacao,
                 pasta,
                 rotulo: fs.rotulo.clone(),
                 so_leitura: fs.so_leitura,
@@ -439,6 +535,7 @@ pub fn iniciar() {
 pub fn info(absoluto: &str) -> Result<(u8, u64), isize> {
     conferir_caminho(absoluto)?;
     let (montagem, relativo) = resolver(absoluto);
+    let relativo = relativo.as_str();
     match montagem {
         Montagem::Ram => ramfs::info(relativo),
         Montagem::Tar => tarfs::info(PREFIXO_PROGRAMAS, relativo),
@@ -452,6 +549,7 @@ pub fn info(absoluto: &str) -> Result<(u8, u64), isize> {
 pub fn listar(absoluto: &str) -> Result<Vec<(u8, String)>, isize> {
     conferir(absoluto, LER)?;
     let (montagem, relativo) = resolver(absoluto);
+    let relativo = relativo.as_str();
     match montagem {
         Montagem::Ram => ramfs::listar(relativo),
         Montagem::Tar => tarfs::listar(PREFIXO_PROGRAMAS, relativo),
@@ -496,6 +594,7 @@ pub fn abrir(absoluto: &str, modo: usize) -> Result<Descritor, isize> {
 fn abrir_sem_conferir(absoluto: &str, modo: usize) -> Result<Descritor, isize> {
     let escrever = modo & (modo::ESCREVER | modo::ACRESCENTAR) != 0;
     let (montagem, relativo) = resolver(absoluto);
+    let relativo = relativo.as_str();
     let aberto = match montagem {
         Montagem::Ram => {
             if ramfs::info(relativo).is_ok_and(|(t, _)| t == tipo::PASTA) {
@@ -559,7 +658,8 @@ pub fn criar_pasta(absoluto: &str) -> Result<(), isize> {
         return Err(erro::JA_EXISTE);
     }
     conferir_pai(absoluto)?;
-    match resolver(absoluto) {
+    let (montagem, relativo) = resolver(absoluto);
+    match (montagem, relativo.as_str()) {
         (Montagem::Ram, relativo) => ramfs::criar_pasta(relativo),
         (Montagem::Disco(fs), relativo) => fs.criar_pasta(relativo),
         _ => Err(erro::SO_LEITURA),
@@ -574,7 +674,8 @@ pub fn remover(absoluto: &str) -> Result<(), isize> {
         return Err(erro::ARGUMENTO_INVALIDO);
     }
     conferir_pai(absoluto)?;
-    match resolver(absoluto) {
+    let (montagem, relativo) = resolver(absoluto);
+    match (montagem, relativo.as_str()) {
         (Montagem::Ram, relativo) => ramfs::remover(relativo),
         (Montagem::Disco(fs), relativo) => fs.remover(relativo),
         _ => Err(erro::SO_LEITURA),
@@ -587,7 +688,8 @@ pub fn renomear(de: &str, para: &str) -> Result<(), isize> {
     }
     conferir_pai(de)?;
     conferir_pai(para)?;
-    match (resolver(de), resolver(para)) {
+    let ((ma, de), (mb, para)) = (resolver(de), resolver(para));
+    match ((ma, de.as_str()), (mb, para.as_str())) {
         ((Montagem::Ram, de), (Montagem::Ram, para)) => ramfs::renomear(de, para),
         ((Montagem::Disco(a), de), (Montagem::Disco(b), para)) if Arc::ptr_eq(&a, &b) => {
             a.renomear(de, para)
@@ -626,7 +728,8 @@ pub fn ler_programa(absoluto: &str) -> Result<(Programa, Meta), isize> {
 }
 
 fn ler_programa_sem_conferir(absoluto: &str) -> Result<Programa, isize> {
-    match resolver(absoluto) {
+    let (montagem, relativo) = resolver(absoluto);
+    match (montagem, relativo.as_str()) {
         (Montagem::Tar, relativo) => tarfs::abrir(PREFIXO_PROGRAMAS, relativo)
             .map(Programa::Estatico)
             .map_err(|e| {

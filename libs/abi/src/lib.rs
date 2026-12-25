@@ -93,7 +93,9 @@ pub mod chamada {
     pub const REINICIAR: usize = 25;
     /// `montar(origem, tamanho_origem, pasta, tamanho_pasta)`: monta o
     /// `ext2` de um disco numa pasta. `origem` é o nome do disco
-    /// (`disco1`) ou `rotulo=<nome do volume>`.
+    /// (`disco1`), `rotulo=<nome do volume>` ou, desde a Etapa 8, uma pasta
+    /// (caminho absoluto) de um disco já montado, que passa a aparecer
+    /// também em `pasta` (como o `mount --bind`). Só a raiz.
     pub const MONTAR: usize = 26;
     /// `desmontar(pasta, tamanho_pasta)`.
     pub const DESMONTAR: usize = 27;
@@ -151,6 +153,11 @@ pub mod chamada {
     /// imprevisíveis o bastante para o sal de uma senha. Ainda não servem
     /// para chaves de criptografia.
     pub const ALEATORIO: usize = 39;
+    /// `ligar(de, tamanho_de, para, tamanho_para)`: cria `para` como outro
+    /// nome do arquivo `de` (o `ln` sem `-s`). Os dois no mesmo disco; quem
+    /// pede precisa ser o dono de `de` (ou a raiz) e poder criar na pasta
+    /// de `para`. É assim que o `upa` monta as gerações sem copiar.
+    pub const LIGAR: usize = 40;
 }
 
 /// Bits das permissões de um arquivo (`InfoArquivo::modo`), como no Unix:

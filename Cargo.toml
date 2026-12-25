@@ -5,6 +5,7 @@ members = [
     "libs/abi",
     "libs/libupaon",
     "libs/libcontas",
+    "libs/libupa",
     "sistema/farol",
     "sistema/mare",
     "sistema/base",
@@ -15,17 +16,25 @@ members = [
     "sistema/elevar",
     "sistema/senha",
     "sistema/contas",
+    "sistema/upa",
     "sistema/ola",
     "sistema/contar",
     "sistema/provas",
     "ferramentas/xtask",
     "ferramentas/ponte",
+    "ferramentas/upa-assinar",
 ]
 # O núcleo e os programas só compilam para os alvos sem sistema operacional
 # (aarch64-unknown-none-softfloat e x86_64-unknown-none), então `cargo build`
-# sem argumentos compila apenas as ferramentas (xtask e ponte). Use
+# sem argumentos compila apenas as ferramentas (xtask, ponte e upa-assinar)
+# e a libupa. Use
 # `cargo xtask compilar`.
-default-members = ["ferramentas/xtask", "ferramentas/ponte"]
+default-members = [
+    "ferramentas/xtask",
+    "ferramentas/ponte",
+    "ferramentas/upa-assinar",
+    "libs/libupa",
+]
 
 [workspace.package]
 version = "0.0.1"
@@ -41,4 +50,21 @@ debug = true
 opt-level = 3
 
 [profile.dev.package.blake2]
+opt-level = 3
+
+# A conferência dos pacotes (SHA-256, Ed25519 e zstd) também fica lenta sem
+# otimização dentro do QEMU.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+
+[profile.dev.package.ed25519-dalek]
+opt-level = 3
+
+[profile.dev.package.ruzstd]
+opt-level = 3
+
+[profile.dev.package.libupa]
 opt-level = 3

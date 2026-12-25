@@ -1,5 +1,7 @@
 # 4. Gerenciador de pacotes `upa`
 
+> Desde a Etapa 8, o formato, as assinaturas, as gerações e o repositório local deste documento existem. O que ficou diferente e o que falta estão no [documento de pacotes e gerações](14-pacotes-e-geracoes.md).
+
 O `upa` instala, atualiza e remove programas. O próprio sistema (núcleo, shell, comandos básicos) também é distribuído em pacotes, então atualizar o Upaon é o mesmo que atualizar qualquer programa.
 
 ## 4.1 O pacote `.upa`

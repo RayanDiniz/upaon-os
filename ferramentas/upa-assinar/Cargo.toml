@@ -1,0 +1,10 @@
+[package]
+name = "upa-assinar"
+description = "Gera as chaves e assina a lista de chaves e o índice dos repositórios de pacotes do Upaon"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+libupa = { path = "../../libs/libupa", features = ["criar"] }
+getrandom = "0.3"

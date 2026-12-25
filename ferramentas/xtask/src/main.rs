@@ -6,6 +6,7 @@ mod comandos;
 mod ext2;
 mod imagem;
 mod limine;
+mod pacotes;
 mod programas;
 mod qemu;
 mod tar;
@@ -25,8 +26,11 @@ Comandos:
   testar      Roda os testes e liga o Upaon no QEMU sem janela
               (as duas arquiteturas, se nenhuma for escolhida)
   verificar   Confere a formatação e roda o clippy
+  empacotar   Monta os pacotes .upa das receitas (pacotes/receitas), o índice
+              assinado e o disco do repositório local
+              (target/upaon/repositorio-<arq>.img); o compilar já faz isso
   disco-novo  Apaga o disco de dados do rodar (target/upaon/dados-<arq>.img)
-              e cria outro, vazio
+              e cria outro, vazio (o Upaon instala o sistema de novo)
   ajuda       Mostra esta mensagem
 ";
 
@@ -78,6 +82,13 @@ fn executar(args: &[String]) -> Result<(), String> {
             qemu::rodar(arq, &iso, &imagem::disco_de_dados(arq)?)
         }
         Some("testar") => comandos::testar(&escolhidas),
+        Some("empacotar") => {
+            for arq in escolhidas {
+                let disco = pacotes::empacotar(arq, opcoes.release)?;
+                println!("Repositório pronto: {}", disco.display());
+            }
+            Ok(())
+        }
         Some("disco-novo") => {
             for arq in escolhidas {
                 let caminho = imagem::disco_de_dados(arq)?;

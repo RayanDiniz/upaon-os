@@ -1,0 +1,7 @@
+# Receita do pacote elevar: como o cargo xtask empacotar monta o .upa.
+nome = "elevar"
+versao = "0.1.0"
+descricao = "Roda um comando como raiz, se /config/elevar.toml deixar"
+essencial = true
+programa = "elevar"
+

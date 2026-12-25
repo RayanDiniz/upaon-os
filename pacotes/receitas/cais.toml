@@ -1,0 +1,7 @@
+# Receita do pacote cais: como o cargo xtask empacotar monta o .upa.
+nome = "cais"
+versao = "0.1.0"
+descricao = "Recebe o ponte shell pela rede"
+essencial = true
+programa = "cais"
+

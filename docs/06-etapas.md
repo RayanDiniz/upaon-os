@@ -172,6 +172,22 @@ Ficou para depois:
 - O próprio sistema passa a ser instalado em pacotes.
 - **Marco:** instalar, remover e `upa voltar` funcionam a partir de um disco local; um pacote adulterado é recusado.
 
+Como ficou (detalhes no [documento de pacotes e gerações](14-pacotes-e-geracoes.md)):
+
+- `libs/libupa`: o formato `.upa` (tar com zstd e `MANIFESTO.toml`), o índice, a cadeia de assinaturas Ed25519 (a chave raiz assina a lista de chaves, uma chave de publicação assina o índice, o índice traz o SHA-256 de cada pacote) e um resolvedor de dependências simples. Roda no Upaon e no computador, com testes.
+- `upa lista`, `disponiveis`, `instalar`, `remover`, `geracoes`, `voltar` e `verificar`. Cada mudança monta uma geração em `/sistema/geracoes/<n>/` com ligações (o mesmo arquivo com outro nome) para `/pacotes/<nome>/<versão>/`, e troca a geração em uso de uma vez.
+- O núcleo ganhou as ligações no `ext2` (chamada 40, `ligar`), o renomear por cima de um arquivo e a ligação de pastas (`montar` com uma pasta como origem, como o `mount --bind`).
+- O disco de dados fica em `/disco`, com `usuarios`, `config`, `pacotes` e `sistema` ligadas nos lugares de sempre. As contas e senhas passaram a ficar depois de desligar.
+- No primeiro boot, o `farol` pede ao `upa` do initrd para instalar os pacotes essenciais do repositório local (o disco `upaon-pacotes`, em `/repositorio`). Os programas do initrd continuam em `/sistema/inicial/bin`.
+- `pacotes/receitas/`, `cargo xtask empacotar` (que o `compilar` já roda) e `ferramentas/upa-assinar`, com chaves de desenvolvimento em `target/upaon/chaves/`.
+- Os testes conferem o marco na partida 1 (instalar, remover, voltar, recusar o `exemplo-adulterado`) e a geração depois de desligar na partida 2.
+
+Ficou para depois:
+
+- O núcleo e o `farol` ainda vêm da imagem de boot; instalá-los por pacote vai com o gerenciador de boot (Etapa 9).
+- `upa limpar`, `buscar`, `info` e `atualizar`; as ações declaradas dos pacotes; a validade do índice com data (falta um relógio de verdade).
+- As chaves de verdade e o repositório pela internet (Etapa 9).
+
 ## Etapa 9 — Atualização pela internet
 
 - TLS 1.3 com uma biblioteca Rust que funcione sem sistema operacional, e certificados raiz embutidos.

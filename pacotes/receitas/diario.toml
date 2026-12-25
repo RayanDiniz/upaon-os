@@ -1,0 +1,7 @@
+# Receita do pacote diario: como o cargo xtask empacotar monta o .upa.
+nome = "diario"
+versao = "0.1.0"
+descricao = "Mostra os registros do núcleo e dos serviços"
+essencial = true
+programa = "diario"
+

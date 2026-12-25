@@ -63,6 +63,7 @@ A resposta é zero ou mais quando dá certo e negativa quando dá erro. No x86_6
 | 26 a 28 | discos e console | Ver as seções 11.5 e 11.7. |
 | 29 a 34 | rede | Ver a seção 12.5. |
 | 35 a 39 | usuários | Ver a seção 13.3. |
+| 40 | `ligar` | Ver a seção 14.2. |
 
 | Erro | Código | Quando |
 |---|---|---|

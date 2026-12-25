@@ -23,6 +23,7 @@ upaon-os/
 ├── libs/
 │   ├── abi/                 # números das chamadas e mapa da memória, iguais no núcleo e nos programas
 │   ├── libupaon/            # chamadas de sistema e base para os programas
+│   ├── libupa/              # formato dos pacotes .upa, assinaturas e dependências
 │   ├── libcontas/           # contas, grupos, senhas (Argon2) e o elevar.toml
 │   ├── libupa/              # leitura, conferência e instalação de pacotes .upa
 │   ├── libterminal/         # cores, edição de linha e tabelas no terminal
@@ -60,6 +61,7 @@ upaon-os/
 │   ├── xtask/               # compilar, montar a imagem, abrir o QEMU, testar
 │   ├── ponte/               # shell remoto e instalação num aparelho real (como o adb)
 │   └── upa-assinar/         # assinar pacotes e o índice do repositório
+├── pacotes/receitas/        # como montar cada pacote .upa (cargo xtask empacotar)
 └── .github/workflows/       # compilação, testes no QEMU e publicação de pacotes
 ```
 
@@ -112,7 +114,9 @@ O Upaon não segue a árvore do Linux (`/usr`, `/etc`, `/var`). A ideia é que c
 └── montar/                  # cartões SD e pendrives montados
 ```
 
-Desde a Etapa 4, uma parte disso já existe, na memória, e desde a Etapa 5 `/usuarios` fica no disco de dados (um `ext2`, montado pelo `farol`; ver o [documento de disco e editor](11-disco-e-editor.md)): `/sistema/atual/bin` com os programas do initrd, `/config/farol`, `/estado/diario` e `/estado/servicos`, `/temp`, `/usuarios`, `/raiz`, `/info` (com `diario`, `memoria`, `nucleo`, `tempo` e `processos/<pid>/{nome,estado,pai}`) e `/disp` (com `console` e `nulo`). O resto da raiz continua na memória até o sistema ser instalado no disco (Etapa 8). Ainda não há gerações: `/sistema/atual` é uma pasta comum. Detalhes no [documento de arquivos e shell](10-arquivos-e-shell.md).
+Desde a Etapa 4, uma parte disso já existe, na memória, e desde a Etapa 5 `/usuarios` fica no disco de dados (um `ext2`, montado pelo `farol`; ver o [documento de disco e editor](11-disco-e-editor.md)): `/sistema/atual/bin` com os programas do initrd, `/config/farol`, `/estado/diario` e `/estado/servicos`, `/temp`, `/usuarios`, `/raiz`, `/info` (com `diario`, `memoria`, `nucleo`, `tempo` e `processos/<pid>/{nome,estado,pai,usuario}`) e `/disp` (com `console` e `nulo`). Detalhes no [documento de arquivos e shell](10-arquivos-e-shell.md).
+
+Desde a Etapa 8, o sistema fica instalado no disco, com gerações de verdade: o disco de dados é montado em `/disco`, e as pastas `usuarios`, `config`, `pacotes` e `sistema` dele são ligadas em `/usuarios`, `/config`, `/pacotes` e `/sistema`; a geração em uso é ligada em `/sistema/atual`, e `/sistema/geracao` guarda o número dela (no lugar do link `atual -> geracoes/7` do desenho acima, porque o Upaon ainda não tem links simbólicos). `/estado`, `/temp` e `/raiz` continuam na memória. Detalhes no [documento de pacotes e gerações](14-pacotes-e-geracoes.md).
 
 ### Gerações: por que o sistema fica em `/sistema/geracoes`
 

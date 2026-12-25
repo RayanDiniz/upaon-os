@@ -189,10 +189,11 @@ pub fn renomear(de: &str, para: &str) -> Result<(), isize> {
         return Err(erro::ARGUMENTO_INVALIDO);
     }
     let mut raiz = RAIZ.pegar();
-    // Confere o destino antes de tirar a origem do lugar.
+    // Confere o destino antes de tirar a origem do lugar. Um arquivo que já
+    // está lá é trocado, como no Unix; uma pasta, não.
     {
         let (pasta, nome) = pasta_e_nome(&mut raiz, para)?;
-        if pasta.contains_key(nome) {
+        if matches!(pasta.get(nome), Some(No::Pasta(..))) {
             return Err(erro::JA_EXISTE);
         }
     }

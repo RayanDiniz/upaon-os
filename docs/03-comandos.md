@@ -12,7 +12,7 @@ Regra dos nomes: tudo tem nome em português. Os comandos básicos também atend
 | `login` | Pede usuário e senha e abre o shell da conta (existe desde a Etapa 7). | 7 |
 | `mare` | O shell. Lê comandos, roda programas, liga a saída de um na entrada de outro e roda scripts. | 4 |
 | `base` | Um binário só com os comandos básicos da seção 3.3. Cada comando é um link para ele, como no BusyBox. Isso economiza trabalho e espaço no começo. | 4 |
-| `upa` | Gerenciador de pacotes. Detalhes no [documento de pacotes](04-pacotes.md). | 8 |
+| `upa` | Gerenciador de pacotes (existe desde a Etapa 8). Detalhes no [documento de pacotes](04-pacotes.md). | 8 |
 | `diario` | Guarda e mostra os registros de eventos do núcleo e dos serviços. | 4 |
 | `vitral` | Compositor gráfico: junta as telas dos apps e manda para a tela. | 10 |
 | `entrada` | Transforma toque, botões e controle remoto em eventos comuns para os apps. | 10 |
@@ -96,6 +96,8 @@ Os que já existem (Etapa 4) estão na seção 10.7. Os outros entram conforme f
 ## 3.4 Ferramentas próprias do Upaon
 
 ### `upa` — pacotes (Etapa 8)
+
+Desde a Etapa 8 existem `upa lista`, `disponiveis`, `instalar`, `remover`, `geracoes`, `voltar` e `verificar`, com um repositório local; os outros vêm com o repositório na internet. Detalhes na [seção 14.4](14-pacotes-e-geracoes.md#144-o-upa).
 
 | Comando | O que faz |
 |---|---|

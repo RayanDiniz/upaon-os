@@ -39,6 +39,7 @@ pub fn compilar_nucleo(arq: Arq, release: bool) -> Result<PathBuf, String> {
 pub fn gerar(arq: Arq, release: bool) -> Result<PathBuf, String> {
     let nucleo = compilar_nucleo(arq, release)?;
     let initrd = programas::gerar_initrd(arq, release)?;
+    crate::pacotes::empacotar_compilados(arq, &programas::pasta_compilados(arq, release))?;
     let limine = limine::preparar()?;
 
     let saida = caminhos::saida();

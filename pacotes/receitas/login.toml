@@ -1,0 +1,7 @@
+# Receita do pacote login: como o cargo xtask empacotar monta o .upa.
+nome = "login"
+versao = "0.1.0"
+descricao = "Pede usuário e senha e abre o shell da conta"
+essencial = true
+programa = "login"
+

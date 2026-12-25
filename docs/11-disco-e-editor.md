@@ -1,6 +1,6 @@
 # 11. Disco, ext2 e o editor
 
-Desde a Etapa 5, o Upaon guarda arquivos num disco: o que se grava em `/usuarios` continua lá depois de desligar. Este documento descreve o caminho do disco até o arquivo (PCI, virtio, a camada de armazenamento e o `ext2`), como os discos são montados e o editor `editar`.
+Desde a Etapa 5, o Upaon guarda arquivos num disco: o que se grava em `/usuarios` continua lá depois de desligar. Desde a Etapa 8, o disco é montado em `/disco`, e `/usuarios` é uma pasta dele ligada no lugar de sempre, junto com `/config`, `/pacotes` e `/sistema` ([documento de pacotes e gerações](14-pacotes-e-geracoes.md)). Este documento descreve o caminho do disco até o arquivo (PCI, virtio, a camada de armazenamento e o `ext2`), como os discos são montados e o editor `editar`.
 
 ## 11.1 Do disco ao arquivo
 
@@ -50,7 +50,7 @@ O `cargo xtask testar` confere o disco com o `e2fsck` do Linux depois de o Upaon
 
 | Chamada | O que faz |
 |---|---|
-| 26 `montar(origem, tamanho, pasta, tamanho)` | Monta o `ext2` de um disco numa pasta que já existe. `origem` é `disco1` ou `rotulo=<nome do volume>`. |
+| 26 `montar(origem, tamanho, pasta, tamanho)` | Monta o `ext2` de um disco numa pasta que já existe. `origem` é `disco1`, `rotulo=<nome do volume>` ou, desde a Etapa 8, uma pasta de um disco montado (uma ligação, como o `mount --bind`). |
 | 27 `desmontar(pasta, tamanho)` | Desmonta. |
 
 | Comando | Atalho | O que faz |
@@ -62,8 +62,11 @@ O `cargo xtask testar` confere o disco com o `e2fsck` do Linux depois de o Upaon
 No boot, o `farol` monta os discos de `/config/montagens.toml`, uma linha por disco, pelo rótulo:
 
 ```toml
-upaon-dados = "/usuarios"
+upaon-dados = "/disco"
+upaon-pacotes = "/repositorio"
 ```
+
+(Até a Etapa 7, `upaon-dados` era montado direto em `/usuarios`.)
 
 Se o disco não existir, o `farol` avisa e o sistema continua, com a pasta só na memória.
 
@@ -76,6 +79,8 @@ O `xtask` cria o disco de dados sozinho, com um `ext2` vazio de 32 MiB chamado `
 - `cargo xtask rodar` usa `target/upaon/dados-<arq>.img`, que fica de uma vez para a outra;
 - `cargo xtask disco-novo` apaga esse disco e cria outro, vazio;
 - `cargo xtask testar` usa um disco novo a cada vez (`dados-teste-<arq>.img`).
+
+Desde a Etapa 8, o QEMU recebe também o disco do repositório de pacotes, `target/upaon/repositorio-<arq>.img` (volume `upaon-pacotes`, só leitura), que o `xtask` monta com os arquivos dentro.
 
 O disco entra no QEMU como `virtio-blk-pci` nas duas arquiteturas. Para ver o que tem nele pelo Linux: `debugfs -R "ls -l /" target/upaon/dados-x86_64.img`.
 

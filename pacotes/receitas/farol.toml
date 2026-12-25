@@ -1,0 +1,7 @@
+# Receita do pacote farol: como o cargo xtask empacotar monta o .upa.
+nome = "farol"
+versao = "0.1.0"
+descricao = "Primeiro processo do sistema e gerenciador de serviços"
+essencial = true
+programa = "farol"
+

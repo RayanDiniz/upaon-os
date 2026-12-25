@@ -28,47 +28,95 @@ fn marcar(mapa: &mut [u8], de: usize, ate: usize) {
     }
 }
 
-/// Uma entrada de pasta: inode, tamanho do registro, nome e tipo (2 = pasta).
-fn entrada(b: &mut [u8], i: usize, inode: u32, registro: u16, nome: &str) {
-    u32_em(b, i, inode);
-    u16_em(b, i + 4, registro);
-    b[i + 6] = nome.len() as u8;
-    b[i + 7] = 2;
-    b[i + 8..i + 8 + nome.len()].copy_from_slice(nome.as_bytes());
-}
-
-/// Uma pasta de um bloco.
-fn inode_pasta(b: &mut [u8], i: usize, modo: u16, ligacoes: u16, bloco: u32) {
-    u16_em(b, i, modo);
-    u32_em(b, i + 4, BLOCO as u32);
-    u16_em(b, i + 26, ligacoes);
-    u32_em(b, i + 28, (BLOCO / 512) as u32);
-    u32_em(b, i + 40, bloco);
-}
-
-/// Monta a imagem com `mib` MiB (de 1 a 128).
+/// Monta a imagem do disco de dados, vazia, com `mib` MiB (de 1 a 128).
 pub fn criar(mib: usize) -> Result<Vec<u8>, String> {
+    criar_com(mib, ROTULO, &[])
+}
+
+/// Um arquivo ou pasta da imagem, enquanto ela é montada.
+enum No {
+    Arquivo(Vec<u8>),
+    Pasta(std::collections::BTreeMap<String, No>),
+}
+
+/// Monta a imagem com `mib` MiB (de 1 a 128), o nome de volume `rotulo` e
+/// os arquivos (caminho com `/`, dados). As pastas saem dos caminhos.
+/// Arquivos com até 4 MiB e pastas de um bloco (umas 100 entradas) bastam
+/// para o repositório local de pacotes.
+pub fn criar_com(
+    mib: usize,
+    rotulo: &str,
+    arquivos: &[(String, Vec<u8>)],
+) -> Result<Vec<u8>, String> {
     if !(1..=128).contains(&mib) {
-        return Err(format!(
-            "o disco de dados tem de ter de 1 a 128 MiB, não {mib}"
-        ));
+        return Err(format!("o disco tem de ter de 1 a 128 MiB, não {mib}"));
+    }
+    if rotulo.len() > 16 {
+        return Err(format!("nome de volume longo demais: {rotulo}"));
     }
     let blocos = mib * 1024 * 1024 / BLOCO;
     let inodes = (blocos / 4).next_multiple_of(8).min(BLOCO * 8);
     let blocos_tabela = (inodes * TAMANHO_INODE).div_ceil(BLOCO);
     // Bloco 0: superbloco. 1: descritores de grupo. 2 e 3: mapas de bits.
     let tabela = 4;
-    let bloco_raiz = tabela + blocos_tabela;
-    let bloco_perdidos = bloco_raiz + 1;
-    let usados = bloco_perdidos + 1;
-    let mut img = vec![0u8; blocos * BLOCO];
+    let mut d = Disco {
+        img: vec![0u8; blocos * BLOCO],
+        tabela,
+        proximo_bloco: tabela + blocos_tabela,
+        proximo_inode: PRIMEIRO_INODE + 1,
+        blocos,
+        inodes,
+        pastas: 0,
+    };
+
+    let mut raiz = std::collections::BTreeMap::new();
+    for (caminho, dados) in arquivos {
+        let partes: Vec<&str> = caminho.split('/').collect();
+        if partes.iter().any(|p| p.is_empty() || p.len() > 255) {
+            return Err(format!("caminho inválido para o disco: {caminho}"));
+        }
+        let mut pasta = &mut raiz;
+        for parte in &partes[..partes.len() - 1] {
+            let no = pasta
+                .entry(parte.to_string())
+                .or_insert_with(|| No::Pasta(Default::default()));
+            pasta = match no {
+                No::Pasta(p) => p,
+                No::Arquivo(_) => return Err(format!("{parte} é arquivo e pasta em {caminho}")),
+            };
+        }
+        pasta.insert(
+            partes[partes.len() - 1].to_string(),
+            No::Arquivo(dados.clone()),
+        );
+    }
+
+    // lost+found primeiro, como o mke2fs; depois a raiz com o resto.
+    d.pasta(INODE_PERDIDOS, INODE_RAIZ, 0o40700, &[])?;
+    let mut entradas = vec![(INODE_PERDIDOS, "lost+found".to_string(), 2u8)];
+    let mut subpastas = 1;
+    for (nome, no) in &raiz {
+        let (inode, tipo) = d.gravar(no, INODE_RAIZ)?;
+        subpastas += (tipo == 2) as u16;
+        entradas.push((inode, nome.clone(), tipo));
+    }
+    let entradas: Vec<(u32, &str, u8)> = entradas
+        .iter()
+        .map(|(i, n, t)| (*i, n.as_str(), *t))
+        .collect();
+    d.pasta_com_ligacoes(INODE_RAIZ, INODE_RAIZ, 0o40755, &entradas, 2 + subpastas)?;
+
+    let usados = d.proximo_bloco;
+    let inodes_usados = d.proximo_inode as usize - 1;
+    let pastas = d.pastas;
+    let mut img = d.img;
 
     // Superbloco, a 1024 bytes do início.
     let s = &mut img[1024..2048];
     u32_em(s, 0, inodes as u32);
     u32_em(s, 4, blocos as u32);
     u32_em(s, 12, (blocos - usados) as u32);
-    u32_em(s, 16, inodes as u32 - PRIMEIRO_INODE);
+    u32_em(s, 16, (inodes - inodes_usados) as u32);
     u32_em(s, 20, 0); // primeiro bloco de dados (0 com blocos de 4 KiB)
     u32_em(s, 24, 2); // 1024 << 2 = 4096
     u32_em(s, 28, 2);
@@ -85,7 +133,7 @@ pub fn criar(mib: usize) -> Result<Vec<u8>, String> {
     u32_em(s, 96, 0x2); // entradas de pasta com o tipo
     // Identificador fixo, para a imagem sair sempre igual.
     s[104..120].copy_from_slice(b"Upaon-ZinidTech!");
-    s[120..120 + ROTULO.len()].copy_from_slice(ROTULO.as_bytes());
+    s[120..120 + rotulo.len()].copy_from_slice(rotulo.as_bytes());
 
     // Descritor do único grupo.
     let g = &mut img[BLOCO..BLOCO + 32];
@@ -93,40 +141,156 @@ pub fn criar(mib: usize) -> Result<Vec<u8>, String> {
     u32_em(g, 4, 3);
     u32_em(g, 8, tabela as u32);
     u16_em(g, 12, (blocos - usados) as u16);
-    u16_em(g, 14, (inodes - PRIMEIRO_INODE as usize) as u16);
-    u16_em(g, 16, 2); // pastas: a raiz e lost+found
+    u16_em(g, 14, (inodes - inodes_usados) as u16);
+    u16_em(g, 16, pastas);
 
     // Mapas de bits. Os bits depois do fim do disco ficam marcados.
     marcar(&mut img[2 * BLOCO..3 * BLOCO], 0, usados);
     marcar(&mut img[2 * BLOCO..3 * BLOCO], blocos, BLOCO * 8);
-    marcar(&mut img[3 * BLOCO..4 * BLOCO], 0, PRIMEIRO_INODE as usize);
+    marcar(&mut img[3 * BLOCO..4 * BLOCO], 0, inodes_usados);
     marcar(&mut img[3 * BLOCO..4 * BLOCO], inodes, BLOCO * 8);
-
-    // Inodes da raiz e de lost+found.
-    let em_tabela = |inode: u32| tabela * BLOCO + (inode as usize - 1) * TAMANHO_INODE;
-    inode_pasta(
-        &mut img,
-        em_tabela(INODE_RAIZ),
-        0o40755,
-        3,
-        bloco_raiz as u32,
-    );
-    inode_pasta(
-        &mut img,
-        em_tabela(INODE_PERDIDOS),
-        0o40700,
-        2,
-        bloco_perdidos as u32,
-    );
-
-    let r = &mut img[bloco_raiz * BLOCO..(bloco_raiz + 1) * BLOCO];
-    entrada(r, 0, INODE_RAIZ, 12, ".");
-    entrada(r, 12, INODE_RAIZ, 12, "..");
-    entrada(r, 24, INODE_PERDIDOS, (BLOCO - 24) as u16, "lost+found");
-    let p = &mut img[bloco_perdidos * BLOCO..(bloco_perdidos + 1) * BLOCO];
-    entrada(p, 0, INODE_PERDIDOS, 12, ".");
-    entrada(p, 12, INODE_RAIZ, (BLOCO - 12) as u16, "..");
     Ok(img)
+}
+
+struct Disco {
+    img: Vec<u8>,
+    tabela: usize,
+    proximo_bloco: usize,
+    proximo_inode: u32,
+    blocos: usize,
+    inodes: usize,
+    pastas: u16,
+}
+
+impl Disco {
+    fn bloco(&mut self) -> Result<usize, String> {
+        if self.proximo_bloco >= self.blocos {
+            return Err("os arquivos não cabem no disco".into());
+        }
+        self.proximo_bloco += 1;
+        Ok(self.proximo_bloco - 1)
+    }
+
+    fn inode(&mut self) -> Result<u32, String> {
+        if self.proximo_inode as usize > self.inodes {
+            return Err("arquivos demais para o disco".into());
+        }
+        self.proximo_inode += 1;
+        Ok(self.proximo_inode - 1)
+    }
+
+    fn em_tabela(&self, inode: u32) -> usize {
+        self.tabela * BLOCO + (inode as usize - 1) * TAMANHO_INODE
+    }
+
+    /// Grava um arquivo ou uma pasta (com o que tem dentro) e devolve o
+    /// inode e o tipo da entrada de pasta (1 arquivo, 2 pasta).
+    fn gravar(&mut self, no: &No, pai: u32) -> Result<(u32, u8), String> {
+        let inode = self.inode()?;
+        match no {
+            No::Arquivo(dados) => {
+                self.arquivo(inode, dados)?;
+                Ok((inode, 1))
+            }
+            No::Pasta(filhos) => {
+                let mut entradas = Vec::new();
+                let mut subpastas = 0;
+                for (nome, filho) in filhos {
+                    let (i, t) = self.gravar(filho, inode)?;
+                    subpastas += (t == 2) as u16;
+                    entradas.push((i, nome.as_str(), t));
+                }
+                self.pasta_com_ligacoes(inode, pai, 0o40755, &entradas, 2 + subpastas)?;
+                Ok((inode, 2))
+            }
+        }
+    }
+
+    fn arquivo(&mut self, inode: u32, dados: &[u8]) -> Result<(), String> {
+        let n = dados.len().div_ceil(BLOCO);
+        let por_bloco = BLOCO / 4;
+        if n > 12 + por_bloco {
+            return Err(format!(
+                "arquivo grande demais para o disco: {} bytes",
+                dados.len()
+            ));
+        }
+        let mut lista = Vec::with_capacity(n);
+        for pedaco in dados.chunks(BLOCO) {
+            let b = self.bloco()?;
+            self.img[b * BLOCO..b * BLOCO + pedaco.len()].copy_from_slice(pedaco);
+            lista.push(b as u32);
+        }
+        let mut setores = n * (BLOCO / 512);
+        let i = self.em_tabela(inode);
+        u16_em(&mut self.img, i, 0o100644);
+        u32_em(&mut self.img, i + 4, dados.len() as u32);
+        u16_em(&mut self.img, i + 26, 1);
+        for (k, b) in lista.iter().take(12).enumerate() {
+            u32_em(&mut self.img, i + 40 + 4 * k, *b);
+        }
+        if n > 12 {
+            let indireto = self.bloco()?;
+            for (k, b) in lista[12..].iter().enumerate() {
+                u32_em(&mut self.img, indireto * BLOCO + 4 * k, *b);
+            }
+            u32_em(&mut self.img, i + 40 + 4 * 12, indireto as u32);
+            setores += BLOCO / 512;
+        }
+        u32_em(&mut self.img, i + 28, setores as u32);
+        Ok(())
+    }
+
+    fn pasta(
+        &mut self,
+        inode: u32,
+        pai: u32,
+        modo: u16,
+        entradas: &[(u32, &str, u8)],
+    ) -> Result<(), String> {
+        self.pasta_com_ligacoes(inode, pai, modo, entradas, 2)
+    }
+
+    /// Uma pasta de um bloco, com "." e "..".
+    fn pasta_com_ligacoes(
+        &mut self,
+        inode: u32,
+        pai: u32,
+        modo: u16,
+        entradas: &[(u32, &str, u8)],
+        ligacoes: u16,
+    ) -> Result<(), String> {
+        let b = self.bloco()?;
+        let mut todas = vec![(inode, ".", 2u8), (pai, "..", 2u8)];
+        todas.extend_from_slice(entradas);
+        let mut pos = 0;
+        for (k, (numero, nome, tipo)) in todas.iter().enumerate() {
+            let tamanho = (8 + nome.len()).next_multiple_of(4);
+            let registro = if k == todas.len() - 1 {
+                BLOCO - pos
+            } else {
+                tamanho
+            };
+            if pos + tamanho > BLOCO {
+                return Err("uma pasta do disco tem entradas demais".into());
+            }
+            let r = &mut self.img[b * BLOCO..(b + 1) * BLOCO];
+            u32_em(r, pos, *numero);
+            u16_em(r, pos + 4, registro as u16);
+            r[pos + 6] = nome.len() as u8;
+            r[pos + 7] = *tipo;
+            r[pos + 8..pos + 8 + nome.len()].copy_from_slice(nome.as_bytes());
+            pos += registro;
+        }
+        let i = self.em_tabela(inode);
+        u16_em(&mut self.img, i, modo);
+        u32_em(&mut self.img, i + 4, BLOCO as u32);
+        u16_em(&mut self.img, i + 26, ligacoes);
+        u32_em(&mut self.img, i + 28, (BLOCO / 512) as u32);
+        u32_em(&mut self.img, i + 40, b as u32);
+        self.pastas += 1;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -148,6 +312,20 @@ mod testes {
     }
 
     #[test]
+    fn com_arquivos_e2fsck_aceita() {
+        let arquivos = vec![
+            ("x86_64/indice.toml".to_string(), b"versao = 1\n".to_vec()),
+            (
+                "x86_64/grande.upa".to_string(),
+                (0..200_000u32).map(|i| i as u8).collect(),
+            ),
+            ("leia.txt".to_string(), Vec::new()),
+        ];
+        let img = criar_com(8, "upaon-pacotes", &arquivos).unwrap();
+        conferir_com_e2fsck(&img);
+    }
+
+    #[test]
     fn recusa_tamanho_errado() {
         assert!(criar(0).is_err());
         assert!(criar(200).is_err());
@@ -162,8 +340,22 @@ mod testes {
         if !saida.status.success() {
             return;
         }
-        let caminho = std::env::temp_dir().join(format!("upaon-ext2-{}.img", std::process::id()));
-        std::fs::write(&caminho, criar(32).unwrap()).unwrap();
+        conferir_com_e2fsck(&criar(32).unwrap());
+    }
+
+    fn conferir_com_e2fsck(img: &[u8]) {
+        let Ok(saida) = std::process::Command::new("e2fsck").arg("-V").output() else {
+            return;
+        };
+        if !saida.status.success() {
+            return;
+        }
+        let caminho = std::env::temp_dir().join(format!(
+            "upaon-ext2-{}-{}.img",
+            std::process::id(),
+            img.len()
+        ));
+        std::fs::write(&caminho, img).unwrap();
         let resultado = std::process::Command::new("e2fsck")
             .args(["-f", "-n"])
             .arg(&caminho)

@@ -1,0 +1,19 @@
+[package]
+name = "libupa"
+description = "Formato dos pacotes .upa do Upaon: manifesto, índice, assinatura e resolução de dependências"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+bench = false
+
+[features]
+# Montar pacotes e assinar índices: usado no computador (xtask e upa-assinar).
+criar = []
+
+[dependencies]
+# Sem SIMD: os alvos do Upaon compilam sem SSE nem NEON.
+sha2 = { version = "0.10", default-features = false, features = ["force-soft"] }
+ed25519-dalek = { version = "2", default-features = false }
+ruzstd = { version = "0.8", default-features = false }

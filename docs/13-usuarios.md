@@ -21,7 +21,7 @@ grupo.upaon = "1000"
 
 **A conta de teste.** As imagens de desenvolvimento vêm com a conta `upaon`, senha `upaon`, no grupo `admin`. Enquanto essa senha não muda, o `login` mostra um aviso na tela. Troque com `senha`.
 
-**Por enquanto, as contas ficam na memória.** O `/config` ainda vem do initrd a cada boot, então o que `contas` e `senha` mudam vale até desligar. As pastas pessoais ficam no disco e continuam lá. O sistema instalado no disco, que guarda o `/config`, vem com os pacotes (Etapa 8).
+**As contas ficam no disco desde a Etapa 8.** Na Etapa 7, o `/config` vinha do initrd a cada boot, e o que `contas` e `senha` mudavam valia até desligar. Agora o `farol` copia o `/config` para o disco no primeiro boot e liga a cópia em `/config` ([seção 14.1](14-pacotes-e-geracoes.md#141-o-disco-do-sistema)).
 
 ## 13.2 Permissões no núcleo
 
@@ -104,7 +104,6 @@ O marco da Etapa 7 está nas partidas 1 e 3 do `cargo xtask testar`:
 
 ## 13.7 Ficou para depois
 
-- Guardar as contas no disco, com o sistema instalado (Etapa 8).
 - Contas próprias para os serviços do `farol` (hoje todos são da raiz) e capacidades, para dar a um programa só o poder que ele precisa.
 - O `ponte shell` sem criptografia: a senha passa aberta pela rede. Dentro do QEMU ela não sai do computador; para aparelhos de verdade, entra TLS na Etapa 9.
 - O bit "sticky" do `/temp` (cada um apagar só o que é seu), permissões padrão por conta (`umask`), e o nome da conta no prompt do `mare`.

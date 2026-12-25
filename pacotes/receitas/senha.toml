@@ -1,0 +1,7 @@
+# Receita do pacote senha: como o cargo xtask empacotar monta o .upa.
+nome = "senha"
+versao = "0.1.0"
+descricao = "Troca a senha"
+essencial = true
+programa = "senha"
+
