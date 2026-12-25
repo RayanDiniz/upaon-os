@@ -246,6 +246,8 @@ Ficou para depois:
 
 ## Etapa 15 — Apps de terceiros
 
+Este é o caminho dos apps próprios do Upaon. O outro caminho, rodar programas abertos que já existem, entra na Etapa 21; os dois ficam (decisão do Rayan em 25/12/2026).
+
 - SDK para criar apps do Upaon, com modelo de app e manifesto de permissões.
 - Pedido e retirada de permissões pela interface.
 - Loja de apps como interface gráfica do `upa`.
@@ -288,9 +290,9 @@ Ficou para depois:
 
 ## Etapa 21 — Desktop para criar: vídeo, jogos e office
 
-O Desktop é a edição mais completa (seção 7.1 das [plataformas](07-plataformas.md#desktop-a-mais-completa-e-a-mais-difícil)). Esta etapa depende da decisão em aberto sobre portar programas existentes; o texto abaixo segue a sugestão de portar.
+O Desktop é a edição mais completa (seção 7.1 das [plataformas](07-plataformas.md#desktop-a-mais-completa-e-a-mais-difícil)). O Upaon segue os dois caminhos ao mesmo tempo (decisão do Rayan em 25/12/2026): os apps próprios, feitos com a `libtela` e o SDK e instalados pela loja, entram nas Etapas 11, 12 e 15; os programas abertos que já existem entram aqui, por uma camada que imita o jeito Unix (e Linux) de chamar o sistema. Os dois convivem no mesmo Desktop, e o usuário escolhe qual usar.
 
-- Camada de compatibilidade POSIX completa (arquivos, processos, sinais, threads, memória compartilhada, sockets) e uma ponte do `vitral` para os programas desenhados com SDL, e depois com Qt e GTK.
+- Camada de compatibilidade POSIX completa, numa libc própria por cima das chamadas de sistema do Upaon (como o relibc do Redox OS), com o mesmo isolamento e as mesmas permissões dos apps próprios (arquivos, processos, sinais, threads, memória compartilhada, sockets) e uma ponte do `vitral` para os programas desenhados com SDL, e depois com Qt e GTK.
 - Programas portados, nesta ordem: Git, FFmpeg (vídeo e áudio), Godot (jogos), Blender (3D e edição de vídeo), LibreOffice (office).
 - Áudio com pouco atraso e vários canais; impressão.
 - **Marco:** no Desktop do Upaon num PC com GPU Intel, um vídeo é cortado e exportado, um projeto do Godot roda e um `.docx` é aberto, editado e salvo.
@@ -304,6 +306,7 @@ Mini PC x86_64 na TV, TV box Amlogic, Wi-Fi e Bluetooth nos aparelhos reais, câ
 (Decidido em 25/12/2026: os comandos básicos têm nome em português, e os nomes do Unix ficam como atalhos, para tutoriais e hábitos de quem vem do Linux continuarem servindo.)
 
 - **Licença do código.** Sugestão: MIT ou Apache-2.0, as mais comuns em Rust. Enquanto não houver licença, ninguém pode reutilizar o código legalmente.
-- **Programas existentes no Desktop.** Para editar vídeo, criar jogos e trabalhar com office, a sugestão é uma camada de compatibilidade POSIX que deixe portar programas abertos (FFmpeg, Godot, Blender, LibreOffice). A outra opção é só apps próprios do Upaon, mais simples de manter, mas que levariam muitos anos para chegar perto desses programas. A escolha decide a Etapa 21.
 
 (Decidido em 25/12/2026: a ordem das edições é Desktop, Móvel e TV. O Desktop vem primeiro, no computador, já com periféricos diferentes, como monitor touchscreen. Tablet e Relógio continuam depois. O PinePhone é o primeiro aparelho ARM real, sem uma placa de passagem antes; o Raspberry Pi vem com a TV.)
+
+(Decidido em 25/12/2026: o Desktop terá as duas opções. Os apps próprios do Upaon, feitos com a `libtela` e o SDK e instalados pela loja, entram nas Etapas 11, 12 e 15. Os programas abertos que já existem, como FFmpeg, Godot, Blender e LibreOffice, rodam por uma camada que imita o jeito Unix e Linux de chamar o sistema, na Etapa 21, depois da biblioteca padrão do Rust e da libc na Etapa 20.)
