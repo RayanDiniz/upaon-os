@@ -1,5 +1,9 @@
 //! Compila o núcleo e os programas e monta a imagem de boot
 //! `upaon-<arq>.iso` (UEFI), com o núcleo e o initrd.
+//!
+//! Monta também `upaon-<arq>-monitor.iso`, igual, mas que já inicia na
+//! segunda entrada do menu (o monitor do núcleo, sem o farol). Os testes
+//! automáticos usam essa para os testes do núcleo e a tela de erro.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -64,6 +68,26 @@ pub fn gerar(arq: Arq, release: bool) -> Result<PathBuf, String> {
     )?;
 
     let iso = saida.join(format!("upaon-{arq}.iso"));
+    montar_iso(&raiz_iso, &iso)?;
+
+    let conf = fs::read_to_string(caminhos::raiz().join("imagem/limine.conf"))
+        .map_err(|e| format!("lendo imagem/limine.conf: {e}"))?;
+    fs::write(
+        raiz_iso.join("boot/limine/limine.conf"),
+        format!("default_entry: 2\n{conf}"),
+    )
+    .map_err(|e| format!("gravando o limine.conf do monitor: {e}"))?;
+    montar_iso(&raiz_iso, &iso_monitor(arq))?;
+    Ok(iso)
+}
+
+/// A imagem que inicia direto no monitor do núcleo (gerada junto com a
+/// principal por `gerar`).
+pub fn iso_monitor(arq: Arq) -> PathBuf {
+    caminhos::saida().join(format!("upaon-{arq}-monitor.iso"))
+}
+
+fn montar_iso(raiz_iso: &Path, iso: &Path) -> Result<(), String> {
     executar(
         Command::new("xorriso")
             .args(["-as", "mkisofs", "-quiet", "-R", "-r", "-J", "-hfsplus"])
@@ -74,14 +98,14 @@ pub fn gerar(arq: Arq, release: bool) -> Result<PathBuf, String> {
                 "--efi-boot-image",
                 "--protective-msdos-label",
             ])
-            .arg(&raiz_iso)
+            .arg(raiz_iso)
             .arg("-o")
-            .arg(&iso),
+            .arg(iso),
     )
     .map_err(|e| {
         format!("{e}\nO xorriso está instalado? (apt install xorriso / brew install xorriso)")
     })?;
-    Ok(iso)
+    Ok(())
 }
 
 fn copiar(de: &Path, para: &Path) -> Result<(), String> {

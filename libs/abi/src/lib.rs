@@ -3,7 +3,7 @@
 //!
 //! O núcleo e a `libupaon` usam este mesmo pacote, então os dois lados
 //! nunca discordam de um número. A descrição de cada chamada está em
-//! `docs/09-processos.md`.
+//! `docs/09-processos.md` e `docs/10-arquivos-e-shell.md`.
 
 #![no_std]
 
@@ -30,6 +30,94 @@ pub mod chamada {
     pub const INFO_SISTEMA: usize = 5;
     /// `ceder()`: passa a vez para o próximo processo.
     pub const CEDER: usize = 6;
+    /// `abrir(caminho, tamanho_caminho, modo)`: abre um arquivo, uma pasta
+    /// ou um dispositivo. `modo` junta os bits de `crate::modo`. Devolve o
+    /// descritor.
+    pub const ABRIR: usize = 7;
+    /// `ler(descritor, endereco, tamanho)`: lê até `tamanho` bytes. Devolve
+    /// quantos leu; 0 é o fim. Do console e de um canal, espera chegar algo.
+    pub const LER: usize = 8;
+    /// `fechar(descritor)`.
+    pub const FECHAR: usize = 9;
+    /// `posicionar(descritor, deslocamento, de_onde)`: muda onde a próxima
+    /// leitura ou escrita acontece. `de_onde`: 0 = início, 1 = posição
+    /// atual, 2 = fim. Devolve a posição nova.
+    pub const POSICIONAR: usize = 10;
+    /// `info_arquivo(caminho, tamanho_caminho, info)`: preenche um
+    /// `InfoArquivo` no endereço `info`.
+    pub const INFO_ARQUIVO: usize = 11;
+    /// `listar_pasta(caminho, tamanho_caminho, endereco, tamanho)`: escreve
+    /// as entradas da pasta, cada uma como um byte de tipo (`crate::tipo`)
+    /// seguido do nome e de um byte zero. Devolve quantos bytes escreveu,
+    /// ou, se não couber, `erro::ESPACO_PEQUENO`.
+    pub const LISTAR_PASTA: usize = 12;
+    /// `criar_pasta(caminho, tamanho_caminho)`.
+    pub const CRIAR_PASTA: usize = 13;
+    /// `remover(caminho, tamanho_caminho)`: remove um arquivo ou uma pasta
+    /// vazia.
+    pub const REMOVER: usize = 14;
+    /// `renomear(de, tamanho_de, para, tamanho_para)`: dentro do mesmo
+    /// sistema de arquivos.
+    pub const RENOMEAR: usize = 15;
+    /// `criar_processo(caminho, tamanho_caminho, argumentos, tamanho,
+    /// descritores)`: roda um programa num processo novo. Os argumentos vão
+    /// separados por bytes zero (o primeiro é o nome do programa).
+    /// `descritores` aponta para três `i64` com os descritores deste
+    /// processo que viram a entrada, a saída e os erros do novo (-1 = o
+    /// mesmo número deste). Devolve o pid.
+    pub const CRIAR_PROCESSO: usize = 16;
+    /// `esperar(pid, resultado, sem_bloquear)`: espera um processo filho
+    /// terminar (pid 0 = qualquer filho) e escreve o código de saída no
+    /// `i64` em `resultado`. Devolve o pid; com `sem_bloquear` e nenhum
+    /// filho terminado, devolve 0.
+    pub const ESPERAR: usize = 17;
+    /// `matar(pid)`: encerra um processo.
+    pub const MATAR: usize = 18;
+    /// `criar_canal(descritores)`: cria um canal (pipe) e escreve dois
+    /// `i64` em `descritores`: a ponta de leitura e a de escrita.
+    pub const CRIAR_CANAL: usize = 19;
+    /// `duplicar(de, para)`: faz o descritor `para` apontar para o mesmo que
+    /// `de` (fechando o que `para` tinha). Devolve `para`.
+    pub const DUPLICAR: usize = 20;
+    /// `mudar_pasta(caminho, tamanho_caminho)`: muda a pasta atual.
+    pub const MUDAR_PASTA: usize = 21;
+    /// `pasta_atual(endereco, tamanho)`: escreve o caminho da pasta atual.
+    pub const PASTA_ATUAL: usize = 22;
+    /// `mapear(tamanho)`: reserva memória nova e zerada para o processo.
+    /// Devolve o endereço.
+    pub const MAPEAR: usize = 23;
+    /// `desligar()`: desliga o aparelho.
+    pub const DESLIGAR: usize = 24;
+    /// `reiniciar()`: reinicia o aparelho.
+    pub const REINICIAR: usize = 25;
+}
+
+/// Bits do `modo` de `abrir`.
+pub mod modo {
+    pub const LER: usize = 1;
+    pub const ESCREVER: usize = 2;
+    /// Cria o arquivo se não existir.
+    pub const CRIAR: usize = 4;
+    /// Apaga o conteúdo ao abrir.
+    pub const TRUNCAR: usize = 8;
+    /// Toda escrita vai para o fim.
+    pub const ACRESCENTAR: usize = 16;
+}
+
+/// Tipos de entrada de pasta e de `InfoArquivo`.
+pub mod tipo {
+    pub const ARQUIVO: u8 = b'a';
+    pub const PASTA: u8 = b'p';
+    pub const DISPOSITIVO: u8 = b'd';
+}
+
+/// O que `info_arquivo` escreve.
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+pub struct InfoArquivo {
+    /// Um dos valores de `tipo`.
+    pub tipo: u64,
+    pub tamanho: u64,
 }
 
 /// Códigos de erro das chamadas (sempre negativos).
@@ -38,16 +126,45 @@ pub mod erro {
     pub const CHAMADA_DESCONHECIDA: isize = -1;
     /// O endereço passado não é do processo ou não permite o acesso pedido.
     pub const ENDERECO_INVALIDO: isize = -2;
-    /// O descritor não existe.
+    /// O descritor não existe ou não permite a operação.
     pub const DESCRITOR_INVALIDO: isize = -3;
+    /// O arquivo ou a pasta não existe.
+    pub const NAO_ENCONTRADO: isize = -4;
+    /// Já existe algo com esse nome.
+    pub const JA_EXISTE: isize = -5;
+    /// Era para ser uma pasta e não é.
+    pub const NAO_E_PASTA: isize = -6;
+    /// É uma pasta, e a operação é de arquivo.
+    pub const E_PASTA: isize = -7;
+    /// A pasta não está vazia.
+    pub const PASTA_NAO_VAZIA: isize = -8;
+    /// Esse sistema de arquivos não deixa escrever.
+    pub const SO_LEITURA: isize = -9;
+    /// O espaço passado é pequeno demais para a resposta.
+    pub const ESPACO_PEQUENO: isize = -10;
+    /// Ninguém mais lê deste canal.
+    pub const CANAL_FECHADO: isize = -11;
+    /// Não existe processo com esse número, ou não é filho de quem pediu.
+    pub const PROCESSO_INVALIDO: isize = -12;
+    /// O arquivo não é um programa que o núcleo saiba rodar.
+    pub const NAO_EXECUTAVEL: isize = -13;
+    /// Faltou memória.
+    pub const SEM_MEMORIA: isize = -14;
+    /// Argumento fora do que a chamada aceita.
+    pub const ARGUMENTO_INVALIDO: isize = -15;
 }
 
 /// Descritores que todo processo já tem ao nascer.
 pub mod descritor {
+    pub const ENTRADA: usize = 0;
     pub const SAIDA: usize = 1;
     pub const ERROS: usize = 2;
 }
 
+/// Ao entrar no programa, o primeiro argumento da função de entrada (`x0`
+/// ou `rdi`) é o endereço dos argumentos, separados por bytes zero, e o
+/// segundo (`x1` ou `rsi`) é o tamanho deles.
+///
 /// Mapa da metade baixa do espaço de endereços, que é de cada processo.
 pub mod memoria {
     /// A primeira página fica sempre vazia, para pegar ponteiros nulos.
@@ -58,6 +175,12 @@ pub mod memoria {
     /// Topo da pilha do processo; ela cresce para baixo.
     pub const TOPO_PILHA: u64 = 0x0000_7fff_ffff_0000;
     pub const TAMANHO_PILHA: u64 = 64 * 1024;
+    /// Onde começa a memória pedida com `mapear` (o heap dos programas).
+    pub const INICIO_MAPAS: u64 = 0x0000_1000_0000_0000;
+    /// Até onde a memória de `mapear` pode crescer.
+    pub const FIM_MAPAS: u64 = 0x0000_7000_0000_0000;
+    /// Tamanho máximo dos argumentos de `criar_processo`.
+    pub const MAXIMO_ARGUMENTOS: usize = 4096;
     /// Primeiro endereço que já não é do processo (início da metade alta).
     pub const FIM_USUARIO: u64 = 0x0000_8000_0000_0000;
 }

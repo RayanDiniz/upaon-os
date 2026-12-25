@@ -1,18 +1,21 @@
 //! Processos e agendador.
 //!
 //! Cada processo tem o próprio espaço de endereços (a metade baixa), uma
-//! pilha no núcleo e um estado. O processo 0 é o próprio núcleo: é o monitor
-//! com o prompt `upaon>`, que também faz o papel de "ocioso" quando ninguém
-//! mais tem o que fazer.
+//! pilha no núcleo, descritores abertos, uma pasta atual e um pai. O
+//! processo 0 é o próprio núcleo. Com o `farol` rodando (processo 1), o
+//! processo 0 só faz o papel de "ocioso": roda quando ninguém mais tem o que
+//! fazer. No modo monitor, ele é o prompt `upaon>` e entra no revezamento.
 //!
 //! O agendador é preemptivo e de revezamento simples: a cada tique do
 //! relógio (100 por segundo) o processo que está rodando vai para o fim da
 //! fila e o próximo pronto roda. Um processo também pode passar a vez antes
-//! (`ceder`), dormir (`dormir`) ou terminar (`sair`).
+//! (`ceder`), dormir (`dormir`), esperar um evento (`bloquear`: teclado,
+//! canal, filho terminando) ou terminar (`sair`).
 //!
-//! Um processo que termina vira "terminado" e espera alguém (por enquanto,
-//! o monitor) recolher o código de saída com `esperar`; só aí a memória e a
-//! pilha dele voltam para o sistema.
+//! Um processo que termina fecha os descritores, passa os filhos para o
+//! processo 1 e vira "terminado", esperando o pai recolher o código de
+//! saída com `esperar`; só aí a memória e a pilha dele voltam para o
+//! sistema.
 
 pub mod elf;
 pub mod initrd;
@@ -23,8 +26,9 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
 
-use upaon_abi::memoria::{TAMANHO_PILHA, TOPO_PILHA};
+use upaon_abi::memoria::{FIM_MAPAS, INICIO_MAPAS, MAXIMO_ARGUMENTOS, TAMANHO_PILHA, TOPO_PILHA};
 
+use crate::arquivos::Descritor;
 use crate::memoria::paginas::Tabela;
 use crate::memoria::pilhas::Pilha;
 use crate::memoria::{self, TAMANHO_PAGINA, Tipo, fisica};
@@ -35,6 +39,19 @@ pub type Pid = u32;
 
 /// Código de saída de um processo encerrado pelo núcleo.
 pub const CODIGO_ENCERRADO: i64 = -1;
+/// O processo que adota os órfãos (o `farol`).
+const PID_INICIAL: Pid = 1;
+
+/// Algo que um processo bloqueado espera.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Evento {
+    /// Chegou algo do teclado ou da serial.
+    Entrada,
+    /// Um canal ganhou bytes, espaço ou perdeu uma ponta.
+    Canal(u64),
+    /// Um filho do processo dado terminou.
+    Filho(Pid),
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Estado {
@@ -42,6 +59,7 @@ pub enum Estado {
     Rodando,
     /// Dormindo até o tique dado.
     Dormindo(u64),
+    Bloqueado(Evento),
     Terminado(i64),
 }
 
@@ -51,6 +69,7 @@ impl fmt::Display for Estado {
             Estado::Pronto => f.write_str("pronto"),
             Estado::Rodando => f.write_str("rodando"),
             Estado::Dormindo(_) => f.write_str("dormindo"),
+            Estado::Bloqueado(_) => f.write_str("esperando"),
             Estado::Terminado(codigo) => write!(f, "terminado ({codigo})"),
         }
     }
@@ -58,6 +77,7 @@ impl fmt::Display for Estado {
 
 struct Processo {
     pid: Pid,
+    pai: Pid,
     nome: String,
     estado: Estado,
     /// Metade baixa do processo. O processo 0 (núcleo) não tem.
@@ -68,6 +88,10 @@ struct Processo {
     sp: usize,
     /// Por que o núcleo encerrou o processo, se foi o caso.
     motivo: Option<String>,
+    descritores: Vec<Option<Descritor>>,
+    pasta: String,
+    /// Onde o próximo `mapear` começa.
+    proximo_mapa: u64,
 }
 
 struct Agendador {
@@ -75,6 +99,8 @@ struct Agendador {
     fila: VecDeque<Pid>,
     atual: Pid,
     proximo_pid: Pid,
+    /// Com o `farol` rodando, o processo 0 só roda quando ninguém mais pode.
+    nucleo_ocioso: bool,
 }
 
 static AGENDADOR: Trava<Agendador> = Trava::new(Agendador {
@@ -82,6 +108,7 @@ static AGENDADOR: Trava<Agendador> = Trava::new(Agendador {
     fila: VecDeque::new(),
     atual: 0,
     proximo_pid: 1,
+    nucleo_ocioso: false,
 });
 
 /// Registra o próprio núcleo como processo 0. Chamar uma vez, antes de
@@ -92,14 +119,23 @@ pub fn iniciar() {
         0,
         Box::new(Processo {
             pid: 0,
+            pai: 0,
             nome: "núcleo".to_string(),
             estado: Estado::Rodando,
             espaco: None,
             pilha: None,
             sp: 0,
             motivo: None,
+            descritores: Vec::new(),
+            pasta: "/".to_string(),
+            proximo_mapa: 0,
         }),
     );
+}
+
+/// Daqui em diante, o processo 0 só roda quando ninguém mais pode.
+pub fn nucleo_ocioso() {
+    AGENDADOR.pegar().nucleo_ocioso = true;
 }
 
 #[derive(Debug)]
@@ -119,51 +155,102 @@ impl fmt::Display for ErroCriar {
     }
 }
 
-/// Cria um processo com o programa `nome` do initrd. Ele entra no fim da
-/// fila e começa a rodar na vez dele.
-pub fn criar(nome: &str) -> Result<Pid, ErroCriar> {
-    let programa = initrd::achar(nome).ok_or(ErroCriar::NaoEncontrado)?;
-    criar_de(nome, programa.dados)
+/// Como um processo novo começa.
+pub struct Partida<'a> {
+    pub nome: &'a str,
+    /// Argumentos separados por bytes zero (o primeiro é o nome).
+    pub argumentos: &'a [u8],
+    /// Entrada, saída e erros.
+    pub descritores: [Option<Descritor>; 3],
+    pub pasta: &'a str,
 }
 
-/// Cria um processo a partir de um programa ELF já na memória.
-pub fn criar_de(nome: &str, programa: &[u8]) -> Result<Pid, ErroCriar> {
+/// Cria um processo com o programa `nome` da pasta de programas, filho do
+/// processo atual, com o console nos descritores 0 a 2. Usado pelo monitor
+/// e para criar o `farol`.
+pub fn criar(nome: &str) -> Result<Pid, ErroCriar> {
+    let mut caminho = String::from(crate::arquivos::PASTA_PROGRAMAS);
+    caminho.push('/');
+    caminho.push_str(nome);
+    let programa = crate::arquivos::ler_programa(&caminho).map_err(|_| ErroCriar::NaoEncontrado)?;
+    let console = crate::arquivos::abrir(
+        "/disp/console",
+        upaon_abi::modo::LER | upaon_abi::modo::ESCREVER,
+    )
+    .map_err(|_| ErroCriar::SemMemoria)?;
+    let mut argumentos = Vec::from(nome.as_bytes());
+    argumentos.push(0);
+    criar_de(
+        programa.bytes(),
+        Partida {
+            nome,
+            argumentos: &argumentos,
+            descritores: [Some(console.clone()), Some(console.clone()), Some(console)],
+            pasta: "/",
+        },
+    )
+}
+
+/// Cria um processo a partir de um programa ELF já na memória, filho do
+/// processo atual. Ele entra no fim da fila e começa a rodar na vez dele.
+pub fn criar_de(programa: &[u8], partida: Partida) -> Result<Pid, ErroCriar> {
+    let argumentos = &partida.argumentos[..partida.argumentos.len().min(MAXIMO_ARGUMENTOS)];
     let mut espaco = memoria::nova_tabela_processo().map_err(|_| ErroCriar::SemMemoria)?;
-    let preparo = carregar(programa, &mut espaco).and_then(|entrada| {
+    let preparo = carregar(programa, argumentos, &mut espaco).and_then(|(entrada, sp_usuario)| {
         let pilha = Pilha::nova().map_err(|_| ErroCriar::SemMemoria)?;
-        Ok((entrada, pilha))
+        Ok((entrada, sp_usuario, pilha))
     });
-    let (entrada, pilha) = match preparo {
+    let (entrada, sp_usuario, pilha) = match preparo {
         Ok(pronto) => pronto,
         Err(erro) => {
             espaco.liberar_processo();
             return Err(erro);
         }
     };
+    // Os argumentos ficam logo acima do `sp` do programa.
+    let endereco_argumentos = TOPO_PILHA - argumentos.len() as u64;
     // SEGURANÇA: a pilha é nova e ninguém mais a usa.
-    let sp = unsafe { arq::contexto::preparar_processo(pilha.topo(), entrada, TOPO_PILHA) };
+    let sp = unsafe {
+        arq::contexto::preparar_processo(
+            pilha.topo(),
+            entrada,
+            sp_usuario,
+            [endereco_argumentos, argumentos.len() as u64],
+        )
+    };
 
+    let [entrada0, saida, erros] = partida.descritores;
     let mut ag = AGENDADOR.pegar();
     let pid = ag.proximo_pid;
     ag.proximo_pid += 1;
+    let pai = ag.atual;
     ag.processos.insert(
         pid,
         Box::new(Processo {
             pid,
-            nome: nome.to_string(),
+            pai,
+            nome: partida.nome.to_string(),
             estado: Estado::Pronto,
             espaco: Some(espaco),
             pilha: Some(pilha),
             sp,
             motivo: None,
+            descritores: alloc::vec![entrada0, saida, erros],
+            pasta: partida.pasta.to_string(),
+            proximo_mapa: INICIO_MAPAS,
         }),
     );
     ag.fila.push_back(pid);
     Ok(pid)
 }
 
-/// Carrega o programa e mapeia a pilha do usuário. Devolve a entrada.
-fn carregar(programa: &[u8], espaco: &mut Tabela) -> Result<u64, ErroCriar> {
+/// Carrega o programa, mapeia a pilha do usuário e copia os argumentos para
+/// o topo dela. Devolve a entrada e o `sp` inicial do programa.
+fn carregar(
+    programa: &[u8],
+    argumentos: &[u8],
+    espaco: &mut Tabela,
+) -> Result<(u64, u64), ErroCriar> {
     let entrada = elf::carregar(programa, espaco).map_err(ErroCriar::Elf)?;
     let base = TOPO_PILHA - TAMANHO_PILHA;
     for pagina in (base..TOPO_PILHA).step_by(TAMANHO_PAGINA as usize) {
@@ -176,7 +263,16 @@ fn carregar(programa: &[u8], espaco: &mut Tabela) -> Result<u64, ErroCriar> {
             return Err(ErroCriar::SemMemoria);
         }
     }
-    Ok(entrada)
+    let inicio = TOPO_PILHA - argumentos.len() as u64;
+    for (i, &byte) in argumentos.iter().enumerate() {
+        let (fisico, _) = espaco
+            .traduzir_usuario(inicio + i as u64)
+            .expect("pilha mapeada acima");
+        // SEGURANÇA: página da pilha do processo, acabada de mapear, vista
+        // pelo mapa direto.
+        unsafe { (memoria::fisico_para_virtual(fisico) as *mut u8).write(byte) };
+    }
+    Ok((entrada, inicio & !0xF))
 }
 
 /// Número do processo que está rodando.
@@ -192,9 +288,111 @@ pub fn com_espaco_atual<R>(f: impl FnOnce(Option<&Tabela>) -> R) -> R {
     f(processo.espaco.as_ref())
 }
 
+/// Reserva `tamanho` bytes (arredondados para páginas) de memória nova e
+/// zerada para o processo atual. Devolve o endereço.
+pub fn mapear(tamanho: u64) -> Option<u64> {
+    let paginas = tamanho.div_ceil(TAMANHO_PAGINA);
+    if paginas == 0 {
+        return None;
+    }
+    let mut ag = AGENDADOR.pegar();
+    let atual = ag.atual;
+    let processo = ag.processos.get_mut(&atual)?;
+    let inicio = processo.proximo_mapa;
+    let fim = inicio.checked_add(paginas * TAMANHO_PAGINA)?;
+    if fim > FIM_MAPAS {
+        return None;
+    }
+    let espaco = processo.espaco.as_mut()?;
+    for pagina in (inicio..fim).step_by(TAMANHO_PAGINA as usize) {
+        let fisico = fisica::alocar_zerada(1)?;
+        if espaco
+            .mapear_pagina(pagina, fisico, Tipo::UsuarioDados)
+            .is_err()
+        {
+            fisica::liberar(fisico, 1);
+            // O que já foi mapeado fica com o processo (volta quando ele terminar).
+            processo.proximo_mapa = pagina;
+            return None;
+        }
+    }
+    processo.proximo_mapa = fim;
+    Some(inicio)
+}
+
+// ---- Descritores e pasta atual ----
+
+/// O descritor `numero` do processo atual.
+pub fn descritor(numero: usize) -> Option<Descritor> {
+    let ag = AGENDADOR.pegar();
+    ag.processos[&ag.atual].descritores.get(numero)?.clone()
+}
+
+/// Guarda um descritor no primeiro número livre do processo atual.
+pub fn instalar_descritor(descritor: Descritor) -> usize {
+    let mut ag = AGENDADOR.pegar();
+    let atual = ag.atual;
+    let lista = &mut ag
+        .processos
+        .get_mut(&atual)
+        .expect("processo atual")
+        .descritores;
+    match lista.iter().position(Option::is_none) {
+        Some(livre) => {
+            lista[livre] = Some(descritor);
+            livre
+        }
+        None => {
+            lista.push(Some(descritor));
+            lista.len() - 1
+        }
+    }
+}
+
+/// Máximo de descritores por processo.
+const MAXIMO_DESCRITORES: usize = 256;
+
+/// Põe `descritor` no número `numero` (fechando o que havia). Devolve o
+/// que havia, para ser solto fora da trava.
+pub fn trocar_descritor(
+    numero: usize,
+    descritor: Option<Descritor>,
+) -> Result<Option<Descritor>, ()> {
+    if numero >= MAXIMO_DESCRITORES {
+        return Err(());
+    }
+    let mut ag = AGENDADOR.pegar();
+    let atual = ag.atual;
+    let lista = &mut ag
+        .processos
+        .get_mut(&atual)
+        .expect("processo atual")
+        .descritores;
+    if lista.len() <= numero {
+        lista.resize(numero + 1, None);
+    }
+    Ok(core::mem::replace(&mut lista[numero], descritor))
+}
+
+/// Pasta atual do processo atual.
+pub fn pasta_atual() -> String {
+    let ag = AGENDADOR.pegar();
+    ag.processos[&ag.atual].pasta.clone()
+}
+
+pub fn mudar_pasta(pasta: String) {
+    let mut ag = AGENDADOR.pegar();
+    let atual = ag.atual;
+    if let Some(p) = ag.processos.get_mut(&atual) {
+        p.pasta = pasta;
+    }
+}
+
+// ---- Agendador ----
+
 impl Agendador {
     /// Acorda quem já dormiu o bastante.
-    fn acordar(&mut self) {
+    fn acordar_dorminhocos(&mut self) {
         let agora = tempo::tiques();
         let mut acordados = Vec::new();
         for processo in self.processos.values_mut() {
@@ -208,22 +406,31 @@ impl Agendador {
         self.fila.extend(acordados);
     }
 
+    fn pronto(&self, pid: Pid) -> bool {
+        self.processos.get(&pid).map(|p| p.estado) == Some(Estado::Pronto)
+    }
+
     /// Escolhe o próximo processo. Devolve o que a troca precisa, ou
     /// `None` se o atual continua.
     fn escolher(&mut self) -> Option<Troca> {
-        self.acordar();
+        self.acordar_dorminhocos();
         let atual = self.atual;
         if let Some(processo) = self.processos.get_mut(&atual)
             && processo.estado == Estado::Rodando
         {
             processo.estado = Estado::Pronto;
-            self.fila.push_back(atual);
+            if !(atual == 0 && self.nucleo_ocioso) {
+                self.fila.push_back(atual);
+            }
         }
-        // A fila pode ter pids que já terminaram ou foram encerrados.
+        // A fila pode ter pids que já terminaram, dormem ou foram encerrados.
         let proximo = loop {
-            let pid = self.fila.pop_front()?;
-            if self.processos.get(&pid).map(|p| p.estado) == Some(Estado::Pronto) {
-                break pid;
+            match self.fila.pop_front() {
+                Some(pid) if self.pronto(pid) => break pid,
+                Some(_) => continue,
+                // Ninguém pronto: roda o núcleo (ocioso ou monitor).
+                None if self.pronto(0) => break 0,
+                None => return None,
             }
         };
         self.processos.get_mut(&proximo)?.estado = Estado::Rodando;
@@ -283,18 +490,52 @@ pub fn tique() {
 
 /// Põe o processo atual para dormir por `tiques` tiques.
 pub fn dormir(tiques: u64) {
-    {
-        let mut ag = AGENDADOR.pegar();
-        let atual = ag.atual;
-        if atual == 0 {
-            // O núcleo não dorme pelo agendador; quem precisa espera.
-            return;
-        }
-        if let Some(processo) = ag.processos.get_mut(&atual) {
-            processo.estado = Estado::Dormindo(tempo::tiques() + tiques.max(1));
-        }
+    if !mudar_estado_atual(Estado::Dormindo(tempo::tiques() + tiques.max(1))) {
+        return;
     }
     ceder();
+}
+
+/// Para o processo atual até `acordar(evento)`. Quem chama confere de novo
+/// a condição na volta (pode ter acordado por outro motivo). Chamar com as
+/// interrupções desligadas, logo depois de conferir a condição, para não
+/// perder o aviso.
+pub fn bloquear(evento: Evento) {
+    let interrupcoes = arq::desligar_interrupcoes_salvando();
+    if mudar_estado_atual(Estado::Bloqueado(evento)) {
+        ceder();
+    } else {
+        // O núcleo não bloqueia pelo agendador: espera a próxima interrupção.
+        arq::restaurar_interrupcoes(true);
+        arq::esperar_interrupcao();
+    }
+    arq::restaurar_interrupcoes(interrupcoes);
+}
+
+/// Muda o estado do processo atual (que não seja o 0). Diz se mudou.
+fn mudar_estado_atual(estado: Estado) -> bool {
+    let mut ag = AGENDADOR.pegar();
+    let atual = ag.atual;
+    if atual == 0 {
+        return false;
+    }
+    if let Some(processo) = ag.processos.get_mut(&atual) {
+        processo.estado = estado;
+    }
+    true
+}
+
+/// Acorda quem espera `evento`.
+pub fn acordar(evento: Evento) {
+    let mut ag = AGENDADOR.pegar();
+    let mut acordados = Vec::new();
+    for processo in ag.processos.values_mut() {
+        if processo.estado == Estado::Bloqueado(evento) {
+            processo.estado = Estado::Pronto;
+            acordados.push(processo.pid);
+        }
+    }
+    ag.fila.extend(acordados);
 }
 
 /// Termina o processo atual com `codigo`. Não volta.
@@ -312,80 +553,195 @@ pub fn encerrar_atual(motivo: &str) -> ! {
     terminar_atual(CODIGO_ENCERRADO, Some(motivo.to_string()))
 }
 
-fn terminar_atual(codigo: i64, motivo: Option<String>) -> ! {
+/// Marca o processo como terminado, passa os filhos para o processo 1 e
+/// avisa o pai. Devolve os descritores, para serem fechados fora da trava.
+fn marcar_terminado(
+    ag: &mut Agendador,
+    pid: Pid,
+    codigo: i64,
+    motivo: Option<String>,
+) -> Vec<Option<Descritor>> {
+    let adotivo = if ag
+        .processos
+        .get(&PID_INICIAL)
+        .is_some_and(|p| !matches!(p.estado, Estado::Terminado(_)) && pid != PID_INICIAL)
     {
+        PID_INICIAL
+    } else {
+        0
+    };
+    let mut adotou_terminado = false;
+    for filho in ag.processos.values_mut() {
+        if filho.pai == pid && filho.pid != pid {
+            filho.pai = adotivo;
+            adotou_terminado |= matches!(filho.estado, Estado::Terminado(_));
+        }
+    }
+    let Some(processo) = ag.processos.get_mut(&pid) else {
+        return Vec::new();
+    };
+    processo.estado = Estado::Terminado(codigo);
+    processo.motivo = motivo;
+    let pai = processo.pai;
+    let descritores = core::mem::take(&mut processo.descritores);
+    // Avisa o pai, e o adotivo se ganhou um filho já terminado.
+    for quem in [pai, if adotou_terminado { adotivo } else { pai }] {
+        let mut acordados = Vec::new();
+        if let Some(p) = ag.processos.get_mut(&quem)
+            && p.estado == Estado::Bloqueado(Evento::Filho(quem))
+        {
+            p.estado = Estado::Pronto;
+            acordados.push(quem);
+        }
+        ag.fila.extend(acordados);
+    }
+    descritores
+}
+
+fn terminar_atual(codigo: i64, motivo: Option<String>) -> ! {
+    // Sem interrupções até a troca: se o relógio trocasse de processo no
+    // meio, este (já terminado) não voltaria mais e os descritores nunca
+    // seriam fechados (quem lê de um canal dele esperaria para sempre).
+    let _ = arq::desligar_interrupcoes_salvando();
+    let (pid, descritores) = {
         let mut ag = AGENDADOR.pegar();
         let atual = ag.atual;
         assert!(atual != 0, "o processo 0 (núcleo) não termina");
-        if let Some(processo) = ag.processos.get_mut(&atual) {
-            processo.estado = Estado::Terminado(codigo);
-            processo.motivo = motivo;
-        }
+        (
+            atual,
+            marcar_terminado(&mut ag, atual, codigo, motivo.clone()),
+        )
+    };
+    if let Some(motivo) = motivo {
+        registrar_encerrado(pid, &motivo);
     }
+    // Fechar pode acordar outros processos (por exemplo, quem lê de um canal).
+    drop(descritores);
     // Como o processo não volta para a fila, esta troca nunca retorna. Há
-    // sempre outro pronto: o processo 0.
+    // sempre o processo 0 para rodar.
     ceder();
     unreachable!("um processo terminado voltou a rodar");
 }
 
 /// Como um processo terminou.
 pub struct Fim {
+    pub pid: Pid,
     pub nome: String,
     pub codigo: i64,
     pub motivo: Option<String>,
 }
 
 /// Se o processo `pid` terminou, recolhe: devolve a memória e a pilha dele
-/// e diz como terminou. `None` se ainda roda ou se não existe.
-pub fn esperar(pid: Pid) -> Option<Fim> {
+/// e diz como terminou. `None` se ainda roda ou se não existe. Só o pai
+/// recolhe (`pid` 0 = qualquer filho terminado).
+pub fn recolher(pid: Pid) -> Option<Fim> {
     let processo = {
         let mut ag = AGENDADOR.pegar();
-        if pid == ag.atual || !matches!(ag.processos.get(&pid)?.estado, Estado::Terminado(_)) {
-            return None;
-        }
-        ag.processos.remove(&pid)?
+        let pai = ag.atual;
+        let escolhido = ag
+            .processos
+            .values()
+            .find(|p| {
+                p.pai == pai
+                    && p.pid != pai
+                    && (pid == 0 || p.pid == pid)
+                    && matches!(p.estado, Estado::Terminado(_))
+            })?
+            .pid;
+        ag.processos.remove(&escolhido)?
     };
     let Estado::Terminado(codigo) = processo.estado else {
         unreachable!()
     };
     let Processo {
+        pid,
         nome,
         motivo,
         espaco,
         pilha,
+        descritores,
         ..
     } = *processo;
+    drop(descritores);
     if let Some(espaco) = espaco {
         espaco.liberar_processo();
     }
     drop(pilha);
     Some(Fim {
+        pid,
         nome,
         codigo,
         motivo,
     })
 }
 
-/// Encerra o processo `pid` (que não pode ser o atual nem o 0). Depois
-/// ainda é preciso recolher com `esperar`.
-pub fn matar(pid: Pid, motivo: &str) -> bool {
-    let mut ag = AGENDADOR.pegar();
-    if pid == 0 || pid == ag.atual {
-        return false;
-    }
-    match ag.processos.get_mut(&pid) {
-        Some(processo) if !matches!(processo.estado, Estado::Terminado(_)) => {
-            processo.estado = Estado::Terminado(CODIGO_ENCERRADO);
-            processo.motivo = Some(motivo.to_string());
-            true
+/// Se o processo atual tem um filho `pid` (0 = qualquer) ainda vivo ou
+/// esperando ser recolhido.
+pub fn tem_filho(pid: Pid) -> bool {
+    let ag = AGENDADOR.pegar();
+    let pai = ag.atual;
+    ag.processos
+        .values()
+        .any(|p| p.pai == pai && p.pid != pai && (pid == 0 || p.pid == pid))
+}
+
+/// Espera um filho terminar e recolhe. `None` se não há filho assim.
+pub fn esperar(pid: Pid) -> Option<Fim> {
+    loop {
+        let interrupcoes = arq::desligar_interrupcoes_salvando();
+        if let Some(fim) = recolher(pid) {
+            arq::restaurar_interrupcoes(interrupcoes);
+            return Some(fim);
         }
-        _ => false,
+        if !tem_filho(pid) {
+            arq::restaurar_interrupcoes(interrupcoes);
+            return None;
+        }
+        bloquear(Evento::Filho(atual()));
+        arq::restaurar_interrupcoes(interrupcoes);
     }
 }
 
-/// Resumo de um processo para o comando `processos`.
+/// Encerra o processo `pid`. Não encerra o 0 (núcleo) nem o 1 (`farol`).
+/// Se for o atual, não volta. Depois o pai recolhe com `esperar`.
+pub fn matar(pid: Pid, motivo: &str) -> bool {
+    if pid == 0 || (pid == PID_INICIAL && AGENDADOR.pegar().nucleo_ocioso) {
+        return false;
+    }
+    if pid == atual() {
+        terminar_atual(CODIGO_ENCERRADO, Some(motivo.to_string()));
+    }
+    let descritores = {
+        let mut ag = AGENDADOR.pegar();
+        match ag.processos.get(&pid) {
+            Some(p) if !matches!(p.estado, Estado::Terminado(_)) => {}
+            _ => return false,
+        }
+        marcar_terminado(&mut ag, pid, CODIGO_ENCERRADO, Some(motivo.to_string()))
+    };
+    drop(descritores);
+    registrar_encerrado(pid, motivo);
+    true
+}
+
+/// Anota no diário do núcleo por que um processo foi encerrado. O `mare`
+/// só diz que o programa foi encerrado; o motivo fica no `diario`.
+fn registrar_encerrado(pid: Pid, motivo: &str) {
+    let nome = AGENDADOR
+        .pegar()
+        .processos
+        .get(&pid)
+        .map(|p| p.nome.clone())
+        .unwrap_or_default();
+    crate::console::registrar_fmt(format_args!(
+        "processo {pid} ({nome}) encerrado: {motivo}\n"
+    ));
+}
+
+/// Resumo de um processo para o `ps` e o `/info/processos`.
 pub struct Resumo {
     pub pid: Pid,
+    pub pai: Pid,
     pub nome: String,
     pub estado: Estado,
 }
@@ -397,6 +753,7 @@ pub fn listar() -> Vec<Resumo> {
         .values()
         .map(|p| Resumo {
             pid: p.pid,
+            pai: p.pai,
             nome: p.nome.clone(),
             estado: p.estado,
         })

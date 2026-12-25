@@ -1,6 +1,6 @@
 [package]
 name = "libupaon"
-description = "Base dos programas do Upaon: chamadas de sistema, saída de texto e ponto de entrada"
+description = "Base dos programas do Upaon: chamadas de sistema, arquivos, processos, memória e ponto de entrada"
 version.workspace = true
 edition.workspace = true
 publish = false
@@ -10,4 +10,5 @@ test = false
 bench = false
 
 [dependencies]
+linked_list_allocator = { version = "0.10.6", default-features = false }
 upaon-abi = { path = "../abi" }

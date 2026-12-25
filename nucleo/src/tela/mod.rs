@@ -308,6 +308,8 @@ impl Tela {
         match c {
             '\n' => self.nova_linha(),
             '\r' => self.coluna = 0,
+            // Avanço de página: limpa a área do console (o `clear`).
+            '\u{c}' => self.limpar_console(),
             '\u{8}' => {
                 // Apagar: volta uma coluna e pinta o fundo.
                 if self.coluna > 0 {

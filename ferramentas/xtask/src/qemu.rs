@@ -134,6 +134,18 @@ impl Sessao {
     /// Espera uma linha com `esperado` na serial. Pânico fora de hora, teste
     /// do núcleo que falhou ou fim do QEMU viram erro.
     fn esperar(&mut self, esperado: &str, limite: Duration) -> Result<(), String> {
+        self.esperar_linha(&format!("\"{esperado}\""), limite, |l| l.contains(esperado))
+            .map(|_| ())
+    }
+
+    /// Espera uma linha que passe em `teste` e devolve a linha. `descricao`
+    /// diz o que se esperava, para a mensagem de erro.
+    fn esperar_linha(
+        &mut self,
+        descricao: &str,
+        limite: Duration,
+        teste: impl Fn(&str) -> bool,
+    ) -> Result<String, String> {
         let comeco = Instant::now();
         loop {
             let restante = limite.saturating_sub(comeco.elapsed());
@@ -149,18 +161,18 @@ impl Sessao {
                     if legivel.contains(SINAL_TESTE_FALHOU) {
                         return Err("um teste do núcleo falhou (veja a serial acima)".to_string());
                     }
-                    if legivel.contains(esperado) {
-                        return Ok(());
+                    if teste(&legivel) {
+                        return Ok(legivel);
                     }
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     return Err(format!(
-                        "o Upaon não escreveu \"{esperado}\" em {} segundos",
+                        "o Upaon não escreveu {descricao} em {} segundos",
                         limite.as_secs()
                     ));
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(format!("o QEMU fechou antes de aparecer \"{esperado}\""));
+                    return Err(format!("o QEMU fechou antes de aparecer {descricao}"));
                 }
             }
         }
@@ -229,17 +241,26 @@ impl Drop for Sessao {
     }
 }
 
-/// Testa o Upaon pela serial, em três partidas:
+/// Testa o Upaon pela serial, em quatro partidas:
 ///
-/// 1. `ver`, `testes` (testes do núcleo), os programas em modo usuário
-///    (`ola`, dois `contar` ao mesmo tempo e `provas`), `mem` e `desligar`,
-///    que precisa fechar o QEMU;
-/// 2. `erro`: um pânico de propósito precisa mostrar a tela de erro;
-/// 3. `erro memoria`: um acesso a memória não mapeada precisa virar
+/// 1. Na imagem normal, o `farol` (PID 1) abre o shell `mare`: comandos,
+///    canais (`ps | grep mare`), redirecionamento, processo ao fundo e
+///    `kill`, o farol reiniciando o shell depois de `exit`, e `desligar`;
+/// 2. Na imagem do monitor do núcleo: `ver`, `testes` (testes do núcleo),
+///    os programas em modo usuário (`ola`, dois `contar` ao mesmo tempo e
+///    `provas`), `mem` e `desligar`, que precisa fechar o QEMU;
+/// 3. `erro`: um pânico de propósito precisa mostrar a tela de erro;
+/// 4. `erro memoria`: um acesso a memória não mapeada precisa virar
 ///    exceção e mostrar a tela de erro.
-pub fn testar_boot(arq: Arq, iso: &Path) -> Result<(), String> {
-    println!("==> [{arq}] Partida 1: comandos e testes do núcleo");
+pub fn testar_boot(arq: Arq, iso: &Path, iso_monitor: &Path) -> Result<(), String> {
+    println!("==> [{arq}] Partida 1: farol e o shell mare");
     let mut sessao = Sessao::abrir(arq, iso)?;
+    sessao.esperar_inicio()?;
+    testar_shell(&mut sessao)?;
+    drop(sessao);
+
+    println!("==> [{arq}] Partida 2: monitor do núcleo e testes do núcleo");
+    let mut sessao = Sessao::abrir(arq, iso_monitor)?;
     sessao.esperar_inicio()?;
     sessao.comando("ver")?;
     sessao.esperar(&format!("arquitetura: {arq}"), Duration::from_secs(20))?;
@@ -258,17 +279,85 @@ pub fn testar_boot(arq: Arq, iso: &Path) -> Result<(), String> {
     drop(sessao);
 
     for (partida, comando, esperado) in [
-        (2, "erro", "erro proposital"),
-        (3, "erro memoria", "PANICO no núcleo"),
+        (3, "erro", "erro proposital"),
+        (4, "erro memoria", "PANICO no núcleo"),
     ] {
         println!("==> [{arq}] Partida {partida}: tela de erro com \"{comando}\"");
-        let mut sessao = Sessao::abrir(arq, iso)?;
+        let mut sessao = Sessao::abrir(arq, iso_monitor)?;
         sessao.esperar_inicio()?;
         sessao.aceita_panico = true;
         sessao.comando(comando)?;
         sessao.esperar(esperado, Duration::from_secs(20))?;
         sessao.esperar(SINAL_TELA_DE_ERRO, Duration::from_secs(20))?;
     }
+    Ok(())
+}
+
+/// A partida 1: o shell `mare` aberto pelo `farol`. A serial também mostra
+/// o que se digita, então cada teste espera algo que não está no comando.
+fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {
+    let limite = Duration::from_secs(30);
+    const ABERTURA: &str = "mare: o shell do Upaon";
+    sessao.esperar(ABERTURA, limite)?;
+    std::thread::sleep(Duration::from_millis(300));
+
+    sessao.comando("echo \"Upaon\" 'em' Rust")?;
+    sessao.esperar("Upaon em Rust", limite)?;
+
+    sessao.comando("ls /sistema/atual/bin")?;
+    sessao.esperar_linha("o farol na lista", limite, |l| l.trim() == "farol")?;
+
+    sessao.comando("ps")?;
+    sessao.esperar_linha("o farol como processo 1", limite, |l| {
+        let campos: Vec<&str> = l.split_whitespace().collect();
+        campos.first() == Some(&"1") && campos.last() == Some(&"farol")
+    })?;
+
+    // Canais: só o shell tem "mare" no nome (o grep se chama grep).
+    sessao.comando("ps | grep mare | wc -l")?;
+    sessao.esperar_linha("uma linha só", limite, |l| l.trim() == "1")?;
+
+    // Redirecionamento: grava, acrescenta e lê de volta.
+    sessao.comando("echo um dois > /temp/teste")?;
+    sessao.comando("echo tres >> /temp/teste")?;
+    sessao.comando("wc < /temp/teste")?;
+    sessao.esperar_linha("2 linhas, 3 palavras e 13 bytes", limite, |l| {
+        l.split_whitespace().collect::<Vec<_>>() == ["2", "3", "13"]
+    })?;
+    sessao.comando("cat /temp/teste | grep tr")?;
+    sessao.esperar_linha("a linha com tr", limite, |l| l.trim() == "tres")?;
+
+    // Processo ao fundo e kill.
+    sessao.comando("sleep 60 &")?;
+    let linha = sessao.esperar_linha("o número do sleep ao fundo", limite, |l| {
+        l.starts_with('[') && l.trim_end().ends_with("] sleep")
+    })?;
+    let pid: u32 = linha
+        .trim()
+        .trim_start_matches('[')
+        .split(']')
+        .next()
+        .and_then(|n| n.parse().ok())
+        .ok_or_else(|| format!("não entendi o número do processo em \"{linha}\""))?;
+    sessao.comando(&format!("kill {pid}"))?;
+    sessao.esperar(&format!("[{pid}] sleep terminou (código -1)"), limite)?;
+
+    // O farol anota os serviços e reinicia o shell que saiu.
+    sessao.comando("farol estado")?;
+    sessao.esperar_linha("o console rodando", limite, |l| {
+        l.starts_with("console") && l.contains("rodando")
+    })?;
+    sessao.comando("exit")?;
+    sessao.esperar(ABERTURA, limite)?;
+    std::thread::sleep(Duration::from_millis(300));
+    sessao.comando("diario -s farol")?;
+    sessao.esperar("console: terminou (código 0)", limite)?;
+
+    sessao.comando("desligar")?;
+    sessao.esperar("Desligando", limite)?;
+    sessao
+        .esperar_fim_do_qemu(Duration::from_secs(20))
+        .map_err(|e| format!("o comando desligar não funcionou: {e}"))?;
     Ok(())
 }
 

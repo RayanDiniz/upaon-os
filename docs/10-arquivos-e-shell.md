@@ -1,0 +1,132 @@
+# 10. Arquivos em memória, o farol e o shell
+
+Desde a Etapa 4, quem conversa com a pessoa não é mais o núcleo: o núcleo inicia o `farol` (processo 1), o `farol` abre o shell `mare` no console, e os comandos são programas. Este documento descreve os arquivos em memória, os descritores, os canais, as chamadas de sistema novas e os programas desta etapa. Os números ficam em [`libs/abi`](../libs/abi/src/lib.rs), como as chamadas do [documento de processos](09-processos.md).
+
+## 10.1 Do boot ao prompt
+
+1. O Limine carrega o núcleo e o `initrd.tar` (seção 9.1).
+2. O núcleo copia para os arquivos em memória o que o initrd traz em `raiz/` (por exemplo, `/config/farol/console.toml`) e cria as pastas do sistema (seção 2.2).
+3. O núcleo cria o processo 1 com `/sistema/atual/bin/farol`, com a entrada, a saída e os erros apontando para `/disp/console`. A partir daí o núcleo só roda quando ninguém mais tem o que fazer (o "ocioso").
+4. O `farol` lê os serviços de `/config/farol/*.toml` e inicia cada um. Hoje há um só, o `console`, que é o `mare`.
+5. O `mare` mostra o prompt `upaon:/$` e espera comandos.
+
+O menu do Limine tem uma segunda entrada, "Upaon (monitor de testes)", que passa `monitor` na linha de comando do núcleo. Com ela, o núcleo abre o monitor antigo (seção 3.5) em vez do `farol`. O monitor também aparece se o `farol` não existir no initrd. Os testes do núcleo e da tela de erro usam essa entrada.
+
+## 10.2 Arquivos em memória
+
+O núcleo tem um sistema de arquivos virtual (`nucleo/src/arquivos/`): um caminho é entregue ao sistema de arquivos montado na pasta mais longa que combina com ele.
+
+| Pasta | Sistema | O que tem |
+|---|---|---|
+| `/` | `ramfs` | Arquivos e pastas na memória do núcleo. Tudo some ao desligar; o disco chega na Etapa 5. |
+| `/sistema/atual/bin` | `tarfs` | Os programas do initrd, só para ler. Os comandos do `base` são links para ele. |
+| `/info` | `infofs` | Informações geradas na hora: `nucleo` (versão), `memoria`, `tempo`, `diario` (mensagens do núcleo) e `processos/<pid>/{nome,estado,pai}`. Só para ler. |
+| `/disp` | dispositivos | `console` (tela, teclado e serial) e `nulo` (descarta o que se escreve e lê sempre o fim). |
+
+As pastas do sistema (`/config`, `/estado`, `/temp`, `/usuarios`, `/raiz`, `/sistema` e os pontos de montagem) não podem ser removidas. Ainda não há donos nem permissões: isso é da Etapa 7.
+
+Caminhos podem ser relativos à pasta atual do processo, e `.` e `..` funcionam. Um caminho tem no máximo 1024 bytes.
+
+## 10.3 Descritores e canais
+
+Cada processo tem uma tabela de descritores (até 256). Um descritor aponta para algo aberto: um arquivo do `ramfs` (com a posição de leitura e escrita), um arquivo só de leitura, uma pasta, o console, o `nulo` ou uma ponta de canal. Dois processos podem apontar para a mesma coisa aberta, e ela só fecha quando o último descritor fecha.
+
+Todo processo nasce com três descritores: 0 (entrada), 1 (saída) e 2 (erros). O `criar_processo` diz quais descritores de quem cria viram esses três no processo novo; o resto não passa adiante.
+
+Um canal (pipe) tem uma fila de 4 KiB e duas pontas:
+
+- ler de um canal vazio espera chegar algo; se ninguém mais pode escrever, a leitura devolve 0 (o fim);
+- escrever num canal cheio espera abrir espaço; se ninguém mais pode ler, a escrita dá `CANAL_FECHADO`.
+
+O console funciona por linhas: o núcleo mostra o que se digita, apaga com Backspace (uma letra inteira, mesmo com acento) e só entrega a linha depois do Enter. Ctrl+D numa linha vazia é o fim da entrada.
+
+Quem espera (uma linha do console, um canal ou um filho terminar) fica no estado "esperando" e não gasta processador. Um processo encerrado enquanto esperava tem os descritores fechados na hora, então quem lia do canal dele vê o fim.
+
+## 10.4 Chamadas de sistema novas
+
+Como chamar está na seção 9.4. Caminhos e textos vão como endereço e tamanho, em UTF-8.
+
+| Número | Chamada | O que faz |
+|---|---|---|
+| 7 | `abrir(caminho, tamanho, modo)` | Abre e devolve o descritor. `modo` junta `LER`, `ESCREVER`, `CRIAR`, `TRUNCAR` e `ACRESCENTAR`. |
+| 8 | `ler(descritor, endereco, tamanho)` | Lê até `tamanho` bytes. Devolve quantos leu; 0 é o fim. |
+| 9 | `fechar(descritor)` | |
+| 10 | `posicionar(descritor, deslocamento, de_onde)` | Muda a posição num arquivo (0 = início, 1 = atual, 2 = fim). |
+| 11 | `info_arquivo(caminho, tamanho, info)` | Tipo e tamanho. |
+| 12 | `listar_pasta(caminho, tamanho, endereco, tamanho)` | Cada entrada é um byte de tipo (`a` arquivo, `p` pasta, `d` dispositivo), o nome e um byte zero. |
+| 13 | `criar_pasta(caminho, tamanho)` | |
+| 14 | `remover(caminho, tamanho)` | Arquivo ou pasta vazia. |
+| 15 | `renomear(de, tamanho, para, tamanho)` | Dentro do mesmo sistema de arquivos. |
+| 16 | `criar_processo(caminho, tamanho, argumentos, tamanho, descritores)` | Roda um programa num processo filho. Os argumentos vão separados por bytes zero; `descritores` são três `i64` (-1 = o mesmo número). Devolve o pid. |
+| 17 | `esperar(pid, resultado, sem_bloquear)` | Espera um filho terminar (0 = qualquer um) e recolhe. Devolve o pid e escreve o código de saída; um processo encerrado tem código -1. |
+| 18 | `matar(pid)` | Encerra um processo. Não vale para o 0 (núcleo) nem para o 1 (`farol`). |
+| 19 | `criar_canal(descritores)` | Escreve dois `i64`: a ponta de leitura e a de escrita. |
+| 20 | `duplicar(de, para)` | Faz `para` apontar para o mesmo que `de`. |
+| 21 | `mudar_pasta(caminho, tamanho)` | |
+| 22 | `pasta_atual(endereco, tamanho)` | |
+| 23 | `mapear(tamanho)` | Memória nova e zerada para o processo, de `0x1000_0000_0000` em diante. A `libupaon` usa para o heap (`Vec`, `String`). |
+| 24 | `desligar()` | |
+| 25 | `reiniciar()` | |
+
+Erros novos: `NAO_ENCONTRADO` (-4), `JA_EXISTE` (-5), `NAO_E_PASTA` (-6), `E_PASTA` (-7), `PASTA_NAO_VAZIA` (-8), `SO_LEITURA` (-9), `ESPACO_PEQUENO` (-10), `CANAL_FECHADO` (-11), `PROCESSO_INVALIDO` (-12), `NAO_EXECUTAVEL` (-13), `SEM_MEMORIA` (-14) e `ARGUMENTO_INVALIDO` (-15).
+
+Na entrada de um programa, o núcleo passa o endereço e o tamanho dos argumentos (`x0` e `x1` no ARM, `rdi` e `rsi` no x86_64). Os argumentos ficam no topo da pilha do programa. A `libupaon` guarda os dois e entrega com `argumentos()`.
+
+Quando um filho termina, os filhos dele passam a ser filhos do `farol`, que os recolhe. Por que um processo foi encerrado (memória que não é dele, `kill`) fica no diário do núcleo: `diario -s nucleo`.
+
+## 10.5 O `farol`
+
+O `farol` só faz o trabalho de PID 1 quando é o processo 1. Rodado pelo shell, ele mostra informações.
+
+Um serviço é um arquivo em `/config/farol/`, num pedaço pequeno do TOML (linhas `chave = "valor"` e comentários com `#`):
+
+```toml
+descricao = "Shell mare no console"
+programa = "/sistema/atual/bin/mare"
+reiniciar = "sempre"   # ou "se-falhar" ou "nunca"
+```
+
+- O nome do serviço é o nome do arquivo sem `.toml`. `programa` pode ter argumentos separados por espaço.
+- Um serviço que termina é reiniciado conforme `reiniciar`. Se reiniciar 5 vezes em 10 segundos, o `farol` desiste dele e avisa na tela.
+- O que o `farol` faz vai para `/estado/diario/farol.log`, e o estado de cada serviço para `/estado/servicos/<serviço>`.
+- `farol lista` mostra os serviços configurados; `farol estado` mostra como cada um está.
+
+Ficou para depois: `farol iniciar`, `parar`, `ativar` e `desativar`, dependências entre serviços, o usuário de cada serviço (Etapa 7) e desligar os serviços em ordem.
+
+## 10.6 O shell `mare`
+
+| Recurso | Exemplo |
+|---|---|
+| Rodar programas com argumentos | `ls -l /sistema/atual/bin` |
+| Procurar o programa no `CAMINHO` | `ls` roda `/sistema/atual/bin/ls`; um nome com `/` é o caminho direto |
+| Aspas | `echo "duas palavras"`, `echo 'com "aspas" dentro'` |
+| Canais | `ps \| grep mare \| wc -l` |
+| Redirecionar | `ls > lista`, `echo mais >> lista`, `wc < lista` |
+| Rodar ao fundo | `sleep 30 &` mostra `[pid] sleep` e avisa quando termina |
+| Internos | `cd`, `exit [código]`, `ajuda` |
+
+Quando o `mare` sai (`exit` ou Ctrl+D), o `farol` abre outro.
+
+Ficou para depois: variáveis e `export`, histórico e edição de linha, `Tab`, `tarefas`/`fg`/`bg`, scripts com `se`/`para`/`enquanto`, `~/.marerc`, e Ctrl+C para encerrar o programa que está rodando (precisa de sinais no núcleo).
+
+## 10.7 Comandos
+
+O `base` é um binário só com os comandos básicos, como o BusyBox: cada comando é um link para ele em `/sistema/atual/bin`, e o nome com que ele foi chamado diz o que fazer. A lista fica na tabela `COMANDOS` de [`sistema/base/src/main.rs`](../sistema/base/src/main.rs), e o `xtask` cria um link para cada nome dela.
+
+| Comando | O que faz |
+|---|---|
+| `ls` | Lista uma pasta (`-l`: tipo e tamanho; `-a`: ocultos) |
+| `cat`, `head`, `tail` | Mostram arquivos (ou a entrada); `head` e `tail` aceitam `-n N` |
+| `echo` | Escreve o texto |
+| `grep` | Linhas com um texto (`-v`: sem; `-i`: sem diferença de maiúsculas) |
+| `wc` | Linhas, palavras e bytes (`-l`, `-w`, `-c`) |
+| `cp`, `mv`, `rm`, `mkdir`, `rmdir`, `touch`, `pwd` | Arquivos e pastas (`rm -r`, `mkdir -p`) |
+| `ps`, `kill`, `sleep` | Processos |
+| `ver`, `uptime`, `mem`, `clear`, `desligar`, `reiniciar` | Sistema |
+| `ajuda` | A lista acima |
+
+Programas à parte: `farol`, `mare`, `diario` (`diario`, `diario -s farol`, `diario -s nucleo`, `diario -n 20`) e os da Etapa 3 (`ola`, `contar`, `provas`).
+
+## 10.8 Testes
+
+O `cargo xtask testar` liga cada arquitetura quatro vezes. Na primeira, com o `farol` e o `mare`, ele digita pela serial: `echo` com aspas, `ls`, `ps` (o `farol` como processo 1), `ps | grep mare | wc -l`, gravar e acrescentar num arquivo e ler de volta com `<` e com canal, `sleep 60 &` seguido de `kill`, `farol estado`, `exit` (o `farol` precisa abrir outro shell), `diario -s farol` e `desligar`. As outras três usam o monitor: os testes do núcleo e os programas da Etapa 3, e as duas telas de erro.

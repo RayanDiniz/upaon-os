@@ -4,13 +4,13 @@ Desde a Etapa 3, programas rodam fora do núcleo, em modo usuário: EL0 no ARM e
 
 ## 9.1 Como um programa chega a rodar
 
-1. O `cargo xtask compilar` compila os programas de `sistema/` para cada arquitetura e junta todos num `initrd.tar`, na pasta `programas/`.
+1. O `cargo xtask compilar` compila os programas de `sistema/` para cada arquitetura e junta todos num `initrd.tar`, na pasta `bin/` (que o núcleo mostra em `/sistema/atual/bin`).
 2. O Limine carrega o `initrd.tar` na memória junto com o núcleo (é um módulo, em `imagem/limine.conf`).
-3. No monitor, `rodar ola` acha o programa no initrd e cria um processo: um espaço de endereços novo, as partes do ELF copiadas para páginas novas, uma pilha para o programa e uma pilha no núcleo.
+3. Um processo (o `mare`, por exemplo) pede `criar_processo` com o caminho do programa, e o núcleo cria um processo: um espaço de endereços novo, as partes do ELF copiadas para páginas novas, uma pilha para o programa (com os argumentos no topo) e uma pilha no núcleo.
 4. O agendador põe o processo na fila. Na vez dele, o núcleo troca o espaço de endereços e entra no programa em modo usuário.
-5. Quando o programa chama `sair`, ou faz algo proibido, o processo termina. O monitor recolhe o código de saída e o núcleo devolve toda a memória dele.
+5. Quando o programa chama `sair`, ou faz algo proibido, o processo termina. O pai recolhe o código de saída com `esperar` e o núcleo devolve toda a memória dele.
 
-Por enquanto o monitor do núcleo (o prompt `upaon>`) é quem cria processos. Na Etapa 4 isso passa para o `farol` e o shell `mare`, com as chamadas `criar_processo` e `esperar`.
+Desde a Etapa 4, o núcleo cria só o primeiro processo, o `farol`; os outros são criados pelo `farol` e pelo shell `mare` (ver o [documento de arquivos e shell](10-arquivos-e-shell.md)). O monitor do núcleo (o prompt `upaon>`) continua existindo na segunda entrada do menu de boot, para os testes.
 
 ## 9.2 Memória de um processo
 
@@ -22,6 +22,7 @@ A metade baixa do espaço de endereços é do processo, e a metade alta é do n�
 | Código do programa | a partir de `0x40_0000` | Ler e executar |
 | Constantes | logo depois, em página nova | Só ler |
 | Dados | logo depois, em página nova | Ler e escrever |
+| Memória do `mapear` (heap) | a partir de `0x1000_0000_0000` | Ler e escrever, sem execução |
 | Pilha (64 KiB) | até `0x7fff_ffff_0000` | Ler e escrever, sem execução |
 | Metade alta (núcleo) | de `0xffff_0000_0000_0000` em diante | Nenhuma |
 
@@ -30,8 +31,8 @@ O núcleo nunca executa código de programa (PXN no ARM; no x86_64 isso vem com 
 ## 9.3 Agendador
 
 - Revezamento simples e preemptivo: a cada tique do relógio (100 por segundo) o processo que está rodando vai para o fim da fila e o próximo pronto roda.
-- O processo 0 é o próprio núcleo, com o monitor. Ele também faz o papel de "ocioso": quando ninguém tem o que fazer, ele espera a próxima interrupção.
-- Estados: pronto, rodando, dormindo (até um tique) e terminado (esperando ser recolhido).
+- O processo 0 é o próprio núcleo. Com o `farol` rodando, ele é só o "ocioso": roda quando ninguém mais está pronto e espera a próxima interrupção. No monitor de testes, é ele quem mostra o prompt.
+- Estados: pronto, rodando, dormindo (até um tique), esperando (uma linha do console, um canal ou um filho terminar) e terminado (esperando ser recolhido).
 - Cada processo tem uma pilha de 32 KiB dentro do núcleo, com uma área sem mapa embaixo. Interrupções e chamadas de sistema do processo rodam nela, e o estado dele fica guardado nela enquanto ele não roda.
 - Trocar de processo é trocar de pilha no núcleo (`arq/*/contexto.rs`). No x86_64, a TSS e a área do `syscall` passam a apontar para a pilha do processo novo; no ARM, a pilha do processo já é o SP_EL1.
 - As travas do núcleo desligam as interrupções enquanto estão pegas, então o relógio nunca tira a vez de quem segura uma trava.
@@ -58,6 +59,7 @@ A resposta é zero ou mais quando dá certo e negativa quando dá erro. No x86_6
 | 4 | `tempo()` | Milissegundos desde que o aparelho ligou (de 10 em 10, a cada tique). |
 | 5 | `info_sistema(endereco, tamanho)` | Escreve "Upaon <versão> (<arquitetura>)". Devolve quantos bytes escreveu. |
 | 6 | `ceder()` | Passa a vez para o próximo processo. |
+| 7 a 25 | arquivos, processos e canais | Ver a seção 10.4. |
 
 | Erro | Código | Quando |
 |---|---|---|
@@ -65,11 +67,11 @@ A resposta é zero ou mais quando dá certo e negativa quando dá erro. No x86_6
 | Endereço inválido | -2 | O endereço não é do programa, passa do fim da metade baixa, ou o núcleo precisa escrever numa página que o programa só pode ler. |
 | Descritor inválido | -3 | O descritor não existe. |
 
-Todo endereço que vem de um programa é conferido antes de ser usado: precisa estar na metade baixa, inteiro mapeado para o programa e, se o núcleo for escrever, gravável pelo programa. O núcleo copia os bytes pelo mapa direto da memória física, nunca pelo endereço que o programa passou. As outras chamadas da seção 1.6 entram nas etapas que precisam delas.
+Os erros a partir de -4 estão na seção 10.4. Todo endereço que vem de um programa é conferido antes de ser usado: precisa estar na metade baixa, inteiro mapeado para o programa e, se o núcleo for escrever, gravável pelo programa. O núcleo copia os bytes pelo mapa direto da memória física, nunca pelo endereço que o programa passou. As outras chamadas da seção 1.6 entram nas etapas que precisam delas.
 
 ## 9.5 Quando um programa erra
 
-Se um programa acessa memória que não é dele, executa uma instrução proibida ou causa outra exceção, só ele é encerrado. O monitor mostra o motivo, por exemplo:
+Se um programa acessa memória que não é dele, executa uma instrução proibida ou causa outra exceção, só ele é encerrado, com código -1. O `mare` avisa que o programa foi encerrado, e o motivo fica no diário do núcleo (`diario -s nucleo`). No monitor, o motivo aparece direto, por exemplo:
 
 ```
 Processo 3 (provas) foi encerrado pelo núcleo: falha de página no endereço 0xffffffff80000000 (rip 0x40086c)
@@ -93,11 +95,11 @@ fn principal() -> i32 {
 }
 ```
 
-O pacote fica em `sistema/<nome>/`, com um `build.rs` que passa ao linker o script `libs/libupaon/programa-<arquitetura>.ld` (copie o de `sistema/ola`). Depois é só pôr o nome na lista `PROGRAMAS` de `ferramentas/xtask/src/programas.rs` e no `Cargo.toml` do workspace.
+O pacote fica em `sistema/<nome>/`, com um `build.rs` que passa ao linker o script `libs/libupaon/programa-<arquitetura>.ld` (copie o de `sistema/ola`). Depois é só pôr o nome na lista `PROGRAMAS` de `ferramentas/xtask/src/programas.rs` e no `Cargo.toml` do workspace. O programa aparece em `/sistema/atual/bin` e o `mare` acha pelo nome. Para usar `Vec` e `String`, ponha `extern crate alloc;`: a `libupaon` traz o alocador.
 
 Os programas usam os mesmos alvos do núcleo (`aarch64-unknown-none-softfloat` e `x86_64-unknown-none`), sem ponto flutuante por hardware. Por isso o núcleo ainda não guarda os registros de ponto flutuante na troca de processo. Isso muda quando um programa precisar de contas com vírgula rápidas, como a calculadora da Etapa 10.
 
-## 9.7 Programas desta etapa
+## 9.7 Programas da Etapa 3
 
 | Programa | O que faz |
 |---|---|

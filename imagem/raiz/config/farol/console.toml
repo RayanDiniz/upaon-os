@@ -1,0 +1,4 @@
+# Serviço do farol: o shell no console.
+descricao = "Shell mare no console"
+programa = "/sistema/atual/bin/mare"
+reiniciar = "sempre"

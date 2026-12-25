@@ -80,6 +80,23 @@ Decidida em 24/12/2026: depois dos processos vem tudo o que é de arquivos (o sh
 - Canais (pipes) e redirecionamento.
 - **Marco:** `ls`, `cat`, `echo`, `ps`, `kill` e `ps | grep mare` funcionam; o prompt já é um programa, não o núcleo.
 
+Como ficou (detalhes no [documento de arquivos e shell](10-arquivos-e-shell.md)):
+
+- O núcleo inicia o `farol` como processo 1 e passa a ser só o ocioso. O `farol` lê os serviços de `/config/farol/*.toml`, inicia o `console` (o `mare`), reinicia o que cair (com limite), recolhe os órfãos e anota tudo em `/estado/diario/farol.log`. `farol lista` e `farol estado` mostram os serviços.
+- O `mare` roda programas com argumentos e aspas, liga programas por canais (`|`), redireciona com `>`, `>>` e `<`, roda ao fundo com `&` e tem `cd`, `exit` e `ajuda`. O prompt é `upaon:<pasta>$`.
+- O `base` traz 24 comandos num binário só, como links em `/sistema/atual/bin`: `ls`, `cat`, `echo`, `grep`, `wc`, `head`, `tail`, `cp`, `mv`, `rm`, `mkdir`, `rmdir`, `touch`, `pwd`, `ps`, `kill`, `sleep`, `ver`, `uptime`, `mem`, `clear`, `desligar`, `reiniciar` e `ajuda`. O `diario` mostra o diário do núcleo e o dos serviços.
+- Sistema de arquivos virtual no núcleo: `ramfs` na raiz, `tarfs` com os programas do initrd em `/sistema/atual/bin`, `infofs` em `/info` (incluindo os processos) e os dispositivos `console` e `nulo` em `/disp`. Descritores por processo, canais de 4 KiB e o console por linhas, com eco e Backspace.
+- 19 chamadas novas (7 a 25): arquivos, pastas, `criar_processo` com argumentos e descritores, `esperar`, `matar`, `criar_canal`, `duplicar`, pasta atual, `mapear` (heap dos programas) e desligar/reiniciar. A `libupaon` ganhou `Vec`, `String`, arquivos e processos.
+- O menu do Limine tem uma segunda entrada, com o monitor do núcleo, que os testes usam. O `cargo xtask testar` liga cada arquitetura quatro vezes; a primeira digita no `mare` pela serial e confere canais, redirecionamento, `&` com `kill`, e o `farol` abrindo outro shell depois de `exit`.
+- Na PL011 (serial do ARM), um byte que chegava no meio do tratamento da interrupção ficava parado até o próximo, e às vezes o Enter de um comando sumia. Agora o aviso é limpo antes de ler.
+
+Ficou para depois:
+
+- Ctrl+C no `mare` e sinais em geral: o `kill` só encerra. Entra com as tarefas do shell (`fg`, `bg`), quando houver o que pausar.
+- Variáveis, histórico, edição de linha com setas e `Tab`, scripts e `~/.marerc` no `mare`.
+- `farol iniciar`, `parar`, `ativar` e `desativar`, dependências entre serviços e desligar em ordem; `diario -f`.
+- Os outros comandos da seção 3.3 (`find`, `sort`, `stat`, `date`, `pag`, `ln` e outros), conforme forem precisando. Donos e permissões são da Etapa 7.
+
 ## Etapa 5 — Armazenamento e arquivos
 
 - Camada de hardware de armazenamento, driver virtio-blk, ext2 com leitura e escrita, `mount`.

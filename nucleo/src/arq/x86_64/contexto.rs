@@ -51,15 +51,24 @@ pub unsafe fn trocar(guardar_sp: *mut usize, novo_sp: usize) {
 /// Monta, no topo de uma pilha do núcleo nova, o contexto de um processo
 /// que ainda não rodou: um `Quadro` que entra no programa em modo usuário
 /// e, abaixo dele, o que `upaon_trocar` espera desempilhar, voltando para
-/// `upaon_retorno_interrupcao`. Devolve o `rsp` a usar na troca.
+/// `upaon_retorno_interrupcao`. Devolve o `rsp` a usar na troca. Os
+/// `argumentos` chegam ao programa no `rdi` e no `rsi`.
 ///
 /// # Segurança
 /// `topo` precisa ser o topo de uma pilha do núcleo mapeada e sem uso.
-pub unsafe fn preparar_processo(topo: u64, entrada: u64, pilha_usuario: u64) -> usize {
+pub unsafe fn preparar_processo(
+    topo: u64,
+    entrada: u64,
+    pilha_usuario: u64,
+    argumentos: [u64; 2],
+) -> usize {
     const BIT_INTERRUPCOES: u64 = 1 << 9;
     // O bit 1 das flags é sempre 1.
     const FLAGS_INICIAIS: u64 = BIT_INTERRUPCOES | 1 << 1;
     let quadro = Quadro {
+        // Os dois argumentos da função de entrada do programa.
+        rdi: argumentos[0],
+        rsi: argumentos[1],
         rip: entrada,
         cs: gdt::CODIGO_USUARIO as u64,
         rflags: FLAGS_INICIAIS,

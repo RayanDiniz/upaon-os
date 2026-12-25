@@ -10,16 +10,18 @@
 mod arq {
     use core::arch::asm;
 
-    pub unsafe fn chamada(numero: usize, a: usize, b: usize, c: usize) -> isize {
+    pub unsafe fn chamada(numero: usize, a: [usize; 5]) -> isize {
         let resposta: isize;
         // SEGURANÇA: garantida por quem chama (ver o módulo).
         unsafe {
             asm!(
                 "svc #0",
                 in("x8") numero,
-                inlateout("x0") a => resposta,
-                in("x1") b,
-                in("x2") c,
+                inlateout("x0") a[0] => resposta,
+                in("x1") a[1],
+                in("x2") a[2],
+                in("x3") a[3],
+                in("x4") a[4],
                 options(nostack),
             )
         };
@@ -31,7 +33,7 @@ mod arq {
 mod arq {
     use core::arch::asm;
 
-    pub unsafe fn chamada(numero: usize, a: usize, b: usize, c: usize) -> isize {
+    pub unsafe fn chamada(numero: usize, a: [usize; 5]) -> isize {
         let resposta: isize;
         // SEGURANÇA: garantida por quem chama (ver o módulo). A instrução
         // `syscall` usa o rcx e o r11 para guardar onde voltar.
@@ -39,9 +41,11 @@ mod arq {
             asm!(
                 "syscall",
                 inlateout("rax") numero => resposta,
-                in("rdi") a,
-                in("rsi") b,
-                in("rdx") c,
+                in("rdi") a[0],
+                in("rsi") a[1],
+                in("rdx") a[2],
+                in("r10") a[3],
+                in("r8") a[4],
                 lateout("rcx") _,
                 lateout("r11") _,
                 options(nostack),
@@ -57,7 +61,7 @@ mod arq {
 /// Ver o módulo.
 pub unsafe fn chamada0(numero: usize) -> isize {
     // SEGURANÇA: garantida por quem chama.
-    unsafe { arq::chamada(numero, 0, 0, 0) }
+    unsafe { arq::chamada(numero, [0; 5]) }
 }
 
 /// Chamada com um argumento.
@@ -66,7 +70,7 @@ pub unsafe fn chamada0(numero: usize) -> isize {
 /// Ver o módulo.
 pub unsafe fn chamada1(numero: usize, a: usize) -> isize {
     // SEGURANÇA: garantida por quem chama.
-    unsafe { arq::chamada(numero, a, 0, 0) }
+    unsafe { arq::chamada(numero, [a, 0, 0, 0, 0]) }
 }
 
 /// Chamada com dois argumentos.
@@ -75,7 +79,7 @@ pub unsafe fn chamada1(numero: usize, a: usize) -> isize {
 /// Ver o módulo.
 pub unsafe fn chamada2(numero: usize, a: usize, b: usize) -> isize {
     // SEGURANÇA: garantida por quem chama.
-    unsafe { arq::chamada(numero, a, b, 0) }
+    unsafe { arq::chamada(numero, [a, b, 0, 0, 0]) }
 }
 
 /// Chamada com três argumentos.
@@ -84,5 +88,23 @@ pub unsafe fn chamada2(numero: usize, a: usize, b: usize) -> isize {
 /// Ver o módulo.
 pub unsafe fn chamada3(numero: usize, a: usize, b: usize, c: usize) -> isize {
     // SEGURANÇA: garantida por quem chama.
-    unsafe { arq::chamada(numero, a, b, c) }
+    unsafe { arq::chamada(numero, [a, b, c, 0, 0]) }
+}
+
+/// Chamada com quatro argumentos.
+///
+/// # Segurança
+/// Ver o módulo.
+pub unsafe fn chamada4(numero: usize, a: usize, b: usize, c: usize, d: usize) -> isize {
+    // SEGURANÇA: garantida por quem chama.
+    unsafe { arq::chamada(numero, [a, b, c, d, 0]) }
+}
+
+/// Chamada com cinco argumentos.
+///
+/// # Segurança
+/// Ver o módulo.
+pub unsafe fn chamada5(numero: usize, a: usize, b: usize, c: usize, d: usize, e: usize) -> isize {
+    // SEGURANÇA: garantida por quem chama.
+    unsafe { arq::chamada(numero, [a, b, c, d, e]) }
 }

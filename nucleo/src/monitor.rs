@@ -1,7 +1,9 @@
 //! Monitor do núcleo: o primeiro prompt do Upaon. Lê uma linha e executa
 //! comandos simples. Desde a Etapa 3 ele roda programas do initrd em modo
-//! usuário (`rodar`) e espera que terminem. Ele é o processo 0 e roda até
-//! existir o shell `mare` (Etapa 4).
+//! usuário (`rodar`) e espera que terminem. Desde a Etapa 4 quem abre o
+//! prompt é o `farol` com o shell `mare`; o monitor só roda com `monitor`
+//! na linha de comando (a segunda entrada do menu de boot, usada pelos
+//! testes) ou se o `farol` não existir. Ele é o processo 0.
 
 use alloc::vec::Vec;
 
@@ -16,7 +18,7 @@ Comandos do monitor:
   ver          versão, arquitetura, aparelho e tela
   mem          memória física e heap do núcleo
   testes       roda os testes do núcleo
-  programas    lista os programas do initrd
+  programas    lista os programas do sistema
   rodar <p>... roda os programas ao mesmo tempo e espera (Ctrl+C encerra)
   processos    lista os processos
   tempo        há quanto tempo está ligado
@@ -170,23 +172,24 @@ fn rodar_programas(nomes: &str) {
     }
     let mut digitado = Vec::new();
     while !pendentes.is_empty() {
-        pendentes.retain(|&pid| match proc::esperar(pid) {
-            Some(fim) => {
-                match fim.motivo {
-                    Some(motivo) => logln!(
-                        "Processo {pid} ({}) foi encerrado pelo núcleo: {motivo}",
-                        fim.nome
-                    ),
-                    None => logln!(
-                        "Processo {pid} ({}) terminou com código {}",
-                        fim.nome,
-                        fim.codigo
-                    ),
-                }
-                false
+        // Recolhe os filhos que terminaram (inclusive órfãos adotados pelo
+        // núcleo, que não estão na lista).
+        while let Some(fim) = proc::recolher(0) {
+            pendentes.retain(|&pid| pid != fim.pid);
+            match fim.motivo {
+                Some(motivo) => logln!(
+                    "Processo {} ({}) foi encerrado pelo núcleo: {motivo}",
+                    fim.pid,
+                    fim.nome
+                ),
+                None => logln!(
+                    "Processo {} ({}) terminou com código {}",
+                    fim.pid,
+                    fim.nome,
+                    fim.codigo
+                ),
             }
-            None => true,
-        });
+        }
         while let Some(byte) = entrada::tirar() {
             if byte == CTRL_C {
                 for &pid in &pendentes {
