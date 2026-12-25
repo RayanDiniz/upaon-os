@@ -20,7 +20,7 @@ use crate::tar::{self, Entrada};
 /// Programas que vão para o initrd, na pasta `bin/`. Cada um é um pacote do
 /// workspace em `sistema/<nome>`.
 pub const PROGRAMAS: &[&str] = &[
-    "farol", "mare", "base", "diario", "editar", "ola", "contar", "provas",
+    "farol", "mare", "base", "diario", "editar", "cais", "ola", "contar", "provas",
 ];
 
 /// Compila os programas para a arquitetura e monta o initrd. Devolve o

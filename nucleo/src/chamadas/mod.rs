@@ -10,8 +10,8 @@
 //! escrever, gravável pelo programa. O núcleo copia os bytes pelo mapa
 //! direto da memória física, nunca pelo endereço que o programa passou.
 //!
-//! As chamadas que podem esperar (`ler`, `escrever` num canal, `esperar`,
-//! `dormir`) não guardam nada do heap na pilha enquanto esperam: se o
+//! As chamadas que podem esperar (`ler`, `escrever` num canal ou numa
+//! conexão, `esperar`, `dormir`, as de rede) não guardam nada do heap na pilha enquanto esperam: se o
 //! processo for encerrado esperando, a pilha some sem rodar destrutores.
 
 mod memoria_do_programa;
@@ -25,7 +25,7 @@ use upaon_abi::{InfoArquivo, chamada, erro, memoria::MAXIMO_ARGUMENTOS};
 
 use crate::arquivos::{self, Aberto, caminho};
 use crate::trava::Trava;
-use crate::{arq, proc, tempo, texto};
+use crate::{arq, proc, rede, tempo, texto};
 use memoria_do_programa::{conferir, escrever_bytes, ler_bytes, ler_texto};
 
 /// Pedaço de bytes que passa pela pilha do núcleo de cada vez.
@@ -97,6 +97,12 @@ pub fn tratar(numero: usize, argumentos: [u64; 6]) -> isize {
             crate::console::modo_cru(if a != 0 { proc::atual() } else { 0 });
             Ok(0)
         }
+        chamada::CONFIGURAR_REDE => configurar_rede(a, b as usize, c, d, e),
+        chamada::CONECTAR => conectar(a, b),
+        chamada::ESCUTAR => escutar(a),
+        chamada::ACEITAR => aceitar(a as usize, b),
+        chamada::PING => ping(a, b),
+        chamada::RESOLVER => resolver(a, b as usize),
         _ => Err(erro::CHAMADA_DESCONHECIDA),
     };
     resposta.unwrap_or_else(|codigo| codigo)
@@ -338,4 +344,161 @@ fn mapear(tamanho: u64) -> Resposta {
     proc::mapear(tamanho)
         .map(|endereco| endereco as isize)
         .ok_or(erro::SEM_MEMORIA)
+}
+
+// ---- Rede ----
+
+/// Quanto `conectar` espera o outro lado responder.
+const PRAZO_CONECTAR_MS: u64 = 10_000;
+/// Quanto `resolver` espera o servidor de DNS.
+const PRAZO_DNS_MS: u64 = 5_000;
+/// O maior nome que `resolver` aceita.
+const MAIOR_NOME: usize = 253;
+
+fn ms() -> u64 {
+    tempo::tiques() * 1000 / tempo::TIQUES_POR_SEGUNDO
+}
+
+fn ipv4(numero: u64) -> Result<rede::Ipv4, isize> {
+    let numero = u32::try_from(numero).map_err(|_| erro::ARGUMENTO_INVALIDO)?;
+    Ok(rede::Ipv4::from_bits(numero))
+}
+
+/// Espera a rede até `tentar` dar uma resposta ou passar o `prazo` (em ms
+/// desde que ligou). `tentar` não pode deixar nada do heap na pilha.
+fn esperar_rede<T>(
+    prazo: Option<u64>,
+    mut tentar: impl FnMut() -> rede::Tentativa<T>,
+) -> Result<T, isize> {
+    loop {
+        match tentar() {
+            rede::Tentativa::Feito(valor) => return Ok(valor),
+            rede::Tentativa::Erro(e) => return Err(e),
+            rede::Tentativa::Esperar => {}
+        }
+        if prazo.is_some_and(|p| ms() > p) {
+            return Err(erro::TEMPO_ESGOTADO);
+        }
+        proc::bloquear(proc::Evento::Rede);
+    }
+}
+
+fn configurar_rede(
+    nome: u64,
+    tamanho_nome: usize,
+    modo: u64,
+    endereco: u64,
+    rota_e_dns: u64,
+) -> Resposta {
+    let (rota, dns) = (rota_e_dns & 0xffff_ffff, rota_e_dns >> 32);
+    let nome = ler_texto(nome, tamanho_nome, 16)?;
+    if nome != rede::INTERFACE {
+        return Err(erro::NAO_ENCONTRADO);
+    }
+    let opcional = |numero: u64| -> Result<Option<rede::Ipv4>, isize> {
+        Ok(Some(ipv4(numero)?).filter(|ip| !ip.is_unspecified()))
+    };
+    let pedido = match modo {
+        0 => rede::Pedido::Desligar,
+        1 => rede::Pedido::Dhcp,
+        2 => {
+            let prefixo = (endereco >> 32) as u8;
+            if endereco >> 40 != 0 || prefixo > 32 {
+                return Err(erro::ARGUMENTO_INVALIDO);
+            }
+            let ip = ipv4(endereco & 0xffff_ffff)?;
+            if ip.is_unspecified() {
+                return Err(erro::ARGUMENTO_INVALIDO);
+            }
+            rede::Pedido::Fixo {
+                endereco: rede::Cidr::new(ip, prefixo),
+                rota: opcional(rota)?,
+                dns: opcional(dns)?,
+            }
+        }
+        _ => return Err(erro::ARGUMENTO_INVALIDO),
+    };
+    rede::configurar(pedido).map(|_| 0)
+}
+
+fn conectar(ip: u64, porta: u64) -> Resposta {
+    let ip = ipv4(ip)?;
+    let porta = u16::try_from(porta).map_err(|_| erro::ARGUMENTO_INVALIDO)?;
+    let conexao = rede::conectar(ip, porta)?;
+    // O descritor existe antes de esperar: se o processo for encerrado
+    // esperando, fechar os descritores fecha a conexão.
+    let numero = proc::instalar_descritor(Arc::new(Trava::new(Aberto::Tcp(conexao))));
+    let pronta = esperar_rede(Some(ms() + PRAZO_CONECTAR_MS), || {
+        let Some(descritor) = proc::descritor(numero) else {
+            return rede::Tentativa::Erro(erro::DESCRITOR_INVALIDO);
+        };
+        match &*descritor.pegar() {
+            Aberto::Tcp(conexao) => conexao.conectada(),
+            _ => rede::Tentativa::Erro(erro::DESCRITOR_INVALIDO),
+        }
+    });
+    match pronta {
+        Ok(()) => Ok(numero as isize),
+        Err(e) => {
+            let _ = fechar(numero);
+            Err(e)
+        }
+    }
+}
+
+fn escutar(porta: u64) -> Resposta {
+    let porta = u16::try_from(porta).map_err(|_| erro::ARGUMENTO_INVALIDO)?;
+    let escuta = rede::escutar(porta)?;
+    Ok(proc::instalar_descritor(Arc::new(Trava::new(Aberto::Escuta(escuta)))) as isize)
+}
+
+fn aceitar(numero: usize, origem: u64) -> Resposta {
+    if origem != 0 {
+        conferir(origem, 8, true)?;
+    }
+    let (conexao, ip, porta) = esperar_rede(None, || {
+        let Some(descritor) = proc::descritor(numero) else {
+            return rede::Tentativa::Erro(erro::DESCRITOR_INVALIDO);
+        };
+        match &mut *descritor.pegar() {
+            Aberto::Escuta(escuta) => escuta.aceitar(),
+            _ => rede::Tentativa::Erro(erro::DESCRITOR_INVALIDO),
+        }
+    })?;
+    if origem != 0 {
+        let mut bytes = [0u8; 8];
+        bytes[..4].copy_from_slice(&ip.to_bits().to_le_bytes());
+        bytes[4..].copy_from_slice(&(porta as u32).to_le_bytes());
+        escrever_bytes(origem, &bytes)?;
+    }
+    Ok(proc::instalar_descritor(Arc::new(Trava::new(Aberto::Tcp(conexao)))) as isize)
+}
+
+fn ping(ip: u64, espera_ms: u64) -> Resposta {
+    let ip = ipv4(ip)?;
+    let espera_ms = espera_ms.clamp(10, 60_000);
+    let (numero, saida) = rede::enviar_ping(ip)?;
+    let chegada = esperar_rede(Some(ms() + espera_ms), || {
+        match rede::resposta_ping(numero, ip) {
+            Ok(Some(tique)) => rede::Tentativa::Feito(tique),
+            Ok(None) => rede::Tentativa::Esperar,
+            Err(e) => rede::Tentativa::Erro(e),
+        }
+    })?;
+    Ok((chegada.saturating_sub(saida) * 1000 / tempo::TIQUES_POR_SEGUNDO) as isize)
+}
+
+fn resolver(nome: u64, tamanho: usize) -> Resposta {
+    let nome = ler_texto(nome, tamanho, MAIOR_NOME)?;
+    if let Ok(ip) = nome.parse::<rede::Ipv4>() {
+        return Ok(ip.to_bits() as isize);
+    }
+    if nome.is_empty() {
+        return Err(erro::ARGUMENTO_INVALIDO);
+    }
+    let id = rede::consultar_dns(&nome, PRAZO_DNS_MS)?;
+    // O nome (heap) sai da pilha antes de esperar.
+    drop(nome);
+    let ip = esperar_rede(None, || rede::resultado_dns(id))?;
+    Ok(ip.to_bits() as isize)
 }

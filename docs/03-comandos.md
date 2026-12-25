@@ -144,14 +144,17 @@ Cada serviço é um arquivo TOML simples em `/config/farol/`. Na Etapa 4 ele tem
 
 ### `rede` e companhia (Etapa 6)
 
+Existem desde a Etapa 6, no `base`, menos a `muralha`. Detalhes na [seção 12.6](12-rede.md#126-comandos).
+
 | Comando | O que faz |
 |---|---|
 | `rede` | Mostra interfaces, endereços IP e rota padrão |
 | `rede dhcp <interface>` | Pede endereço automático |
-| `rede fixo <interface> <ip/máscara> <gateway>` | Define endereço fixo |
-| `ping <endereço>` | Testa se outra máquina responde |
+| `rede fixo <interface> <ip/máscara> <gateway> [dns]` | Define endereço fixo |
+| `rede desliga <interface>` | Tira o endereço |
+| `ping [-c vezes] <endereço>` | Testa se outra máquina responde |
 | `dns <nome>` | Descobre o IP de um nome |
-| `baixar <url>` | Baixa um arquivo por HTTP e, na Etapa 9, HTTPS |
+| `baixar <url> [arquivo]` | Baixa um arquivo por HTTP e, na Etapa 9, HTTPS |
 | `conexoes` | Lista conexões abertas e portas em escuta |
 | `muralha` | Firewall: regras de entrada e saída por porta e endereço (depois da Etapa 9) |
 
@@ -171,9 +174,11 @@ Editor de tela cheia simples, no estilo do nano: abre, edita, salva (`Ctrl+S`), 
 
 ### `ponte` (no computador de desenvolvimento)
 
+O `ponte shell` existe desde a Etapa 6 (`cargo ponte shell`; no aparelho, quem atende é o serviço `cais`). Os outros vêm depois. Detalhes na [seção 12.7](12-rede.md#127-o-ponte-shell-e-o-cais).
+
 | Comando | O que faz |
 |---|---|
-| `ponte shell` | Abre o shell `mare` do aparelho |
+| `ponte shell [endereço]` | Abre o shell `mare` do aparelho |
 | `ponte enviar <arquivo> <destino>` / `ponte receber` | Copia arquivos para o aparelho e de volta |
 | `ponte instalar <pacote.upa>` | Instala um pacote no aparelho |
 | `ponte diario` | Mostra o diário do aparelho ao vivo |

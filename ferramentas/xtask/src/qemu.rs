@@ -44,9 +44,20 @@ fn achar_firmware(arq: Arq) -> Result<(PathBuf, PathBuf), String> {
         })
 }
 
-/// Monta o comando do QEMU, com a imagem de boot e o disco de dados. As
-/// variáveis do UEFI são copiadas, porque o firmware escreve nelas.
-fn comando(arq: Arq, iso: &Path, disco: &Path) -> Result<Command, String> {
+/// A porta do computador que leva à porta do `cais` (o `ponte shell`) no
+/// `cargo xtask rodar`.
+pub const PORTA_PONTE: u16 = 5555;
+/// A porta em que o `cais` escuta, dentro do Upaon.
+const PORTA_CAIS: u16 = 5555;
+
+/// Monta o comando do QEMU, com a imagem de boot, o disco de dados e a
+/// placa de rede. As variáveis do UEFI são copiadas, porque o firmware
+/// escreve nelas.
+///
+/// A rede é a "user" do QEMU: o Upaon fica em 10.0.2.15 (pelo DHCP), o
+/// computador aparece como 10.0.2.2 e o DNS do QEMU é 10.0.2.3. A porta
+/// `porta_ponte` do computador (só em 127.0.0.1) leva à 5555 do Upaon.
+fn comando(arq: Arq, iso: &Path, disco: &Path, porta_ponte: u16) -> Result<Command, String> {
     let (codigo, vars_original) = achar_firmware(arq)?;
     let vars = caminhos::saida().join(format!("uefi-vars-{arq}.fd"));
     fs::copy(&vars_original, &vars)
@@ -69,13 +80,20 @@ fn comando(arq: Arq, iso: &Path, disco: &Path) -> Result<Command, String> {
             "if=none,id=dados,format=raw,file={}",
             disco.display()
         ))
-        .args(["-device", "virtio-blk-pci,drive=dados"]);
+        .args(["-device", "virtio-blk-pci,drive=dados"])
+        // Só a placa virtio: sem as placas que a máquina põe sozinha, e sem
+        // a ROM de boot pela rede (o boot é pelo disco).
+        .args(["-nic", "none", "-netdev"])
+        .arg(format!(
+            "user,id=rede,hostfwd=tcp:127.0.0.1:{porta_ponte}-:{PORTA_CAIS}"
+        ))
+        .args(["-device", "virtio-net-pci,netdev=rede,romfile="]);
     Ok(cmd)
 }
 
 /// Abre o Upaon no QEMU com janela. A serial aparece neste terminal.
 pub fn rodar(arq: Arq, iso: &Path, disco: &Path) -> Result<(), String> {
-    let mut cmd = comando(arq, iso, disco)?;
+    let mut cmd = comando(arq, iso, disco, PORTA_PONTE)?;
     cmd.args(["-serial", "stdio"]);
     executar(&mut cmd).map_err(|e| format!("{e}\nO QEMU está instalado? {}", arq.dica_instalacao()))
 }
@@ -103,8 +121,8 @@ struct Sessao {
 }
 
 impl Sessao {
-    fn abrir(arq: Arq, iso: &Path, disco: &Path) -> Result<Self, String> {
-        let mut cmd = comando(arq, iso, disco)?;
+    fn abrir(arq: Arq, iso: &Path, disco: &Path, porta_ponte: u16) -> Result<Self, String> {
+        let mut cmd = comando(arq, iso, disco, porta_ponte)?;
         cmd.args(["-display", "none", "-monitor", "none", "-serial", "stdio"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
@@ -241,6 +259,15 @@ impl Sessao {
     }
 }
 
+/// Uma porta TCP livre no computador, para o QEMU levar à do `cais` (os
+/// testes não usam a 5555, que pode estar ocupada pelo `cargo xtask rodar`).
+fn porta_livre() -> Result<u16, String> {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|l| l.local_addr())
+        .map(|a| a.port())
+        .map_err(|e| format!("não achei uma porta livre: {e}"))
+}
+
 impl Drop for Sessao {
     fn drop(&mut self) {
         let _ = self.qemu.kill();
@@ -258,28 +285,44 @@ impl Drop for Sessao {
 /// 2. Liga de novo com o mesmo disco: a nota continua lá. Copia um
 ///    programa para o disco e roda de lá, move e apaga, e o `e2fsck` do
 ///    Linux (se houver) confere o disco depois;
-/// 3. Na imagem do monitor do núcleo: `ver`, `testes` (testes do núcleo),
+/// 3. A rede: endereço pelo DHCP, `ping 10.0.2.2`, `baixar` de um
+///    servidor HTTP que o próprio teste abre no computador, `conexoes`, e
+///    o `ponte shell` (o programa de verdade) abrindo um shell do Upaon;
+/// 4. Na imagem do monitor do núcleo: `ver`, `testes` (testes do núcleo),
 ///    os programas em modo usuário (`ola`, dois `contar` ao mesmo tempo e
 ///    `provas`), `mem` e `desligar`, que precisa fechar o QEMU;
-/// 4. `erro`: um pânico de propósito precisa mostrar a tela de erro;
-/// 5. `erro memoria`: um acesso a memória não mapeada precisa virar
+/// 5. `erro`: um pânico de propósito precisa mostrar a tela de erro;
+/// 6. `erro memoria`: um acesso a memória não mapeada precisa virar
 ///    exceção e mostrar a tela de erro.
-pub fn testar_boot(arq: Arq, iso: &Path, iso_monitor: &Path, disco: &Path) -> Result<(), String> {
+pub fn testar_boot(
+    arq: Arq,
+    iso: &Path,
+    iso_monitor: &Path,
+    disco: &Path,
+    ponte: &Path,
+) -> Result<(), String> {
+    let porta = porta_livre()?;
     println!("==> [{arq}] Partida 1: farol e o shell mare");
-    let mut sessao = Sessao::abrir(arq, iso, disco)?;
+    let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
     sessao.esperar_inicio()?;
     testar_shell(&mut sessao)?;
     drop(sessao);
 
     println!("==> [{arq}] Partida 2: a nota continua no disco depois de desligar");
-    let mut sessao = Sessao::abrir(arq, iso, disco)?;
+    let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
     sessao.esperar_inicio()?;
     testar_disco_depois(&mut sessao)?;
     drop(sessao);
     conferir_disco(disco)?;
 
-    println!("==> [{arq}] Partida 3: monitor do núcleo e testes do núcleo");
-    let mut sessao = Sessao::abrir(arq, iso_monitor, disco)?;
+    println!("==> [{arq}] Partida 3: a rede e o ponte shell");
+    let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
+    sessao.esperar_inicio()?;
+    testar_rede(&mut sessao, porta, ponte)?;
+    drop(sessao);
+
+    println!("==> [{arq}] Partida 4: monitor do núcleo e testes do núcleo");
+    let mut sessao = Sessao::abrir(arq, iso_monitor, disco, porta)?;
     sessao.esperar_inicio()?;
     sessao.comando("ver")?;
     sessao.esperar(&format!("arquitetura: {arq}"), Duration::from_secs(20))?;
@@ -298,11 +341,11 @@ pub fn testar_boot(arq: Arq, iso: &Path, iso_monitor: &Path, disco: &Path) -> Re
     drop(sessao);
 
     for (partida, comando, esperado) in [
-        (4, "erro", "erro proposital"),
-        (5, "erro memoria", "PANICO no núcleo"),
+        (5, "erro", "erro proposital"),
+        (6, "erro memoria", "PANICO no núcleo"),
     ] {
         println!("==> [{arq}] Partida {partida}: tela de erro com \"{comando}\"");
-        let mut sessao = Sessao::abrir(arq, iso_monitor, disco)?;
+        let mut sessao = Sessao::abrir(arq, iso_monitor, disco, porta)?;
         sessao.esperar_inicio()?;
         sessao.aceita_panico = true;
         sessao.comando(comando)?;
@@ -434,6 +477,147 @@ fn testar_disco_depois(sessao: &mut Sessao) -> Result<(), String> {
     sessao.comando("apaga /usuarios/programas/base")?;
     sessao.comando("lista /usuarios/programas")?;
     sessao.esperar_linha("só a nota na pasta", limite, |l| l.trim() == "nota.txt")?;
+    sessao.comando("desligar")?;
+    sessao.esperar("Desligando", limite)?;
+    sessao
+        .esperar_fim_do_qemu(Duration::from_secs(20))
+        .map_err(|e| format!("o comando desligar não funcionou: {e}"))
+}
+
+/// O arquivo pequeno que o servidor HTTP do teste entrega.
+const TEXTO_HTTP: &str = "Ola do computador pela rede";
+/// O tamanho do arquivo grande (vários pacotes TCP e várias leituras).
+const TAMANHO_GRANDE: usize = 100_000;
+
+/// Abre um servidor HTTP de mentira em 127.0.0.1, numa thread, e devolve a
+/// porta. Dentro do QEMU, ele aparece em 10.0.2.2. Entrega
+/// `/teste.txt` (`TEXTO_HTTP`), `/grande.bin` (`TAMANHO_GRANDE` bytes) e
+/// 404 para o resto.
+fn servidor_http() -> Result<u16, String> {
+    use std::io::Read;
+    let servidor = std::net::TcpListener::bind("127.0.0.1:0")
+        .map_err(|e| format!("não consegui abrir o servidor HTTP do teste: {e}"))?;
+    let porta = servidor.local_addr().map_err(|e| e.to_string())?.port();
+    std::thread::spawn(move || {
+        for conexao in servidor.incoming() {
+            let Ok(mut conexao) = conexao else { continue };
+            let _ = conexao.set_read_timeout(Some(Duration::from_secs(10)));
+            let mut pedido = Vec::new();
+            let mut espaco = [0u8; 1024];
+            while !pedido.windows(4).any(|j| j == b"\r\n\r\n") {
+                match conexao.read(&mut espaco) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => pedido.extend_from_slice(&espaco[..n]),
+                }
+            }
+            let pedido = String::from_utf8_lossy(&pedido);
+            let caminho = pedido.split_whitespace().nth(1).unwrap_or("");
+            let (situacao, corpo): (&str, Vec<u8>) = match caminho {
+                "/teste.txt" => ("200 OK", format!("{TEXTO_HTTP}\n").into_bytes()),
+                "/grande.bin" => (
+                    "200 OK",
+                    (0..TAMANHO_GRANDE).map(|i| (i * 7 % 251) as u8).collect(),
+                ),
+                _ => ("404 Not Found", b"nada aqui\n".to_vec()),
+            };
+            let cabecalho = format!(
+                "HTTP/1.0 {situacao}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                corpo.len()
+            );
+            let _ = conexao.write_all(cabecalho.as_bytes());
+            let _ = conexao.write_all(&corpo);
+        }
+    });
+    Ok(porta)
+}
+
+/// A partida 3: a rede, com a rede "user" do QEMU.
+fn testar_rede(sessao: &mut Sessao, porta_ponte: u16, ponte: &Path) -> Result<(), String> {
+    let limite = Duration::from_secs(30);
+    sessao.esperar("mare: o shell do Upaon", limite)?;
+    std::thread::sleep(Duration::from_millis(300));
+    // O farol pede o endereço no boot; o DHCP do QEMU responde rápido, mas
+    // pode não ter respondido ainda quando o shell aparece.
+    sessao.comando("rede dhcp rede0")?;
+    sessao.esperar("rede0: 10.0.2.15/24 pelo DHCP", limite)?;
+    sessao.comando("rede")?;
+    sessao.esperar("rota 10.0.2.2, DNS 10.0.2.3", limite)?;
+    sessao.comando("ping -c 2 10.0.2.2")?;
+    sessao.esperar("2 enviados, 2 respondidos", limite)?;
+
+    let http = servidor_http()?;
+    sessao.comando(&format!(
+        "baixar http://10.0.2.2:{http}/teste.txt /teste.txt"
+    ))?;
+    sessao.esperar("Baixado: /teste.txt", limite)?;
+    sessao.comando("mostra /teste.txt")?;
+    sessao.esperar_linha("o arquivo baixado", limite, |l| l.trim() == TEXTO_HTTP)?;
+    sessao.comando(&format!(
+        "wget http://10.0.2.2:{http}/grande.bin /grande.bin"
+    ))?;
+    sessao.esperar(
+        &format!("Baixado: /grande.bin ({TAMANHO_GRANDE} bytes)"),
+        limite,
+    )?;
+    sessao.comando(&format!("baixar http://10.0.2.2:{http}/nada"))?;
+    sessao.esperar("o servidor respondeu 404", limite)?;
+    sessao.comando("conexoes")?;
+    sessao.esperar_linha("o cais escutando", limite, |l| {
+        l.contains("*:5555") && l.contains("escutando")
+    })?;
+
+    // O ponte shell, do computador, pela porta que o QEMU leva ao cais.
+    let mut processo = Command::new(ponte)
+        .args(["shell", &format!("127.0.0.1:{porta_ponte}")])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("não consegui rodar o {}: {e}", ponte.display()))?;
+    let mut entrada = processo.stdin.take().expect("stdin do ponte");
+    let linhas = ler_linhas(processo.stdout.take().expect("stdout do ponte"));
+    entrada
+        .write_all(b"diz ola pela ponte\nmostra /teste.txt\nexit\n")
+        .map_err(|e| format!("não consegui escrever no ponte: {e}"))?;
+    drop(entrada);
+    let comeco = Instant::now();
+    let mut viu = (false, false);
+    while !(viu.0 && viu.1) {
+        let restante = limite.saturating_sub(comeco.elapsed());
+        match linhas.recv_timeout(restante) {
+            Ok(linha) => {
+                println!("  ponte  | {linha}");
+                viu.0 |= linha.contains("ola pela ponte") && !linha.contains("diz ");
+                viu.1 |= linha.contains(TEXTO_HTTP);
+            }
+            Err(_) => {
+                let _ = processo.kill();
+                let erros = processo
+                    .wait_with_output()
+                    .map(|s| String::from_utf8_lossy(&s.stderr).into_owned())
+                    .unwrap_or_default();
+                return Err(format!(
+                    "o ponte shell não mostrou a resposta do Upaon em {} segundos {erros}",
+                    limite.as_secs()
+                ));
+            }
+        }
+    }
+    // Com o exit, o Upaon fecha a conexão e o ponte termina sozinho.
+    let fim = Instant::now();
+    loop {
+        match processo.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if fim.elapsed() < Duration::from_secs(10) => {
+                std::thread::sleep(Duration::from_millis(100))
+            }
+            _ => {
+                let _ = processo.kill();
+                return Err("o ponte shell não terminou depois do exit".into());
+            }
+        }
+    }
+
     sessao.comando("desligar")?;
     sessao.esperar("Desligando", limite)?;
     sessao

@@ -1,0 +1,4 @@
+# Serviço do farol: recebe o ponte shell pela rede, na porta 5555.
+descricao = "Recebe o ponte shell pela rede (porta 5555)"
+programa = "/sistema/atual/bin/cais"
+reiniciar = "se-falhar"

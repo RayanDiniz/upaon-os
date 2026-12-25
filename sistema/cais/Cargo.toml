@@ -1,0 +1,14 @@
+[package]
+name = "cais"
+description = "Recebe o ponte shell pela rede"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "cais"
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../../libs/libupaon" }

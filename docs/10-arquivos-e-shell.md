@@ -7,7 +7,7 @@ Desde a Etapa 4, quem conversa com a pessoa não é mais o núcleo: o núcleo in
 1. O Limine carrega o núcleo e o `initrd.tar` (seção 9.1).
 2. O núcleo copia para os arquivos em memória o que o initrd traz em `raiz/` (por exemplo, `/config/farol/console.toml`) e cria as pastas do sistema (seção 2.2).
 3. O núcleo cria o processo 1 com `/sistema/atual/bin/farol`, com a entrada, a saída e os erros apontando para `/disp/console`. A partir daí o núcleo só roda quando ninguém mais tem o que fazer (o "ocioso").
-4. O `farol` lê os serviços de `/config/farol/*.toml` e inicia cada um. Hoje há um só, o `console`, que é o `mare`.
+4. O `farol` lê os serviços de `/config/farol/*.toml` e inicia cada um: o `console`, que é o `mare`, e, desde a Etapa 6, o `cais`, que recebe o `ponte shell`.
 5. O `mare` mostra o prompt `upaon:/$` e espera comandos.
 
 O menu do Limine tem uma segunda entrada, "Upaon (monitor de testes)", que passa `monitor` na linha de comando do núcleo. Com ela, o núcleo abre o monitor antigo (seção 3.5) em vez do `farol`. O monitor também aparece se o `farol` não existir no initrd. Os testes do núcleo e da tela de erro usam essa entrada.
@@ -20,7 +20,7 @@ O núcleo tem um sistema de arquivos virtual (`nucleo/src/arquivos/`): um caminh
 |---|---|---|
 | `/` | `ramfs` | Arquivos e pastas na memória do núcleo. Tudo some ao desligar; o disco chega na Etapa 5. |
 | `/sistema/atual/bin` | `tarfs` | Os programas do initrd, só para ler. Os comandos do `base` são links para ele. |
-| `/info` | `infofs` | Informações geradas na hora: `nucleo` (versão), `memoria`, `tempo`, `diario` (mensagens do núcleo), `processos/<pid>/{nome,estado,pai}` e, desde a Etapa 5, `discos`, `montagens` e `console`. Só para ler. |
+| `/info` | `infofs` | Informações geradas na hora: `nucleo` (versão), `memoria`, `tempo`, `diario` (mensagens do núcleo), `processos/<pid>/{nome,estado,pai}` e, desde a Etapa 5, `discos`, `montagens` e `console`; desde a Etapa 6, `rede` e `conexoes`. Só para ler. |
 | `/disp` | dispositivos | `console` (tela, teclado e serial) e `nulo` (descarta o que se escreve e lê sempre o fim). |
 
 Desde a Etapa 5, discos com `ext2` são montados em qualquer pasta (o `farol` monta o disco de dados em `/usuarios`), e o caminho vai para o disco montado na pasta mais longa que combina com ele. Detalhes no [documento de disco e editor](11-disco-e-editor.md).
@@ -70,8 +70,9 @@ Como chamar está na seção 9.4. Caminhos e textos vão como endereço e tamanh
 | 24 | `desligar()` | |
 | 25 | `reiniciar()` | |
 | 26 a 28 | `montar`, `desmontar` e `modo_console` | Ver a seção 11.5 e a 11.7. |
+| 29 a 34 | `configurar_rede`, `conectar`, `escutar`, `aceitar`, `ping` e `resolver` | Ver a seção 12.5. |
 
-Erros novos: `NAO_ENCONTRADO` (-4), `JA_EXISTE` (-5), `NAO_E_PASTA` (-6), `E_PASTA` (-7), `PASTA_NAO_VAZIA` (-8), `SO_LEITURA` (-9), `ESPACO_PEQUENO` (-10), `CANAL_FECHADO` (-11), `PROCESSO_INVALIDO` (-12), `NAO_EXECUTAVEL` (-13), `SEM_MEMORIA` (-14) e `ARGUMENTO_INVALIDO` (-15). Desde a Etapa 5, também `NAO_SUPORTADO` (-16) e `SEM_ESPACO` (-17, disco cheio).
+Erros novos: `NAO_ENCONTRADO` (-4), `JA_EXISTE` (-5), `NAO_E_PASTA` (-6), `E_PASTA` (-7), `PASTA_NAO_VAZIA` (-8), `SO_LEITURA` (-9), `ESPACO_PEQUENO` (-10), `CANAL_FECHADO` (-11), `PROCESSO_INVALIDO` (-12), `NAO_EXECUTAVEL` (-13), `SEM_MEMORIA` (-14) e `ARGUMENTO_INVALIDO` (-15). Desde a Etapa 5, também `NAO_SUPORTADO` (-16) e `SEM_ESPACO` (-17, disco cheio); desde a Etapa 6, `SEM_REDE` (-18), `RECUSADO` (-19) e `TEMPO_ESGOTADO` (-20).
 
 Na entrada de um programa, o núcleo passa o endereço e o tamanho dos argumentos (`x0` e `x1` no ARM, `rdi` e `rsi` no x86_64). Os argumentos ficam no topo da pilha do programa. A `libupaon` guarda os dois e entrega com `argumentos()`.
 
@@ -140,10 +141,15 @@ O `base` é um binário só com os comandos básicos, como o BusyBox: cada coman
 | `monta` | `mount` | Monta um disco numa pasta; sem nada, mostra os montados (Etapa 5) |
 | `desmonta` | `umount` | Desmonta o disco de uma pasta (Etapa 5) |
 | `discos` | `lsblk` | Lista os discos (Etapa 5) |
+| `rede` | `ifconfig` | Interfaces de rede; `rede dhcp`, `fixo` e `desliga` (Etapa 6, seção 12.6) |
+| `ping` | | Testa se outra máquina responde (Etapa 6) |
+| `dns` | `nslookup` | Descobre o IPv4 de um nome (Etapa 6) |
+| `baixar` | `wget` | Baixa um arquivo por HTTP (Etapa 6) |
+| `conexoes` | `netstat` | Conexões TCP e portas em escuta (Etapa 6) |
 | `ver`, `mem`, `desligar`, `reiniciar`, `ajuda` | | Já em português, sem atalho |
 
-Programas à parte: `farol`, `mare`, `editar` (seção 11.7), `diario` (`diario`, `diario -s farol`, `diario -s nucleo`, `diario -n 20`) e os da Etapa 3 (`ola`, `contar`, `provas`).
+Programas à parte: `farol`, `mare`, `editar` (seção 11.7), `cais` (o serviço do `ponte shell`, seção 12.7), `diario` (`diario`, `diario -s farol`, `diario -s nucleo`, `diario -n 20`) e os da Etapa 3 (`ola`, `contar`, `provas`).
 
 ## 10.8 Testes
 
-O `cargo xtask testar` liga cada arquitetura cinco vezes (a segunda, do disco, está na seção 11.4). Na primeira, com o `farol` e o `mare`, ele digita pela serial, misturando os nomes em português e os do Unix: `diz` com aspas, `lista`, `ps` (o `farol` como processo 1), `procs | busca mare | conta -l` e `ps | grep mare | wc -l`, gravar e acrescentar num arquivo e ler de volta com `<` e com canal, `espera 60 &` seguido de `fecha`, `farol estado`, `exit` (o `farol` precisa abrir outro shell), `diario -s farol` e `desligar`. As três últimas usam o monitor: os testes do núcleo e os programas da Etapa 3, e as duas telas de erro.
+O `cargo xtask testar` liga cada arquitetura seis vezes (a segunda, do disco, está na seção 11.4, e a terceira, da rede, na 12.8). Na primeira, com o `farol` e o `mare`, ele digita pela serial, misturando os nomes em português e os do Unix: `diz` com aspas, `lista`, `ps` (o `farol` como processo 1), `procs | busca mare | conta -l` e `ps | grep mare | wc -l`, gravar e acrescentar num arquivo e ler de volta com `<` e com canal, `espera 60 &` seguido de `fecha`, `farol estado`, `exit` (o `farol` precisa abrir outro shell), `diario -s farol` e `desligar`. As três últimas usam o monitor: os testes do núcleo e os programas da Etapa 3, e as duas telas de erro.

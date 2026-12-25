@@ -39,10 +39,11 @@ const CAMINHO: &[&str] = &["/sistema/atual/bin"];
 fn principal() -> i32 {
     imprimirln!("mare: o shell do Upaon. Digite \"ajuda\" para ver os comandos.");
     let mut fundo: Vec<(u32, String)> = Vec::new();
+    let mut pendente = Vec::new();
     loop {
         recolher_fundo(&mut fundo);
         imprimir!("upaon:{}$ ", arquivos::pasta_atual());
-        let Some(texto) = ler_linha() else {
+        let Some(texto) = ler_linha(&mut pendente) else {
             imprimirln!();
             return 0;
         };
@@ -58,24 +59,33 @@ fn principal() -> i32 {
     }
 }
 
-/// Lê uma linha da entrada. `None` no fim da entrada (Ctrl+D).
-fn ler_linha() -> Option<String> {
-    let mut bytes = Vec::new();
+/// Lê uma linha da entrada. `None` no fim da entrada (Ctrl+D, ou a
+/// conexão do `ponte shell` fechou).
+///
+/// Do console vem uma linha por vez; de um canal ou da rede podem vir
+/// várias linhas juntas, e o que passa da primeira fica em `pendente`
+/// para a próxima vez.
+fn ler_linha(pendente: &mut Vec<u8>) -> Option<String> {
     let mut espaco = [0u8; 256];
     loop {
+        if let Some(fim) = pendente.iter().position(|&b| b == b'\n') {
+            let mut linha: Vec<u8> = pendente.drain(..=fim).collect();
+            linha.pop();
+            if linha.ends_with(b"\r") {
+                linha.pop();
+            }
+            return Some(String::from_utf8_lossy(&linha).into_owned());
+        }
         let n = libupaon::ler(descritor::ENTRADA, &mut espaco).ok()?;
         if n == 0 {
-            return if bytes.is_empty() {
+            return if pendente.is_empty() {
                 None
             } else {
-                Some(String::from_utf8_lossy(&bytes).into_owned())
+                let linha = core::mem::take(pendente);
+                Some(String::from_utf8_lossy(&linha).into_owned())
             };
         }
-        bytes.extend_from_slice(&espaco[..n]);
-        if bytes.ends_with(b"\n") {
-            bytes.pop();
-            return Some(String::from_utf8_lossy(&bytes).into_owned());
-        }
+        pendente.extend_from_slice(&espaco[..n]);
     }
 }
 

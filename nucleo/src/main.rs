@@ -27,6 +27,7 @@ mod hal;
 mod memoria;
 mod monitor;
 mod proc;
+mod rede;
 mod tela;
 mod tempo;
 mod testes;

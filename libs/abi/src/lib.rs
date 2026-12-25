@@ -100,6 +100,34 @@ pub mod chamada {
     /// hora, sem mostrar e sem esperar o Enter (para editores); 0 volta ao
     /// normal. Volta sozinho ao normal quando o processo termina.
     pub const MODO_CONSOLE: usize = 28;
+    /// `configurar_rede(interface, tamanho_interface, modo, endereco,
+    /// rota_e_dns)`: muda como a interface (`rede0`) pega o endereço.
+    /// `modo`: 0 = desligada, 1 = DHCP, 2 = fixo. No modo fixo, `endereco`
+    /// é o IPv4 nos 32 bits de baixo e o tamanho da máscara (0 a 32) nos 8
+    /// bits seguintes; `rota_e_dns` tem a rota nos 32 bits de baixo e o
+    /// servidor de DNS nos 32 de cima (0 = nenhum). Os endereços
+    /// IPv4 vão como número, com o primeiro byte no mais alto: 10.0.2.15 é
+    /// 0x0a00020f.
+    pub const CONFIGURAR_REDE: usize = 29;
+    /// `conectar(ip, porta)`: abre uma conexão TCP e espera ela ficar
+    /// pronta (até 10 segundos). Devolve um descritor: `ler` e `escrever`
+    /// conversam com o outro lado, e `fechar` encerra a conexão.
+    pub const CONECTAR: usize = 30;
+    /// `escutar(porta)`: espera conexões TCP na porta. Devolve um
+    /// descritor para `aceitar`.
+    pub const ESCUTAR: usize = 31;
+    /// `aceitar(descritor, origem)`: espera chegar uma conexão na porta de
+    /// `escutar` e devolve o descritor dela. Se `origem` não for zero,
+    /// escreve ali o IPv4 (`u32`) e a porta (`u32`) de quem conectou.
+    pub const ACEITAR: usize = 32;
+    /// `ping(ip, espera_ms)`: manda um eco ICMP e espera a resposta.
+    /// Devolve quantos milissegundos ela levou (com a precisão do tique,
+    /// 10 ms).
+    pub const PING: usize = 33;
+    /// `resolver(nome, tamanho_nome)`: procura o IPv4 de um nome no DNS
+    /// (até 5 segundos). Um nome que já é um IPv4 escrito (`10.0.2.2`) volta
+    /// direto.
+    pub const RESOLVER: usize = 34;
 }
 
 /// Bits do `modo` de `abrir`.
@@ -168,6 +196,12 @@ pub mod erro {
     /// O disco está cheio (ou o arquivo passou do tamanho que o sistema de
     /// arquivos aceita).
     pub const SEM_ESPACO: isize = -17;
+    /// Não há rede: sem placa, sem endereço ou sem servidor de DNS.
+    pub const SEM_REDE: isize = -18;
+    /// O outro lado recusou a conexão.
+    pub const RECUSADO: isize = -19;
+    /// Passou o tempo de espera sem resposta.
+    pub const TEMPO_ESGOTADO: isize = -20;
 }
 
 /// Descritores que todo processo já tem ao nascer.

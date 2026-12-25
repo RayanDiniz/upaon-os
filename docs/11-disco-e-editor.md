@@ -22,7 +22,7 @@ PCI (drivers/pci.rs, arq/*/pci.rs)
 
 - **PCI.** No x86_64, o espaço de configuração é lido pelas portas `0xCF8` e `0xCFC`. No ARM, pelo ECAM que a árvore de dispositivos descreve (`pci-host-ecam-generic`). Por enquanto só o barramento 0, onde o QEMU põe os dispositivos, e o Upaon usa os endereços que o firmware (UEFI) já deu às janelas de memória. No ARM, o Upaon supõe que o endereço PCI de uma janela é o mesmo do processador, como no QEMU `virt`.
 - **virtio 1.0.** O driver acha as capacidades virtio da função PCI (configuração comum, aviso e configuração do dispositivo), combina os recursos (exige o virtio 1.0) e prepara as filas, uma página para cada parte.
-- **Sem interrupções, por enquanto.** O driver avisa o dispositivo e espera a resposta conferindo a fila. É simples e basta para um disco no QEMU; as interrupções do virtio entram junto com a rede (Etapa 6), que precisa delas.
+- **Sem interrupções, por enquanto.** O driver avisa o dispositivo e espera a resposta conferindo a fila. É simples e basta para um disco no QEMU. A placa de rede da Etapa 6 também ficou sem interrupções: ela é conferida a cada tique do relógio (seção 12.3).
 
 ## 11.3 Armazenamento e virtio-blk
 

@@ -2,9 +2,10 @@
 //! todos os dispositivos virtio. Especificação:
 //! <https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html>
 //!
-//! O Upaon ainda não usa as interrupções dos dispositivos: depois de avisar
-//! o dispositivo, espera a resposta conferindo a fila. É simples e basta
-//! para um disco no QEMU.
+//! O Upaon ainda não usa as interrupções dos dispositivos. O disco avisa o
+//! dispositivo e espera a resposta conferindo a fila (`Fila::enviar`). A
+//! placa de rede deixa vários pedaços na fila de uma vez e confere a cada
+//! tique do relógio o que voltou (`Fila::colocar` e `Fila::colher`).
 
 use core::ptr::{read_volatile, write_volatile};
 use core::sync::atomic::{Ordering, fence};
@@ -230,5 +231,47 @@ impl Fila {
             core::hint::spin_loop();
         }
         Err("o dispositivo não respondeu")
+    }
+
+    /// Quantas entradas a fila tem.
+    pub fn tamanho(&self) -> u16 {
+        self.tamanho
+    }
+
+    /// Deixa o pedaço no descritor `indice` e o põe na fila disponível,
+    /// sem esperar. Para os drivers que usam um descritor por pedaço (a
+    /// placa de rede). Depois de colocar, chame `avisar`.
+    pub fn colocar(&mut self, indice: u16, pedaco: &Pedaco) {
+        let d = self.descritores + 16 * indice as usize;
+        escrever::<u64>(d, pedaco.fisico);
+        escrever::<u32>(d + 8, pedaco.tamanho);
+        escrever::<u16>(d + 12, if pedaco.escrita { 2 } else { 0 });
+        escrever::<u16>(d + 14, 0);
+        let posicao = self.proximo_disponivel % self.tamanho;
+        escrever::<u16>(self.disponivel + 4 + 2 * posicao as usize, indice);
+        fence(Ordering::SeqCst);
+        self.proximo_disponivel = self.proximo_disponivel.wrapping_add(1);
+        escrever::<u16>(self.disponivel + 2, self.proximo_disponivel);
+    }
+
+    /// Avisa o dispositivo de que há pedaços novos na fila.
+    pub fn avisar(&self) {
+        fence(Ordering::SeqCst);
+        escrever::<u16>(self.aviso, self.indice);
+    }
+
+    /// Pega um pedaço que o dispositivo devolveu, se houver: o descritor e
+    /// quantos bytes ele escreveu.
+    pub fn colher(&mut self) -> Option<(u16, u32)> {
+        fence(Ordering::SeqCst);
+        if ler::<u16>(self.usados + 2) == self.ultimo_usado {
+            return None;
+        }
+        let posicao = (self.ultimo_usado % self.tamanho) as usize;
+        let elemento = self.usados + 4 + 8 * posicao;
+        let indice = ler::<u32>(elemento) as u16;
+        let tamanho = ler::<u32>(elemento + 4);
+        self.ultimo_usado = self.ultimo_usado.wrapping_add(1);
+        Some((indice, tamanho))
     }
 }

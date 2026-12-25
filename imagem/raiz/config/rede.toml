@@ -1,0 +1,8 @@
+# Como cada interface de rede pega o endereço no boot. O farol lê este
+# arquivo. Valores:
+#   "dhcp"                                   endereço automático
+#   "fixo 192.168.0.20/24 192.168.0.1"       endereço fixo e rota
+#   "fixo 192.168.0.20/24 192.168.0.1 1.1.1.1"   ... e o servidor de DNS
+#   "desligada"
+# No QEMU (cargo xtask rodar), o DHCP dá 10.0.2.15.
+rede0 = "dhcp"

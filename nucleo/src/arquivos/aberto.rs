@@ -45,8 +45,20 @@ pub enum Aberto {
     },
     /// Pasta (ler e escrever dão erro; serve para conferir que existe).
     Pasta,
+    /// Conexão TCP: `ler` espera chegar algo; 0 é o outro lado fechou.
+    Tcp(crate::rede::Conexao),
+    /// Porta TCP em escuta (só serve para `aceitar`).
+    Escuta(crate::rede::Escuta),
     Leitura(PontaLeitura),
     Escrita(PontaEscrita),
+}
+
+fn da_rede(tentativa: crate::rede::Tentativa<usize>) -> Tentativa {
+    match tentativa {
+        crate::rede::Tentativa::Feito(n) => Tentativa::Feito(n),
+        crate::rede::Tentativa::Esperar => Tentativa::Esperar(Evento::Rede),
+        crate::rede::Tentativa::Erro(e) => Tentativa::Erro(e),
+    }
 }
 
 fn ler_de(dados: &[u8], posicao: &mut u64, espaco: &mut [u8]) -> usize {
@@ -96,6 +108,8 @@ impl Aberto {
                 }
             }
             Aberto::Pasta => Tentativa::Erro(erro::E_PASTA),
+            Aberto::Tcp(conexao) => da_rede(conexao.ler(espaco)),
+            Aberto::Escuta(_) => Tentativa::Erro(erro::DESCRITOR_INVALIDO),
             Aberto::Leitura(ponta) => ponta.tentar_ler(espaco),
             Aberto::Escrita(_) => Tentativa::Erro(erro::DESCRITOR_INVALIDO),
         }
@@ -158,6 +172,8 @@ impl Aberto {
                 }
             }
             Aberto::Pasta => Tentativa::Erro(erro::E_PASTA),
+            Aberto::Tcp(conexao) => da_rede(conexao.escrever(bytes)),
+            Aberto::Escuta(_) => Tentativa::Erro(erro::DESCRITOR_INVALIDO),
             Aberto::Escrita(ponta) => ponta.tentar_escrever(bytes),
             Aberto::Leitura(_) => Tentativa::Erro(erro::DESCRITOR_INVALIDO),
         }
