@@ -3,8 +3,12 @@
 //!
 //! Como PID 1, ele:
 //!
-//! - monta os discos de `/config/montagens.toml` (por exemplo, o disco de
-//!   dados em `/usuarios`);
+//! - monta os discos de `/config/montagens.toml` (o disco de dados em
+//!   `/disco` e o repositório local de pacotes em `/repositorio`);
+//! - prepara o disco de dados e liga as pastas dele (`/usuarios`,
+//!   `/config`, `/pacotes`, `/sistema`) e a geração do sistema em uso em
+//!   `/sistema/atual`; sem sistema instalado, pede ao `upa` para instalar os
+//!   pacotes essenciais (ver `sistema.rs`);
 //! - configura a rede de `/config/rede.toml` (DHCP ou endereço fixo);
 //! - lê os serviços em `/config/farol/*.toml` e inicia cada um;
 //! - reinicia um serviço que terminou, conforme `reiniciar`, com um limite
@@ -31,6 +35,7 @@
 extern crate alloc;
 
 mod config;
+mod sistema;
 
 use alloc::format;
 use alloc::string::String;
@@ -86,6 +91,9 @@ fn vigiar() -> ! {
     let _ = arquivos::criar_pasta(PASTA_ESTADO);
     anotar("farol iniciado");
     montar_discos();
+    if sistema::preparar() {
+        sistema::ligar_geracao();
+    }
     configurar_rede();
     let mut vigiados: Vec<Vigiado> = config::ler_todos(PASTA_CONFIG, |aviso| anotar(&aviso))
         .into_iter()
@@ -216,7 +224,7 @@ fn terminou(vigiados: &mut [Vigiado], pid: u32, codigo: i64) {
 }
 
 /// Anota uma linha no diário do farol, com o tempo desde que ligou.
-fn anotar(texto: &str) {
+pub fn anotar(texto: &str) {
     let ms = libupaon::tempo();
     let linha = format!("[{:>5}.{:03}] {texto}\n", ms / 1000, ms % 1000);
     if let Ok(arquivo) = Arquivo::abrir(

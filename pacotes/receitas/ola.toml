@@ -1,0 +1,7 @@
+# Receita do pacote ola: como o cargo xtask empacotar monta o .upa.
+nome = "ola"
+versao = "0.1.0"
+descricao = "Exemplo: um programa pequeno que diz olá"
+essencial = false
+programa = "ola"
+

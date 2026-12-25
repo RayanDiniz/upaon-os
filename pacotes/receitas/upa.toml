@@ -1,0 +1,7 @@
+# Receita do pacote upa: como o cargo xtask empacotar monta o .upa.
+nome = "upa"
+versao = "0.1.0"
+descricao = "Gerenciador de pacotes"
+essencial = true
+programa = "upa"
+

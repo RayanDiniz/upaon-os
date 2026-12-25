@@ -221,7 +221,9 @@ pub fn criar_canal() -> Result<(Arquivo, Arquivo), Erro> {
 }
 
 /// Monta o `ext2` de um disco numa pasta. `origem` é o nome do disco
-/// (`disco1`) ou `rotulo=<nome do volume>`.
+/// (`disco1`), `rotulo=<nome do volume>` ou uma pasta de um disco já
+/// montado, que passa a aparecer também em `pasta` (uma ligação; montar de
+/// novo na mesma pasta troca a ligação de uma vez).
 pub fn montar(origem: &str, pasta: &str) -> Result<(), Erro> {
     // SEGURANÇA: o núcleo só lê os dois textos.
     resultado(unsafe {
@@ -239,6 +241,22 @@ pub fn montar(origem: &str, pasta: &str) -> Result<(), Erro> {
 /// Desmonta o disco montado em `pasta`.
 pub fn desmontar(pasta: &str) -> Result<(), Erro> {
     com_caminho(chamada::DESMONTAR, pasta)
+}
+
+/// Cria `para` como outro nome do arquivo `de` (uma ligação, como o `ln`
+/// sem `-s`). Os dois precisam estar no mesmo disco.
+pub fn ligar(de: &str, para: &str) -> Result<(), Erro> {
+    // SEGURANÇA: o núcleo só lê os dois textos.
+    resultado(unsafe {
+        bruto::chamada4(
+            chamada::LIGAR,
+            de.as_ptr() as usize,
+            de.len(),
+            para.as_ptr() as usize,
+            para.len(),
+        )
+    })
+    .map(|_| ())
 }
 
 /// Liga (`true`) ou desliga o modo cru do console: cada tecla chega na

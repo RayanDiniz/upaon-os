@@ -21,19 +21,28 @@ use crate::tar::{self, Entrada};
 /// workspace em `sistema/<nome>`.
 pub const PROGRAMAS: &[&str] = &[
     "farol", "mare", "base", "diario", "editar", "cais", "login", "elevar", "senha", "contas",
-    "ola", "contar", "provas",
+    "upa", "ola", "contar", "provas",
 ];
 
 /// Programas da raiz com a marca de rodar como dono (`COMO_DONO`): o núcleo
 /// os roda com o usuário efetivo raiz, porque mexem em `/config/senhas`.
-const COMO_DONO: &[&str] = &["elevar", "senha"];
+pub const COMO_DONO: &[&str] = &["elevar", "senha"];
 
-/// Arquivos da raiz que só a raiz lê.
-const SO_DA_RAIZ: &[&str] = &["config/senhas"];
+/// As permissões de um programa em `bin/`.
+pub fn modo_do_programa(programa: &str) -> u32 {
+    if COMO_DONO.contains(&programa) {
+        0o4755
+    } else {
+        0o755
+    }
+}
 
-/// Compila os programas para a arquitetura e monta o initrd. Devolve o
-/// caminho do `initrd-<arq>.tar`.
-pub fn gerar_initrd(arq: Arq, release: bool) -> Result<PathBuf, String> {
+/// Compila os programas para a arquitetura e devolve a pasta onde eles
+/// ficam. Sem as informações de depuração (o `base` cai de 4,7 MiB para
+/// meio): os programas vão para o initrd e para os pacotes. O `upa` leva a
+/// chave raiz pública dos repositórios (ver `pacotes.rs`).
+pub fn compilar(arq: Arq, release: bool) -> Result<PathBuf, String> {
+    let chave_raiz = crate::pacotes::chave_raiz_publica()?;
     let mut cmd = cargo();
     cmd.args(["build", "--target", arq.alvo_nucleo()]);
     for programa in PROGRAMAS {
@@ -42,23 +51,40 @@ pub fn gerar_initrd(arq: Arq, release: bool) -> Result<PathBuf, String> {
     if release {
         cmd.arg("--release");
     }
+    for perfil in ["DEV", "RELEASE"] {
+        cmd.env(format!("CARGO_PROFILE_{perfil}_DEBUG"), "0");
+        cmd.env(format!("CARGO_PROFILE_{perfil}_STRIP"), "debuginfo");
+    }
+    cmd.env("UPAON_CHAVE_RAIZ", chave_raiz);
     executar(&mut cmd)?;
+    Ok(pasta_compilados(arq, release))
+}
 
+/// Onde o `cargo` deixa os programas compilados.
+pub fn pasta_compilados(arq: Arq, release: bool) -> PathBuf {
     let perfil = if release { "release" } else { "debug" };
-    let pasta = caminhos::raiz()
+    caminhos::raiz()
         .join("target")
         .join(arq.alvo_nucleo())
-        .join(perfil);
+        .join(perfil)
+}
+
+/// Arquivos da raiz que só a raiz lê.
+const SO_DA_RAIZ: &[&str] = &["config/senhas"];
+
+/// Compila os programas para a arquitetura e monta o initrd. Devolve o
+/// caminho do `initrd-<arq>.tar`.
+pub fn gerar_initrd(arq: Arq, release: bool) -> Result<PathBuf, String> {
+    let pasta = compilar(arq, release)?;
     let mut arquivos = Vec::new();
     for programa in PROGRAMAS {
         let caminho = pasta.join(programa);
         let dados = fs::read(&caminho).map_err(|e| format!("lendo {}: {e}", caminho.display()))?;
-        let modo = if COMO_DONO.contains(programa) {
-            0o4755
-        } else {
-            0o755
-        };
-        arquivos.push(Entrada::Arquivo(format!("bin/{programa}"), dados, modo));
+        arquivos.push(Entrada::Arquivo(
+            format!("bin/{programa}"),
+            dados,
+            modo_do_programa(programa),
+        ));
     }
     for comando in comandos_do_base()? {
         if PROGRAMAS.contains(&comando.as_str()) {
@@ -80,7 +106,7 @@ pub fn gerar_initrd(arq: Arq, release: bool) -> Result<PathBuf, String> {
 /// Os nomes das tabelas `COMANDOS` e `ATALHOS` do `base` (os comandos em
 /// português e os nomes do Unix), lidos do código, para a lista ficar num
 /// lugar só.
-fn comandos_do_base() -> Result<Vec<String>, String> {
+pub fn comandos_do_base() -> Result<Vec<String>, String> {
     let caminho = caminhos::raiz().join("sistema/base/src/main.rs");
     let codigo =
         fs::read_to_string(&caminho).map_err(|e| format!("lendo {}: {e}", caminho.display()))?;

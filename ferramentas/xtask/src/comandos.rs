@@ -26,7 +26,16 @@ pub fn cargo() -> Command {
 
 pub fn testar(arqs: &[Arq]) -> Result<(), String> {
     println!("==> Testes das ferramentas");
-    executar(cargo().args(["test", "--quiet", "--package", "xtask"]))?;
+    executar(cargo().args([
+        "test",
+        "--quiet",
+        "--package",
+        "xtask",
+        "--package",
+        "libupa",
+        "--package",
+        "upa-assinar",
+    ]))?;
     // O ponte de verdade, que a partida da rede usa para abrir o shell.
     executar(cargo().args(["build", "--quiet", "--package", "ponte"]))?;
     let ponte = caminhos::raiz()
@@ -62,6 +71,12 @@ pub fn verificar() -> Result<(), String> {
         "xtask",
         "--package",
         "ponte",
+        "--package",
+        "upa-assinar",
+        "--package",
+        "libupa",
+        "--all-features",
+        "--tests",
         "--",
         "-D",
         "warnings",
@@ -71,7 +86,7 @@ pub fn verificar() -> Result<(), String> {
         println!("==> [{arq}] Clippy do núcleo e dos programas");
         let mut cmd = cargo();
         cmd.args(["clippy", "--target", arq.alvo_nucleo()]);
-        for pacote in ["nucleo", "upaon-abi", "libupaon"]
+        for pacote in ["nucleo", "upaon-abi", "libupaon", "libupa"]
             .iter()
             .chain(crate::programas::PROGRAMAS)
         {

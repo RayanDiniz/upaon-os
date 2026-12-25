@@ -349,6 +349,13 @@ impl Ext2 {
         e.remover(relativo)
     }
 
+    /// Cria `para` como outro nome do arquivo `de` (uma ligação).
+    pub fn ligar(&self, de: &str, para: &str) -> R<()> {
+        let mut e = self.estado.pegar();
+        e.conferir_escrita()?;
+        e.ligar(de, para)
+    }
+
     pub fn renomear(&self, de: &str, para: &str) -> R<()> {
         let mut e = self.estado.pegar();
         e.conferir_escrita()?;
@@ -978,7 +985,45 @@ impl Estado {
         }
     }
 
+    fn ligar(&mut self, de: &str, para: &str) -> R<()> {
+        let mut inode = self.resolver(de)?;
+        if inode.e_pasta() {
+            return Err(erro::E_PASTA);
+        }
+        let (pai, nome) = pasta_e_nome(para)?;
+        let mut pai = self.resolver(pai)?;
+        if !pai.e_pasta() {
+            return Err(erro::NAO_E_PASTA);
+        }
+        if self.procurar(&pai, nome)?.is_some() {
+            return Err(erro::JA_EXISTE);
+        }
+        if inode.ligacoes() == u16::MAX {
+            return Err(erro::SEM_ESPACO);
+        }
+        let t = inode.tipo();
+        self.juntar_entrada(&mut pai, nome, inode.numero, t)?;
+        inode.definir_ligacoes(inode.ligacoes() + 1);
+        self.escrever_inode(&inode)
+    }
+
+    /// Muda o nome ou a pasta. Se `para` já é um arquivo, ele é trocado
+    /// (como no Unix): é assim que o `upa` troca a geração em uso de uma vez.
     fn renomear(&mut self, de: &str, para: &str) -> R<()> {
+        if let Some(existente) = {
+            let (pai_para, nome_para) = pasta_e_nome(para)?;
+            let destino = self.resolver(pai_para)?;
+            self.procurar(&destino, nome_para)?
+        } {
+            let alvo = self.ler_inode(existente)?;
+            if alvo.e_pasta() {
+                return Err(erro::JA_EXISTE);
+            }
+            if self.resolver(de)?.numero == existente {
+                return Ok(());
+            }
+            self.remover(para)?;
+        }
         let (pai_de, nome_de) = pasta_e_nome(de)?;
         let (pai_para, nome_para) = pasta_e_nome(para)?;
         let mut origem = self.resolver(pai_de)?;

@@ -1,0 +1,8 @@
+# Receita do pacote exemplo-adulterado: como o cargo xtask empacotar monta o .upa.
+nome = "exemplo-adulterado"
+versao = "0.1.0"
+descricao = "Exemplo: um pacote alterado de propósito depois de assinado, para ver o upa recusar"
+essencial = false
+programa = "ola"
+# O cargo xtask troca um byte do .upa depois de assinar o índice.
+adulterado = true

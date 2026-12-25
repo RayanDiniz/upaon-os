@@ -116,6 +116,7 @@ pub fn tratar(numero: usize, argumentos: [u64; 6]) -> isize {
             })
             .map(|_| 0),
         chamada::ALEATORIO => aleatorio(a, b as usize),
+        chamada::LIGAR => ligar(a, b as usize, c, d as usize),
         _ => Err(erro::CHAMADA_DESCONHECIDA),
     };
     resposta.unwrap_or_else(|codigo| codigo)
@@ -354,8 +355,20 @@ fn duplicar(de: usize, para: usize) -> Resposta {
     Ok(para as isize)
 }
 
+fn ligar(de: u64, tamanho_de: usize, para: u64, tamanho_para: usize) -> Resposta {
+    let de = caminho_do_programa(de, tamanho_de)?;
+    let para = caminho_do_programa(para, tamanho_para)?;
+    arquivos::ligar(&de, &para).map(|_| 0)
+}
+
 fn montar(origem: u64, tamanho_origem: usize, pasta: u64, tamanho_pasta: usize) -> Resposta {
     let origem = ler_texto(origem, tamanho_origem, caminho::MAXIMO)?;
+    // Uma pasta de origem (ligação) pode ser relativa à pasta atual.
+    let origem = if origem.starts_with('/') || origem.starts_with('.') {
+        caminho::normalizar(&proc::pasta_atual(), &origem)?
+    } else {
+        origem
+    };
     let pasta = caminho_do_programa(pasta, tamanho_pasta)?;
     arquivos::montar(&origem, &pasta).map(|_| 0)
 }

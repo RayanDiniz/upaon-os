@@ -52,6 +52,8 @@ Resumo do que está no [documento de pacotes](04-pacotes.md):
 - Instalação atômica por gerações, com `upa voltar`.
 - `upa verificar` acha arquivos do sistema que foram alterados.
 
+Desde a Etapa 8, quase tudo isso existe com o repositório local: a cadeia de assinaturas, a recusa de índice mais antigo, os pacotes sem scripts, as gerações, o `upa voltar` e o `upa verificar`. Faltam as chaves de verdade fora do computador, o aviso de índice vencido (precisa de um relógio) e as ações declaradas ([documento de pacotes e gerações](14-pacotes-e-geracoes.md)).
+
 ## 5.6 Boot
 
 - O `limine.conf` traz o hash BLAKE2B do núcleo, e o Limine recusa ligar um núcleo diferente.

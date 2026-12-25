@@ -1,0 +1,7 @@
+# Receita do pacote contas: como o cargo xtask empacotar monta o .upa.
+nome = "contas"
+versao = "0.1.0"
+descricao = "Cria, remove e lista contas e grupos"
+essencial = true
+programa = "contas"
+

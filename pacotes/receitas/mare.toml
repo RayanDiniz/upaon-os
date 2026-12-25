@@ -1,0 +1,7 @@
+# Receita do pacote mare: como o cargo xtask empacotar monta o .upa.
+nome = "mare"
+versao = "0.1.0"
+descricao = "O shell"
+essencial = true
+programa = "mare"
+

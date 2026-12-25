@@ -80,7 +80,19 @@ fn comando(arq: Arq, iso: &Path, disco: &Path, porta_ponte: u16) -> Result<Comma
             "if=none,id=dados,format=raw,file={}",
             disco.display()
         ))
-        .args(["-device", "virtio-blk-pci,drive=dados"])
+        .args(["-device", "virtio-blk-pci,drive=dados"]);
+    // O repositório local de pacotes (ext2, só para leitura), se já foi
+    // montado pelo `cargo xtask empacotar` (o `compilar` faz isso).
+    let repositorio = crate::pacotes::repositorio(arq);
+    if repositorio.exists() {
+        cmd.arg("-drive")
+            .arg(format!(
+                "if=none,id=pacotes,format=raw,readonly=on,file={}",
+                repositorio.display()
+            ))
+            .args(["-device", "virtio-blk-pci,drive=pacotes"]);
+    }
+    cmd
         // Só a placa virtio: sem as placas que a máquina põe sozinha, e sem
         // a ROM de boot pela rede (o boot é pelo disco).
         .args(["-nic", "none", "-netdev"])
@@ -363,8 +375,10 @@ impl Drop for Sessao {
 ///    farol abrindo outro `login` depois de `exit`, e `desligar`;
 ///    a conta comum leva "sem permissão" em `/config/senhas`, `/sistema` e
 ///    no processo 1, e com o `elevar` lê as senhas. Grava uma nota com o
-///    `editar` na pasta pessoal, no disco de dados;
-/// 2. Liga de novo com o mesmo disco: a nota continua lá. Copia um
+///    `editar` na pasta pessoal, no disco de dados; o primeiro boot instala
+///    o sistema em pacotes, e o `upa` instala, remove e volta, e recusa um
+///    pacote adulterado;
+/// 2. Liga de novo com o mesmo disco: a geração e a nota continuam lá. Copia um
 ///    programa para o disco e roda de lá, move e apaga, e o `e2fsck` do
 ///    Linux (se houver) confere o disco depois; muda as permissões de um
 ///    arquivo;
@@ -448,8 +462,9 @@ const SENHA: &str = "upaon";
 /// Entra pelo `login` do console e espera o shell da conta.
 fn entrar(sessao: &mut Sessao, usuario: &str, senha: &str) -> Result<(), String> {
     let limite = Duration::from_secs(60);
-    // O login escreve o aviso da conta de teste logo antes de perguntar.
-    sessao.esperar("Conta de teste", limite)?;
+    // O login escreve o aviso da conta de teste logo antes de perguntar. No
+    // primeiro boot com um disco novo, o upa instala o sistema antes.
+    sessao.esperar("Conta de teste", Duration::from_secs(240))?;
     std::thread::sleep(Duration::from_millis(300));
     sessao.comando(usuario)?;
     sessao.comando(senha)?;
@@ -531,11 +546,14 @@ fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {
     sessao.comando("diario -s farol")?;
     sessao.esperar("console: terminou (código 0)", limite)?;
 
-    // O disco de dados: o farol monta em /usuarios, e o editar grava nele.
+    // O disco de dados: o farol monta em /disco e liga a pasta usuarios em
+    // /usuarios, e o editar grava nela.
     sessao.comando("monta")?;
-    sessao.esperar_linha("o disco de dados em /usuarios", limite, |l| {
-        l.contains(" /usuarios ext2 upaon-dados ")
-    })?;
+    sessao.esperar_linha(
+        "a pasta usuarios do disco ligada em /usuarios",
+        limite,
+        |l| l.starts_with("/disco/usuarios /usuarios ligada"),
+    )?;
     sessao.comando("editar /usuarios/upaon/nota.txt")?;
     // As teclas só vão depois que o editar desenhou a tela: antes disso, o
     // console ainda está no modo de linha do shell.
@@ -586,6 +604,7 @@ fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar("raiz (número 0), grupos: raiz", limite)?;
     sessao.comando("diario -s elevar")?;
     sessao.esperar("upaon rodou: quem", limite)?;
+    testar_pacotes(sessao)?;
 
     sessao.comando("desligar")?;
     sessao.esperar("Desligando", limite)?;
@@ -595,11 +614,62 @@ fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {
     Ok(())
 }
 
+/// O marco da Etapa 8: o sistema instalado em pacotes no primeiro boot, e
+/// `upa instalar`, `remover` e `voltar` com o repositório local; um pacote
+/// adulterado é recusado.
+fn testar_pacotes(sessao: &mut Sessao) -> Result<(), String> {
+    let limite = Duration::from_secs(60);
+    sessao.comando("diario -s farol")?;
+    sessao.esperar("sistema: geração 1 instalada", limite)?;
+    sessao.comando("upa lista")?;
+    sessao.esperar_linha("o upa instalado na geração 1", limite, |l| {
+        l.trim_start().starts_with("upa ") && l.contains("0.1.0")
+    })?;
+    sessao.comando("ola")?;
+    sessao.esperar("comando não encontrado: ola", limite)?;
+    sessao.comando("upa instalar ola")?;
+    sessao.esperar("upa: só a raiz muda o sistema", limite)?;
+    // O elevar ainda lembra a senha.
+    elevar(sessao, "upa instalar ola", false)?;
+    sessao.esperar_tela("Continuar? [s/N]", limite)?;
+    sessao.comando("s")?;
+    sessao.esperar("Pronto: geração 2 em uso.", limite)?;
+    sessao.comando("ola")?;
+    sessao.esperar("Olá do modo usuário!", limite)?;
+    elevar(sessao, "upa remover ola", false)?;
+    sessao.esperar_tela("Continuar? [s/N]", limite)?;
+    sessao.comando("s")?;
+    sessao.esperar("Pronto: geração 3 em uso.", limite)?;
+    sessao.comando("ola")?;
+    sessao.esperar("comando não encontrado: ola", limite)?;
+    elevar(sessao, "upa remover base", false)?;
+    sessao.esperar("base faz parte do sistema", limite)?;
+    elevar(sessao, "upa voltar", false)?;
+    sessao.esperar("voltei para a geração 2 (antes: 3)", limite)?;
+    sessao.comando("ola")?;
+    sessao.esperar("Olá do modo usuário!", limite)?;
+    // Um pacote alterado depois de assinado não entra, e nada muda.
+    elevar(sessao, "upa instalar exemplo-adulterado", false)?;
+    sessao.esperar_tela("Continuar? [s/N]", limite)?;
+    sessao.comando("s")?;
+    sessao.esperar("recusei exemplo-adulterado-0.1.0", limite)?;
+    sessao.comando("upa geracoes")?;
+    sessao.esperar_linha("a geração 2 ainda em uso", limite, |l| {
+        l.starts_with("*   2  12 pacotes")
+    })?;
+    sessao.comando("upa verificar")?;
+    sessao.esperar("Tudo certo: os arquivos da geração 2", limite)?;
+    Ok(())
+}
+
 /// A partida 2: liga de novo com o mesmo disco e confere a nota que o
 /// `editar` gravou na partida 1.
 fn testar_disco_depois(sessao: &mut Sessao) -> Result<(), String> {
     let limite = Duration::from_secs(30);
     entrar(sessao, USUARIO, SENHA)?;
+    // A geração 2 (com o ola) continua em uso depois de desligar.
+    sessao.comando("ola")?;
+    sessao.esperar("Olá do modo usuário!", limite)?;
     sessao.comando("mostra /usuarios/upaon/nota.txt")?;
     sessao.esperar_linha("a nota depois de desligar", limite, |l| {
         l.trim() == "Ola do disco!"

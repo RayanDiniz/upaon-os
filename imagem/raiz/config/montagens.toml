@@ -1,3 +1,6 @@
 # Discos que o farol monta no boot, pelo nome do volume (rótulo) do ext2.
-# O disco de dados do QEMU (cargo xtask rodar) se chama upaon-dados.
-upaon-dados = "/usuarios"
+# O disco de dados do QEMU (cargo xtask rodar) se chama upaon-dados. O
+# farol liga as pastas dele em /usuarios, /config, /pacotes e /sistema.
+upaon-dados = "/disco"
+# O repositório local de pacotes, que o upa usa até a Etapa 9.
+upaon-pacotes = "/repositorio"

@@ -7,8 +7,9 @@ Desde a Etapa 4, quem conversa com a pessoa não é mais o núcleo: o núcleo in
 1. O Limine carrega o núcleo e o `initrd.tar` (seção 9.1).
 2. O núcleo copia para os arquivos em memória o que o initrd traz em `raiz/` (por exemplo, `/config/farol/console.toml`) e cria as pastas do sistema (seção 2.2).
 3. O núcleo cria o processo 1 com `/sistema/atual/bin/farol`, com a entrada, a saída e os erros apontando para `/disp/console`. A partir daí o núcleo só roda quando ninguém mais tem o que fazer (o "ocioso").
-4. O `farol` lê os serviços de `/config/farol/*.toml` e inicia cada um: o `console`, que desde a Etapa 7 é o `login` (que abre o `mare` da conta), e, desde a Etapa 6, o `cais`, que recebe o `ponte shell`.
-5. O `mare` mostra o prompt `upaon:/$` e espera comandos.
+4. Desde a Etapa 8, o `farol` monta o disco de dados em `/disco`, liga as pastas dele e a geração do sistema em uso em `/sistema/atual`; num disco novo, instala antes os pacotes essenciais (seção 14.1).
+5. O `farol` lê os serviços de `/config/farol/*.toml` e inicia cada um: o `console`, que desde a Etapa 7 é o `login` (que abre o `mare` da conta), e, desde a Etapa 6, o `cais`, que recebe o `ponte shell`.
+6. O `mare` mostra o prompt `upaon:/$` e espera comandos.
 
 O menu do Limine tem uma segunda entrada, "Upaon (monitor de testes)", que passa `monitor` na linha de comando do núcleo. Com ela, o núcleo abre o monitor antigo (seção 3.5) em vez do `farol`. O monitor também aparece se o `farol` não existir no initrd. Os testes do núcleo e da tela de erro usam essa entrada.
 
@@ -72,6 +73,7 @@ Como chamar está na seção 9.4. Caminhos e textos vão como endereço e tamanh
 | 26 a 28 | `montar`, `desmontar` e `modo_console` | Ver a seção 11.5 e a 11.7. |
 | 29 a 34 | `configurar_rede`, `conectar`, `escutar`, `aceitar`, `ping` e `resolver` | Ver a seção 12.5. |
 | 35 a 39 | `quem_sou`, `trocar_usuario`, `mudar_permissoes`, `mudar_dono` e `aleatorio` | Ver a seção 13.3. |
+| 40 | `ligar` (outro nome para o mesmo arquivo, no mesmo disco) | Ver a seção 14.2. |
 
 Erros novos: `NAO_ENCONTRADO` (-4), `JA_EXISTE` (-5), `NAO_E_PASTA` (-6), `E_PASTA` (-7), `PASTA_NAO_VAZIA` (-8), `SO_LEITURA` (-9), `ESPACO_PEQUENO` (-10), `CANAL_FECHADO` (-11), `PROCESSO_INVALIDO` (-12), `NAO_EXECUTAVEL` (-13), `SEM_MEMORIA` (-14) e `ARGUMENTO_INVALIDO` (-15). Desde a Etapa 5, também `NAO_SUPORTADO` (-16) e `SEM_ESPACO` (-17, disco cheio); desde a Etapa 6, `SEM_REDE` (-18), `RECUSADO` (-19) e `TEMPO_ESGOTADO` (-20); desde a Etapa 7, `SEM_PERMISSAO` (-21).
 
@@ -152,7 +154,7 @@ O `base` é um binário só com os comandos básicos, como o BusyBox: cada coman
 | `dono` | `chown` | Muda o dono, só a raiz (Etapa 7) |
 | `ver`, `mem`, `desligar`, `reiniciar`, `ajuda` | | Já em português, sem atalho |
 
-Programas à parte: `farol`, `mare`, `editar` (seção 11.7), `cais` (o serviço do `ponte shell`, seção 12.7), `login`, `elevar`, `senha` e `contas` (seção 13.4), `diario` (`diario`, `diario -s farol`, `diario -s nucleo`, `diario -n 20`) e os da Etapa 3 (`ola`, `contar`, `provas`).
+Programas à parte: `farol`, `mare`, `editar` (seção 11.7), `cais` (o serviço do `ponte shell`, seção 12.7), `login`, `elevar`, `senha` e `contas` (seção 13.4), `upa` (seção 14.4), `diario` (`diario`, `diario -s farol`, `diario -s nucleo`, `diario -n 20`) e os da Etapa 3 (`ola`, `contar`, `provas`).
 
 ## 10.8 Testes
 

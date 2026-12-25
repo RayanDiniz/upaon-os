@@ -114,6 +114,10 @@ fn achar(relativo: &str) -> Result<Coisa, isize> {
         ["montagens"] => {
             let mut texto = String::new();
             for m in super::montagens() {
+                if m.ligacao {
+                    texto += &format!("{} {} ligada ({})\n", m.disco, m.pasta, m.rotulo);
+                    continue;
+                }
                 texto += &format!(
                     "{} {} ext2 {} {} KiB livres de {} KiB",
                     m.disco, m.pasta, m.rotulo, m.livre, m.total

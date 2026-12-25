@@ -1,0 +1,7 @@
+# Receita do pacote editar: como o cargo xtask empacotar monta o .upa.
+nome = "editar"
+versao = "0.1.0"
+descricao = "Editor de texto de tela cheia"
+essencial = true
+programa = "editar"
+

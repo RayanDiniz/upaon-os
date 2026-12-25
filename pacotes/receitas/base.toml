@@ -1,0 +1,8 @@
+# Receita do pacote base: como o cargo xtask empacotar monta o .upa.
+nome = "base"
+versao = "0.1.0"
+descricao = "Os comandos básicos (lista, mostra, copia...) num programa só"
+essencial = true
+programa = "base"
+# Cada comando do base (e o nome do Unix dele) é uma ligação para bin/base.
+comandos_do_base = true
