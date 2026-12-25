@@ -44,8 +44,13 @@ pub fn lista(args: &[&str]) -> i32 {
                 continue;
             }
         };
+        let contas = if longo {
+            libcontas::Contas::ler().unwrap_or_default()
+        } else {
+            libcontas::Contas::default()
+        };
         if info.tipo != tipo::PASTA as u64 {
-            mostrar(caminho, info.tipo as u8, info.tamanho, longo);
+            mostrar(caminho, info.tipo as u8, longo.then_some(&info), &contas);
             continue;
         }
         if varios {
@@ -60,12 +65,12 @@ pub fn lista(args: &[&str]) -> i32 {
                     if entrada.nome.starts_with('.') && !ocultos {
                         continue;
                     }
-                    let tamanho = if longo {
-                        arquivos::info(&juntar(caminho, &entrada.nome)).map_or(0, |i| i.tamanho)
+                    let info = if longo {
+                        arquivos::info(&juntar(caminho, &entrada.nome)).ok()
                     } else {
-                        0
+                        None
                     };
-                    mostrar(&entrada.nome, entrada.tipo, tamanho, longo);
+                    mostrar(&entrada.nome, entrada.tipo, info.as_ref(), &contas);
                 }
             }
             Err(e) => {
@@ -77,15 +82,28 @@ pub fn lista(args: &[&str]) -> i32 {
     codigo
 }
 
-fn mostrar(nome: &str, tipo_: u8, tamanho: u64, longo: bool) {
+/// Uma linha do `lista`. Com `info` (o `-l`): tipo, permissões, dono,
+/// grupo e tamanho.
+fn mostrar(
+    nome: &str,
+    tipo_: u8,
+    info: Option<&libupaon::abi::InfoArquivo>,
+    contas: &libcontas::Contas,
+) {
     let barra = if tipo_ == tipo::PASTA { "/" } else { "" };
-    if longo {
+    if let Some(info) = info {
         let letra = match tipo_ {
             tipo::PASTA => 'p',
             tipo::DISPOSITIVO => 'd',
             _ => '-',
         };
-        imprimirln!("{letra} {tamanho:>9}  {nome}{barra}");
+        imprimirln!(
+            "{letra}{} {:<8} {:<8} {:>9}  {nome}{barra}",
+            libcontas::texto_permissoes(info.modo),
+            contas.nome_do_usuario(info.dono),
+            contas.nome_do_grupo(info.grupo),
+            info.tamanho
+        );
     } else {
         imprimirln!("{nome}{barra}");
     }
@@ -228,15 +246,25 @@ pub fn copia(args: &[&str]) -> i32 {
         return 1;
     };
     let destino = destino_final(origem, destino);
-    let resultado = arquivos::ler_arquivo(origem)
-        .and_then(|dados| Arquivo::criar(&destino).and_then(|a| a.escrever(&dados)));
-    match resultado {
+    match copiar_arquivo(origem, &destino) {
         Ok(()) => 0,
         Err(e) => {
             eimprimirln!("copia: {e}");
             1
         }
     }
+}
+
+/// Copia o conteúdo e as permissões (sem a marca `COMO_DONO`, como o `cp`
+/// do Unix): um programa copiado continua executável.
+fn copiar_arquivo(origem: &str, destino: &str) -> Result<(), libupaon::Erro> {
+    let dados = arquivos::ler_arquivo(origem)?;
+    let novo = arquivos::info(destino).is_err();
+    Arquivo::criar(destino)?.escrever(&dados)?;
+    if novo && let Ok(info) = arquivos::info(origem) {
+        let _ = arquivos::mudar_permissoes(destino, info.modo & 0o777);
+    }
+    Ok(())
 }
 
 pub fn mover(args: &[&str]) -> i32 {
@@ -248,9 +276,9 @@ pub fn mover(args: &[&str]) -> i32 {
     let resultado = match arquivos::renomear(origem, &destino) {
         // De um sistema de arquivos para outro (da memória para o disco,
         // por exemplo): copia e apaga o original. Só para arquivos.
-        Err(libupaon::Erro::NaoSuportado) => arquivos::ler_arquivo(origem)
-            .and_then(|dados| Arquivo::criar(&destino).and_then(|a| a.escrever(&dados)))
-            .and_then(|_| arquivos::remover(origem)),
+        Err(libupaon::Erro::NaoSuportado) => {
+            copiar_arquivo(origem, &destino).and_then(|_| arquivos::remover(origem))
+        }
         outro => outro,
     };
     match resultado {
@@ -313,4 +341,98 @@ pub fn discos(_args: &[&str]) -> i32 {
             1
         }
     }
+}
+
+/// `permissoes <modo> arquivo...` (chmod): o modo em octal (`644`,
+/// `4755`), ou `+x` e `-x` para ligar ou tirar a execução de todos.
+pub fn permissoes(args: &[&str]) -> i32 {
+    let [modo, caminhos @ ..] = args else {
+        eimprimirln!("Uso: permissoes <modo> <arquivo>...  (modo: 644, 755, +x, -x)");
+        return 1;
+    };
+    if caminhos.is_empty() {
+        eimprimirln!("Uso: permissoes <modo> <arquivo>...  (modo: 644, 755, +x, -x)");
+        return 1;
+    }
+    let mut codigo = 0;
+    for caminho in caminhos {
+        let novo = match *modo {
+            "+x" | "-x" => match arquivos::info(caminho) {
+                Ok(info) if *modo == "+x" => info.modo | 0o111,
+                Ok(info) => info.modo & !0o111,
+                Err(e) => {
+                    eimprimirln!("permissoes: {caminho}: {e}");
+                    codigo = 1;
+                    continue;
+                }
+            },
+            octal => match u32::from_str_radix(octal, 8) {
+                Ok(n) if n <= 0o7777 => n,
+                _ => {
+                    eimprimirln!("permissoes: modo inválido: {octal}");
+                    return 1;
+                }
+            },
+        };
+        if let Err(e) = arquivos::mudar_permissoes(caminho, novo) {
+            eimprimirln!("permissoes: {caminho}: {e}");
+            codigo = 1;
+        }
+    }
+    codigo
+}
+
+/// `dono <usuário>[:<grupo>] arquivo...` (chown). Só a raiz.
+pub fn dono(args: &[&str]) -> i32 {
+    let [quem, caminhos @ ..] = args else {
+        eimprimirln!("Uso: dono <usuário>[:<grupo>] <arquivo>...");
+        return 1;
+    };
+    if caminhos.is_empty() {
+        eimprimirln!("Uso: dono <usuário>[:<grupo>] <arquivo>...");
+        return 1;
+    }
+    let contas = libcontas::Contas::ler().unwrap_or_default();
+    let (usuario, grupo) = match quem.split_once(':') {
+        Some((u, g)) => (u, Some(g)),
+        None => (*quem, None),
+    };
+    let uid = if usuario.is_empty() {
+        None
+    } else {
+        match contas
+            .conta(usuario)
+            .map(|c| c.uid)
+            .or(usuario.parse().ok())
+        {
+            Some(uid) => Some(uid),
+            None => {
+                eimprimirln!("dono: a conta {usuario} não existe");
+                return 1;
+            }
+        }
+    };
+    let gid = match grupo {
+        None | Some("") => None,
+        Some(g) => match contas.grupo(g).map(|g| g.gid).or(g.parse().ok()) {
+            Some(gid) => Some(gid),
+            None => {
+                eimprimirln!("dono: o grupo {g} não existe");
+                return 1;
+            }
+        },
+    };
+    let mut codigo = 0;
+    for caminho in caminhos {
+        if let Err(e) = arquivos::mudar_dono(caminho, uid, gid) {
+            match e {
+                libupaon::Erro::SemPermissao => {
+                    eimprimirln!("dono: {caminho}: só a raiz muda o dono (use elevar dono ...)")
+                }
+                e => eimprimirln!("dono: {caminho}: {e}"),
+            }
+            codigo = 1;
+        }
+    }
+    codigo
 }

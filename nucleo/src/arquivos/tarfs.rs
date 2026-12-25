@@ -31,10 +31,31 @@ pub fn abrir(prefixo: &str, relativo: &str) -> Result<&'static [u8], isize> {
 }
 
 pub fn info(prefixo: &str, relativo: &str) -> Result<(u8, u64), isize> {
-    if relativo.trim_matches('/').is_empty() {
-        return Ok((tipo::PASTA, 0));
+    metadados(prefixo, relativo).map(|(t, n, _)| (t, n))
+}
+
+/// Permissões, dono e grupo de um arquivo.
+pub type Donos = (u32, u32, u32);
+
+/// Tipo, tamanho e (permissões, dono, grupo), do cabeçalho do `tar`. A
+/// pasta é da raiz, com 0755.
+pub fn metadados(prefixo: &str, relativo: &str) -> Result<(u8, u64, Donos), isize> {
+    let relativo = relativo.trim_matches('/');
+    if relativo.is_empty() {
+        return Ok((tipo::PASTA, 0, (0o755, 0, 0)));
     }
-    abrir(prefixo, relativo).map(|dados| (tipo::ARQUIVO, dados.len() as u64))
+    if relativo.contains('/') {
+        return Err(erro::NAO_ENCONTRADO);
+    }
+    let mut caminho = String::with_capacity(prefixo.len() + relativo.len());
+    caminho.push_str(prefixo);
+    caminho.push_str(relativo);
+    let a = initrd::achar(&caminho).ok_or(erro::NAO_ENCONTRADO)?;
+    Ok((
+        tipo::ARQUIVO,
+        a.dados.len() as u64,
+        (a.modo, a.dono, a.grupo),
+    ))
 }
 
 pub fn listar(prefixo: &str, relativo: &str) -> Result<Vec<(u8, String)>, isize> {

@@ -149,6 +149,22 @@ Ficou para depois:
 - O `ponte shell` passa a pedir login.
 - **Marco:** um usuário comum não consegue ler `/config/senhas` nem escrever em `/sistema`; com `elevar`, consegue o que `/config/elevar.toml` permite.
 
+Como ficou (detalhes no [documento de usuários](13-usuarios.md)):
+
+- Processos com usuário, usuário efetivo e grupos; arquivos com dono, grupo e permissões, na memória, no `ext2` e no initrd. A VFS confere cada acesso, e o erro novo é `SEM_PERMISSAO`. Programas da raiz com a marca `COMO_DONO` (o `elevar` e o `senha`) rodam com o usuário efetivo raiz.
+- Chamadas `quem_sou`, `trocar_usuario`, `mudar_permissoes`, `mudar_dono` e `aleatorio` (35 a 39); o `modo_console` ganhou o modo sem eco, para senhas.
+- Contas em `/config/contas.toml`, senhas em Argon2id em `/config/senhas` (só a raiz lê) e as regras do `elevar` em `/config/elevar.toml`. A imagem de desenvolvimento vem com a conta `upaon`, senha `upaon`, no grupo `admin`.
+- `login` (no console e no `ponte shell`), `elevar`, `senha` e `contas`; no `base`, `quem`, `permissoes` e `dono`, com os atalhos `whoami`, `id`, `chmod` e `chown`. O `lista -l` mostra permissões e donos, e o `procs`, o usuário de cada processo.
+- O `ponte shell` pede login e esconde a senha no terminal do computador; o `cais` passou a aceitar conexões de qualquer rede.
+- Proteções do processador: W^X nas duas arquiteturas, SMEP e SMAP no x86_64, PAN no ARM64. No QEMU, o x86_64 usa `qemu64,+smep,+smap` e o ARM64 passou para o Cortex-A76.
+- Os testes entram pelo `login` e conferem o marco: a conta comum leva "sem permissão" em `/config/senhas`, `/sistema` e no processo 1; com o `elevar`, lê as senhas; pelo `ponte shell`, uma conta nova sem regra no `elevar.toml` não consegue.
+
+Ficou para depois:
+
+- Guardar as contas no disco (hoje o `/config` vem do initrd a cada boot): vai com o sistema instalado, na Etapa 8.
+- Contas próprias para os serviços do `farol`, capacidades, `umask` e o bit "sticky" do `/temp`.
+- Criptografia no `ponte shell` (Etapa 9), PAC e BTI no ARM, ASLR e KASLR.
+
 ## Etapa 8 — Pacotes (repositório local)
 
 - Formato `.upa`, `libupa`, `upa` com gerações e `voltar`.

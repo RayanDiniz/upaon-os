@@ -4,7 +4,7 @@ Upaon é o sistema operacional da ZinidTech, escrito do zero: **um núcleo do qu
 
 O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 
-> **Situação:** projeto de estudo. Etapa 6: o Upaon liga no QEMU em aarch64 e x86_64 e o núcleo inicia o `farol` (processo 1), que monta o disco de dados em `/usuarios`, pede endereço de rede pelo DHCP e abre o shell `mare`. O que se grava em `/usuarios`, por exemplo com o editor `editar`, continua lá depois de desligar. Pela rede, o Upaon responde ao `ping`, procura nomes no DNS, baixa arquivos por HTTP e abre o shell para o computador com o `ponte shell`. Os comandos têm nome em português, com os nomes do Unix como atalhos (`lista` ou `ls`, `mostra` ou `cat`, `procs` ou `ps`), e são programas em modo usuário, ligados por canais (`procs | busca mare`) e redirecionamento, sobre arquivos em memória. Um programa que erra é encerrado sozinho; um erro no núcleo mostra a tela de erro.
+> **Situação:** projeto de estudo. Etapa 7: o Upaon liga no QEMU em aarch64 e x86_64 e o núcleo inicia o `farol` (processo 1), que monta o disco de dados em `/usuarios`, pede endereço de rede pelo DHCP e abre o `login`. Cada pessoa entra com usuário e senha (a imagem de teste vem com a conta `upaon`, senha `upaon`); arquivos têm dono e permissões, uma conta comum não lê `/config/senhas` nem escreve em `/sistema`, e o `elevar` roda como raiz o que `/config/elevar.toml` deixa. O que se grava na pasta pessoal, por exemplo com o editor `editar`, continua lá depois de desligar. Pela rede, o Upaon responde ao `ping`, procura nomes no DNS, baixa arquivos por HTTP e abre o shell para o computador com o `ponte shell`, que também pede login. Os comandos têm nome em português, com os nomes do Unix como atalhos (`lista` ou `ls`, `mostra` ou `cat`, `procs` ou `ps`), e são programas em modo usuário, ligados por canais (`procs | busca mare`) e redirecionamento. Um programa que erra é encerrado sozinho; um erro no núcleo mostra a tela de erro.
 
 ## O plano em uma página
 
@@ -35,6 +35,7 @@ O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 10. [Arquivos em memória, o farol e o shell](docs/10-arquivos-e-shell.md): os sistemas de arquivos, descritores e canais, o `farol`, o `mare` e os comandos.
 11. [Disco, ext2 e o editor](docs/11-disco-e-editor.md): PCI, virtio, o `ext2`, montar discos e o `editar`.
 12. [Rede e o ponte shell](docs/12-rede.md): a placa virtio-net, a pilha TCP/IP, DHCP e DNS, os comandos de rede e o `ponte shell`.
+13. [Usuários e permissões](docs/13-usuarios.md): contas, senhas, permissões no núcleo, `login`, `elevar` e as proteções do processador.
 
 ## Como compilar e rodar
 
@@ -59,11 +60,11 @@ Na primeira vez, o `xtask` baixa o Limine 12.12.0 do GitHub e confere o hash SHA
 
 As imagens desta etapa são só UEFI. No `rodar`, o prompt aparece na janela do QEMU e no terminal ao mesmo tempo; no ARM, por enquanto, só se digita pelo terminal.
 
-No prompt `upaon:/$`, experimente `ajuda`, `lista /sistema/atual/bin`, `procs | busca mare` (ou `ps | grep mare`), `diz oi > /temp/a` seguido de `mostra /temp/a`, `espera 30 &` e `diario -s farol`. Para o disco, experimente `editar /usuarios/nota.txt` (Ctrl+S salva, Ctrl+Q sai), desligue com `desligar`, rode de novo e `mostra /usuarios/nota.txt`. O disco fica em `target/upaon/dados-<arq>.img`. Para a rede, experimente `rede`, `ping 10.0.2.2` (o computador, visto de dentro do QEMU), `dns exemplo.com.br` e `baixar http://10.0.2.2:8000/arquivo` com um servidor no computador (por exemplo, `python3 -m http.server 8000`). Com o `rodar` aberto, `cargo ponte shell` noutro terminal abre um shell do Upaon pela rede. A segunda entrada do menu de boot, "Upaon (monitor de testes)", abre o monitor antigo do núcleo (`upaon>`), com `testes` e `rodar contar contar`.
+Entre com o usuário `upaon` e a senha `upaon`. No prompt, experimente `ajuda`, `lista /sistema/atual/bin`, `procs | busca mare` (ou `ps | grep mare`), `diz oi > /temp/a` seguido de `mostra /temp/a`, `espera 30 &` e `diario -s farol`. Para o disco, experimente `editar nota.txt` na pasta pessoal (Ctrl+S salva, Ctrl+Q sai), desligue com `desligar`, rode de novo e `mostra nota.txt`. Para as permissões, `quem`, `lista -l /config`, `mostra /config/senhas` (sem permissão) e `elevar mostra /config/senhas`. O disco fica em `target/upaon/dados-<arq>.img`. Para a rede, experimente `rede`, `ping 10.0.2.2` (o computador, visto de dentro do QEMU), `dns exemplo.com.br` e `baixar http://10.0.2.2:8000/arquivo /temp/arquivo` com um servidor no computador (por exemplo, `python3 -m http.server 8000`). Com o `rodar` aberto, `cargo ponte shell` noutro terminal abre um shell do Upaon pela rede. A segunda entrada do menu de boot, "Upaon (monitor de testes)", abre o monitor antigo do núcleo (`upaon>`), com `testes` e `rodar contar contar`.
 
 ## Próxima meta
 
-Etapa 7: usuários e permissões. Detalhes nas [etapas](docs/06-etapas.md#etapa-7--usuários-e-permissões).
+Etapa 8: pacotes, num repositório local. Detalhes nas [etapas](docs/06-etapas.md#etapa-8--pacotes-repositório-local).
 
 ## Para estudar
 

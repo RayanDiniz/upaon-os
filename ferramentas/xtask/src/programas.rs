@@ -20,8 +20,16 @@ use crate::tar::{self, Entrada};
 /// Programas que vão para o initrd, na pasta `bin/`. Cada um é um pacote do
 /// workspace em `sistema/<nome>`.
 pub const PROGRAMAS: &[&str] = &[
-    "farol", "mare", "base", "diario", "editar", "cais", "ola", "contar", "provas",
+    "farol", "mare", "base", "diario", "editar", "cais", "login", "elevar", "senha", "contas",
+    "ola", "contar", "provas",
 ];
+
+/// Programas da raiz com a marca de rodar como dono (`COMO_DONO`): o núcleo
+/// os roda com o usuário efetivo raiz, porque mexem em `/config/senhas`.
+const COMO_DONO: &[&str] = &["elevar", "senha"];
+
+/// Arquivos da raiz que só a raiz lê.
+const SO_DA_RAIZ: &[&str] = &["config/senhas"];
 
 /// Compila os programas para a arquitetura e monta o initrd. Devolve o
 /// caminho do `initrd-<arq>.tar`.
@@ -45,7 +53,12 @@ pub fn gerar_initrd(arq: Arq, release: bool) -> Result<PathBuf, String> {
     for programa in PROGRAMAS {
         let caminho = pasta.join(programa);
         let dados = fs::read(&caminho).map_err(|e| format!("lendo {}: {e}", caminho.display()))?;
-        arquivos.push(Entrada::Arquivo(format!("bin/{programa}"), dados));
+        let modo = if COMO_DONO.contains(programa) {
+            0o4755
+        } else {
+            0o755
+        };
+        arquivos.push(Entrada::Arquivo(format!("bin/{programa}"), dados, modo));
     }
     for comando in comandos_do_base()? {
         if PROGRAMAS.contains(&comando.as_str()) {
@@ -136,7 +149,12 @@ fn juntar_raiz(raiz: &Path, pasta: &Path, arquivos: &mut Vec<Entrada>) -> Result
                 .replace('\\', "/");
             let dados =
                 fs::read(&caminho).map_err(|e| format!("lendo {}: {e}", caminho.display()))?;
-            arquivos.push(Entrada::Arquivo(format!("raiz/{nome}"), dados));
+            let modo = if SO_DA_RAIZ.contains(&nome.as_str()) {
+                0o600
+            } else {
+                0o644
+            };
+            arquivos.push(Entrada::Arquivo(format!("raiz/{nome}"), dados, modo));
         }
     }
     Ok(())

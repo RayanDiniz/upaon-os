@@ -1,4 +1,4 @@
-# Serviço do farol: o shell no console.
-descricao = "Shell mare no console"
-programa = "/sistema/atual/bin/mare"
+# Serviço do farol: o login no console, que abre o shell da conta.
+descricao = "Login no console"
+programa = "/sistema/atual/bin/login"
 reiniciar = "sempre"

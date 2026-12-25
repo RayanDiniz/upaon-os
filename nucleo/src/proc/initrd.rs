@@ -18,6 +18,10 @@ pub struct Arquivo<'a> {
     pub dados: &'a [u8],
     /// Num link (tipo `1` do `tar`), o caminho do arquivo de verdade.
     pub ligado_a: Option<&'a str>,
+    /// Permissões, dono e grupo do cabeçalho do `tar`.
+    pub modo: u32,
+    pub dono: u32,
+    pub grupo: u32,
 }
 
 impl Arquivo<'_> {
@@ -44,9 +48,9 @@ pub fn achar(caminho: &str) -> Option<Arquivo<'static>> {
         Some(alvo) => {
             let alvo = arquivos().find(|a| a.caminho == alvo && a.ligado_a.is_none())?;
             Some(Arquivo {
-                caminho: arquivo.caminho,
                 dados: alvo.dados,
                 ligado_a: None,
+                ..arquivo
             })
         }
         None => Some(arquivo),
@@ -139,12 +143,18 @@ impl<'a> Iterator for Arquivos<'a> {
                 continue;
             }
             let Some(caminho) = nome else { continue };
+            let modo = octal(&cabecalho[100..108]).unwrap_or(0o644) as u32 & 0o7777;
+            let dono = octal(&cabecalho[108..116]).unwrap_or(0) as u32;
+            let grupo = octal(&cabecalho[116..124]).unwrap_or(0) as u32;
             match tipo {
                 b'0' | 0 => {
                     return Some(Arquivo {
                         caminho,
                         dados,
                         ligado_a: None,
+                        modo,
+                        dono,
+                        grupo,
                     });
                 }
                 b'1' => {
@@ -153,6 +163,9 @@ impl<'a> Iterator for Arquivos<'a> {
                             caminho,
                             dados: &[],
                             ligado_a: Some(alvo),
+                            modo,
+                            dono,
+                            grupo,
                         });
                     }
                 }

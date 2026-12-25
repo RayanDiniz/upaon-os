@@ -54,3 +54,26 @@ pub fn reiniciar(_args: &[&str]) -> i32 {
     eimprimirln!("reiniciar: {erro}");
     1
 }
+
+/// `quem`: o usuário e os grupos do processo (como o `whoami` e o `id`).
+pub fn quem(_args: &[&str]) -> i32 {
+    let eu = libupaon::usuario::quem_sou();
+    let contas = libcontas::Contas::ler().unwrap_or_default();
+    let mut grupos = alloc::vec![contas.nome_do_grupo(eu.gid)];
+    for gid in &eu.grupos[..eu.quantos_grupos as usize] {
+        grupos.push(contas.nome_do_grupo(*gid));
+    }
+    imprimirln!(
+        "{} (número {}), grupos: {}",
+        contas.nome_do_usuario(eu.uid),
+        eu.uid,
+        grupos.join(", ")
+    );
+    if eu.uid_efetivo != eu.uid {
+        imprimirln!(
+            "usuário efetivo: {}",
+            contas.nome_do_usuario(eu.uid_efetivo)
+        );
+    }
+    0
+}

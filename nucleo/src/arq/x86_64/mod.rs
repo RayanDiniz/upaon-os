@@ -115,6 +115,50 @@ pub fn ligar_interrupcoes() {
     unsafe { core::arch::asm!("sti", options(nomem, nostack)) };
 }
 
+const CR4_SMEP: u64 = 1 << 20;
+const CR4_SMAP: u64 = 1 << 21;
+
+/// Liga as proteções do processador que o Upaon usa (seção 5.2 de
+/// `docs/05-seguranca.md`) e devolve os nomes das que ficaram ligadas.
+///
+/// - W^X: as páginas de escrita não executam (bit NX, ligado em `mmu`).
+/// - SMEP: o núcleo não executa código de página de programa.
+/// - SMAP: o núcleo não lê nem escreve página de programa. O Upaon copia
+///   os dados dos programas pelo mapa direto da memória física, nunca pelo
+///   endereço do programa, então não precisa de `stac` e `clac`.
+pub fn ligar_protecoes() -> alloc::vec::Vec<&'static str> {
+    use core::arch::x86_64::{__cpuid, __cpuid_count};
+    let mut ligadas = alloc::vec!["W^X (NX)"];
+    // `cpuid` existe em todo x86_64 e só lê informações.
+    let (maior, recursos) = (__cpuid(0).eax, __cpuid_count(7, 0).ebx);
+    if maior < 7 {
+        return ligadas;
+    }
+    let mut cr4: u64;
+    // SEGURANÇA: só lê o CR4.
+    unsafe { core::arch::asm!("mov {}, cr4", out(reg) cr4, options(nomem, nostack)) };
+    if recursos & (1 << 7) != 0 {
+        cr4 |= CR4_SMEP;
+        ligadas.push("SMEP");
+    }
+    if recursos & (1 << 20) != 0 {
+        cr4 |= CR4_SMAP;
+        ligadas.push("SMAP");
+    }
+    // SEGURANÇA: o núcleo não executa nem acessa páginas de programa pelo
+    // endereço do programa (ver acima), então as duas proteções não mudam
+    // nada no que ele já faz.
+    unsafe { core::arch::asm!("mov cr4, {}", in(reg) cr4, options(nostack)) };
+    ligadas
+}
+
+/// Um contador que anda sem parar (o TSC), para misturar no sorteio de
+/// `chamadas::aleatorio`.
+pub fn contador_ciclos() -> u64 {
+    // SEGURANÇA: `rdtsc` só lê o contador.
+    unsafe { core::arch::x86_64::_rdtsc() }
+}
+
 /// Espera a próxima interrupção.
 pub fn esperar_interrupcao() {
     // SEGURANÇA: `hlt` só espera a próxima interrupção.

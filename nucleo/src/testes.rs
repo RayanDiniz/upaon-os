@@ -245,6 +245,7 @@ fn partida_de_teste() -> proc::Partida<'static> {
         argumentos: b"lixo\0",
         descritores: [None, None, None],
         pasta: "/",
+        credenciais: proc::Credenciais::RAIZ,
     }
 }
 

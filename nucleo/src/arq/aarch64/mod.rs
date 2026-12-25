@@ -128,6 +128,54 @@ pub(super) fn tratar_irq() {
     }
 }
 
+/// SCTLR_EL1.SPAN: com ele em 0, toda exceção vinda de um programa liga o
+/// PAN sozinha.
+const SCTLR_SPAN: u64 = 1 << 23;
+
+/// Liga as proteções do processador que o Upaon usa (seção 5.2 de
+/// `docs/05-seguranca.md`) e devolve os nomes das que ficaram ligadas.
+///
+/// - W^X: as páginas de escrita não executam (UXN e PXN, em `mmu`), e o
+///   núcleo nunca executa página de programa (PXN).
+/// - PAN (ARMv8.1): o núcleo não lê nem escreve página de programa. O
+///   Upaon copia os dados dos programas pelo mapa direto da memória
+///   física, nunca pelo endereço do programa.
+pub fn ligar_protecoes() -> alloc::vec::Vec<&'static str> {
+    let mut ligadas = alloc::vec!["W^X (UXN/PXN)"];
+    let mmfr1: u64;
+    // SEGURANÇA: só lê um registro de identificação.
+    unsafe { asm!("mrs {}, id_aa64mmfr1_el1", out(reg) mmfr1, options(nomem, nostack)) };
+    if (mmfr1 >> 20) & 0xf != 0 {
+        // SEGURANÇA: o núcleo não acessa páginas de programa pelo endereço
+        // do programa, então o PAN não muda nada no que ele já faz. A
+        // instrução é `msr pan, #1`, escrita em código de máquina porque o
+        // alvo padrão do Rust não conta com o ARMv8.1.
+        unsafe {
+            asm!(
+                "mrs {tmp}, sctlr_el1",
+                "bic {tmp}, {tmp}, {span}",
+                "msr sctlr_el1, {tmp}",
+                "isb",
+                ".inst 0xd500419f",
+                tmp = out(reg) _,
+                span = in(reg) SCTLR_SPAN,
+                options(nomem, nostack),
+            )
+        };
+        ligadas.push("PAN");
+    }
+    ligadas
+}
+
+/// Um contador que anda sem parar (o contador virtual do temporizador),
+/// para misturar no sorteio de `chamadas::aleatorio`.
+pub fn contador_ciclos() -> u64 {
+    let valor: u64;
+    // SEGURANÇA: só lê o contador.
+    unsafe { asm!("mrs {}, cntvct_el0", out(reg) valor, options(nomem, nostack)) };
+    valor
+}
+
 /// Espera a próxima interrupção.
 pub fn esperar_interrupcao() {
     // SEGURANÇA: `wfi` só espera um evento; não lê nem escreve memória.

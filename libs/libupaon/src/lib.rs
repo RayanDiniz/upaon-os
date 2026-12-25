@@ -33,6 +33,7 @@ pub mod bruto;
 mod heap;
 pub mod processo;
 pub mod rede;
+pub mod usuario;
 
 use core::fmt::{self, Write};
 
@@ -62,6 +63,7 @@ pub enum Erro {
     SemRede,
     Recusado,
     TempoEsgotado,
+    SemPermissao,
     Outro(isize),
 }
 
@@ -88,6 +90,7 @@ impl Erro {
             erro::SEM_REDE => Erro::SemRede,
             erro::RECUSADO => Erro::Recusado,
             erro::TEMPO_ESGOTADO => Erro::TempoEsgotado,
+            erro::SEM_PERMISSAO => Erro::SemPermissao,
             outro => Erro::Outro(outro),
         }
     }
@@ -116,6 +119,7 @@ impl fmt::Display for Erro {
             Erro::SemRede => "sem rede (a interface não tem endereço ou servidor de DNS)",
             Erro::Recusado => "a conexão foi recusada",
             Erro::TempoEsgotado => "não respondeu a tempo",
+            Erro::SemPermissao => "sem permissão",
             Erro::Outro(codigo) => return write!(f, "erro {codigo}"),
         };
         f.write_str(texto)
@@ -375,4 +379,31 @@ macro_rules! programa {
 fn panico(info: &core::panic::PanicInfo) -> ! {
     let _ = writeln!(Erros, "pânico no programa: {info}");
     sair(101)
+}
+
+/// Lê uma linha da entrada (sem o `\n` e o `\r`). `None` no fim da
+/// entrada. O que passar da primeira linha (de um canal ou da rede podem
+/// vir várias juntas) fica em `pendente` para a próxima vez.
+pub fn ler_linha(pendente: &mut alloc::vec::Vec<u8>) -> Option<alloc::string::String> {
+    let mut espaco = [0u8; 256];
+    loop {
+        if let Some(fim) = pendente.iter().position(|&b| b == b'\n') {
+            let mut linha: alloc::vec::Vec<u8> = pendente.drain(..=fim).collect();
+            linha.pop();
+            if linha.ends_with(b"\r") {
+                linha.pop();
+            }
+            return Some(alloc::string::String::from_utf8_lossy(&linha).into_owned());
+        }
+        let n = ler(descritor::ENTRADA, &mut espaco).ok()?;
+        if n == 0 {
+            return if pendente.is_empty() {
+                None
+            } else {
+                let linha = core::mem::take(pendente);
+                Some(alloc::string::String::from_utf8_lossy(&linha).into_owned())
+            };
+        }
+        pendente.extend_from_slice(&espaco[..n]);
+    }
 }
