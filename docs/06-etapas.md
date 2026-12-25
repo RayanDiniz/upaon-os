@@ -2,7 +2,7 @@
 
 Cada etapa termina com um marco que dá para testar, nas duas arquiteturas (aarch64 e x86_64). Os testes rodam no QEMU sem janela, dentro do GitHub Actions, lendo o que o sistema escreve na serial. Uma etapa só começa depois da anterior aprovada.
 
-As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas as edições. As etapas 10 a 14 trazem a parte gráfica e as edições na ordem decidida em 25/12/2026: primeiro a Desktop, no computador (Etapas 11 e 12), depois a Móvel, no celular (Etapa 13), e depois a TV (Etapa 14). As etapas 15 a 17 trazem os apps de terceiros e as edições Tablet e Relógio, e as 18 a 20 a integração, a aceleração gráfica e o Desktop como estação de desenvolvimento.
+As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas as edições. As etapas 10 a 14 trazem a parte gráfica e as edições na ordem decidida em 25/12/2026: primeiro a Desktop, no computador (Etapas 11 e 12), depois a Móvel, no celular (Etapa 13), e depois a TV (Etapa 14). As etapas 15 a 17 trazem os apps de terceiros e as edições Tablet e Relógio, e as 18 a 21 a integração, a aceleração gráfica e o Desktop como estação de desenvolvimento e de criação (vídeo, jogos e office).
 
 ## Etapa 0 — Ambiente
 
@@ -191,7 +191,7 @@ Ficou para depois:
 ## Etapa 9 — Atualização pela internet
 
 - TLS 1.3 com uma biblioteca Rust que funcione sem sistema operacional, e certificados raiz embutidos.
-- GitHub Actions publicando `.upa` nos Releases e o índice assinado no GitHub Pages.
+- GitHub Actions publicando `.upa` nos Releases, o índice assinado no GitHub Pages e as primeiras imagens para baixar, as de teste no QEMU (seção 7.11 das [plataformas](07-plataformas.md#711-imagens-para-baixar)).
 - ASLR e KASLR.
 - Gerenciador de boot próprio, em Rust, no lugar do Limine (decidido em 25/12/2026). É um programa UEFI para x86_64 e ARM64 (`x86_64-unknown-uefi` e `aarch64-unknown-uefi`, Rust estável), na partição EFI como `BOOTX64.EFI` e `BOOTAA64.EFI`.
   - Carrega o núcleo e o initrd e entrega ao núcleo o mapa de memória, a tela, a árvore de dispositivos ou o ACPI, a linha de comando e os módulos.
@@ -215,6 +215,7 @@ Ficou para depois:
 - Boot por pendrive num PC ou notebook x86_64 com UEFI, com a imagem gravada como no QEMU.
 - Drivers de PC: PCI Express, USB (xHCI) com teclado, mouse e telas de toque USB (HID), NVMe e SATA (AHCI), tela pelo modo gráfico que o UEFI deixa pronto.
 - Vários processadores ao mesmo tempo (ver a Etapa 3), porque o PC já tem vários núcleos.
+- Imagem para baixar: `upaon-desktop-x86_64.iso`, para pendrive e máquinas virtuais.
 - **Marco:** um PC liga pelo pendrive no Upaon, mostra a tela da ZinidTech e abre a calculadora pelo mouse, pelo teclado e, num monitor touchscreen USB, pelo toque.
 
 ## Etapa 12 — Edição Upaon Desktop
@@ -230,6 +231,7 @@ Ficou para depois:
 - Porte para o PinePhone, o primeiro aparelho ARM real: boot pelo U-Boot com UEFI, tela, toque, botões, bateria, suspensão, cartão SD e USB.
 - Tela inicial de toque, barra de status, teclado na tela, rotação pelo acelerômetro.
 - Serviço `energia` com suspender e acordar.
+- Imagem para baixar: `upaon-movel-pinephone.img.xz`, para cartão microSD.
 - **Marco:** o PinePhone liga no Upaon, abre apps pelo toque, mostra a bateria e acorda pelo botão depois de suspender.
 
 ## Etapa 14 — Edição Upaon TV
@@ -239,6 +241,7 @@ Ficou para depois:
 - Controle remoto por HDMI-CEC (o controle da própria TV), infravermelho e Bluetooth.
 - Som pelo HDMI e um tocador de vídeo (primeiro decodificando no processador; depois por hardware).
 - Modo de espera.
+- Imagem para baixar: `upaon-tv-raspberrypi.img.xz`, para cartão SD.
 - **Marco:** o controle remoto da TV navega pela interface do Upaon no Raspberry Pi, abre um app e toca um vídeo com som.
 
 ## Etapa 15 — Apps de terceiros
@@ -277,10 +280,20 @@ Ficou para depois:
 
 ## Etapa 20 — Desktop como estação de desenvolvimento
 
+- A biblioteca padrão do Rust (`std`) para o Upaon e uma libc, o mínimo para portar o compilador Rust e o LLVM.
 - Compilador Rust e o SDK do Upaon rodando dentro do próprio Upaon.
 - Editor de código, terminal, e emuladores das edições Móvel, TV e Relógio.
 - Servidores básicos (web e arquivos) como serviços do `farol`.
 - **Marco:** no Desktop do Upaon, um app é escrito, compilado para aarch64 e x86_64 e instalado num celular Upaon pelo Arquipélago.
+
+## Etapa 21 — Desktop para criar: vídeo, jogos e office
+
+O Desktop é a edição mais completa (seção 7.1 das [plataformas](07-plataformas.md#desktop-a-mais-completa-e-a-mais-difícil)). Esta etapa depende da decisão em aberto sobre portar programas existentes; o texto abaixo segue a sugestão de portar.
+
+- Camada de compatibilidade POSIX completa (arquivos, processos, sinais, threads, memória compartilhada, sockets) e uma ponte do `vitral` para os programas desenhados com SDL, e depois com Qt e GTK.
+- Programas portados, nesta ordem: Git, FFmpeg (vídeo e áudio), Godot (jogos), Blender (3D e edição de vídeo), LibreOffice (office).
+- Áudio com pouco atraso e vários canais; impressão.
+- **Marco:** no Desktop do Upaon num PC com GPU Intel, um vídeo é cortado e exportado, um projeto do Godot roda e um `.docx` é aberto, editado e salvo.
 
 ## Depois
 
@@ -291,4 +304,6 @@ Mini PC x86_64 na TV, TV box Amlogic, Wi-Fi e Bluetooth nos aparelhos reais, câ
 (Decidido em 25/12/2026: os comandos básicos têm nome em português, e os nomes do Unix ficam como atalhos, para tutoriais e hábitos de quem vem do Linux continuarem servindo.)
 
 - **Licença do código.** Sugestão: MIT ou Apache-2.0, as mais comuns em Rust. Enquanto não houver licença, ninguém pode reutilizar o código legalmente.
+- **Programas existentes no Desktop.** Para editar vídeo, criar jogos e trabalhar com office, a sugestão é uma camada de compatibilidade POSIX que deixe portar programas abertos (FFmpeg, Godot, Blender, LibreOffice). A outra opção é só apps próprios do Upaon, mais simples de manter, mas que levariam muitos anos para chegar perto desses programas. A escolha decide a Etapa 21.
+
 (Decidido em 25/12/2026: a ordem das edições é Desktop, Móvel e TV. O Desktop vem primeiro, no computador, já com periféricos diferentes, como monitor touchscreen. Tablet e Relógio continuam depois. O PinePhone é o primeiro aparelho ARM real, sem uma placa de passagem antes; o Raspberry Pi vem com a TV.)

@@ -38,6 +38,19 @@ O Upaon é **um núcleo do qual se monta um sistema completo, com interface grá
 
 O Desktop é a edição completa, onde se trabalha e se cria, inclusive os apps das outras edições. Celular, TV, tablet e relógio são leves e eficientes: só o necessário fica ligado, e o núcleo de cada uma é compilado sem o que ela não usa (seção 8.1).
 
+### Desktop: a mais completa e a mais difícil
+
+O objetivo do Desktop (decidido em 25/12/2026) é servir para quem quer **editar vídeo, desenvolver jogos, programar apps e trabalhar com office**. É a edição que mais pede do sistema, e a que mais depende de partes que só chegam no fim do plano.
+
+| Uso | O que precisa | Depende de | Etapa |
+|---|---|---|---|
+| Programar apps | Editor de código, terminal, Git, o compilador Rust e o SDK do Upaon; depois outras linguagens | Portar o compilador Rust e o LLVM (programas grandes em C++), o que pede a biblioteca padrão do Rust para o Upaon e uma libc | 20 |
+| Office | Texto, planilha, apresentação e PDF; abrir e salvar `.docx`, `.xlsx` e `.odt`; imprimir | Apps próprios simples dão para começar. Abrir bem os arquivos do Microsoft Office só portando um programa como o LibreOffice | 15 (apps), 21 |
+| Desenvolver jogos | Vulkan ou OpenGL, um motor de jogos (como o Godot), controles e áudio com pouco atraso | A aceleração gráfica (19) e portar um motor. Antes disso, só jogos 2D desenhados pelo processador | 19, 21 |
+| Editar vídeo | Decodificar e codificar vídeo por hardware, prévia em tempo real, muita memória, disco rápido (NVMe), áudio de vários canais | A aceleração gráfica e de vídeo (19) e codecs (portando o FFmpeg, por exemplo). H.264 e H.265 têm patentes; AV1 e VP9 são livres | 19, 21 |
+
+Sendo honesto: um editor de vídeo, um motor de jogos e uma suíte de office são, cada um, projetos de muitos anos com equipes grandes. Um sistema novo só chega lá em tempo razoável se rodar programas abertos que já existem (FFmpeg, Godot, Blender, LibreOffice, Git, LLVM). Para isso o Upaon precisa de uma camada de compatibilidade com o jeito Unix de chamar o sistema (POSIX): uma libc própria, como o relibc do Redox OS, por cima das chamadas de sistema do Upaon. É uma decisão em aberto (ver as decisões em aberto das [etapas](06-etapas.md#decisões-em-aberto)).
+
 Ordem decidida em 25/12/2026: a Desktop vem primeiro, num PC (Etapas 11 e 12), já com periféricos diferentes, como monitor touchscreen; depois a Móvel (Etapa 13) e a TV (Etapa 14). Tablet e Relógio vêm depois (Etapas 16 e 17).
 
 ## 7.2 Hardware alvo
@@ -168,3 +181,18 @@ O que isso pede do núcleo, e por isso entra no desenho desde já:
 - **Permissões**: um app só usa o Arquipélago se o usuário permitir, como qualquer outra permissão.
 
 Na Etapa 18 o Arquipélago ganha forma; antes disso, as etapas de rede e de apps já deixam as peças prontas.
+
+## 7.11 Imagens para baixar
+
+Cada edição tem a sua imagem para baixar e testar, publicada pelo GitHub Actions nos Releases do repositório, com uma página no GitHub Pages separada por edição. Cada imagem vem com o SHA-256 numa lista assinada com a mesma chave de publicação dos pacotes.
+
+| Imagem | Para quê | Arquivo | A partir da |
+|---|---|---|---|
+| Teste no QEMU (x86_64 e aarch64) | Experimentar sem instalar nada, no QEMU com UEFI | `upaon-qemu-x86_64.iso`, `upaon-qemu-aarch64.iso` | Etapa 9 |
+| Desktop para PC | Pendrive num PC ou notebook com UEFI, e máquinas virtuais (QEMU, VirtualBox, VMware) | `upaon-desktop-x86_64.iso` | Etapa 11 (linha de comando e calculadora); com a área de trabalho, Etapa 12 |
+| Móvel no PinePhone | Cartão microSD | `upaon-movel-pinephone.img.xz` | Etapa 13 |
+| TV no Raspberry Pi 4 ou 5 | Cartão SD | `upaon-tv-raspberrypi.img.xz` | Etapa 14 |
+| Tablet no PineTab 2 | Cartão microSD | `upaon-tablet-pinetab2.img.xz` | Etapa 16 |
+| Relógio | QEMU com tela pequena | `upaon-relogio-qemu-aarch64.iso` | Etapa 17 |
+
+As imagens de teste vêm com a conta `upaon` (senha `upaon`), como hoje. As imagens que não são de teste não trazem a autoridade de certificados de desenvolvimento nem as chaves de desenvolvimento.
