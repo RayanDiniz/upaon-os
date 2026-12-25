@@ -245,10 +245,71 @@ pub fn mover(args: &[&str]) -> i32 {
         return 1;
     };
     let destino = destino_final(origem, destino);
-    match arquivos::renomear(origem, &destino) {
+    let resultado = match arquivos::renomear(origem, &destino) {
+        // De um sistema de arquivos para outro (da memória para o disco,
+        // por exemplo): copia e apaga o original. Só para arquivos.
+        Err(libupaon::Erro::NaoSuportado) => arquivos::ler_arquivo(origem)
+            .and_then(|dados| Arquivo::criar(&destino).and_then(|a| a.escrever(&dados)))
+            .and_then(|_| arquivos::remover(origem)),
+        outro => outro,
+    };
+    match resultado {
         Ok(()) => 0,
         Err(e) => {
             eimprimirln!("move: {e}");
+            1
+        }
+    }
+}
+
+pub fn monta(args: &[&str]) -> i32 {
+    match args {
+        [] => match arquivos::ler_arquivo("/info/montagens") {
+            Ok(texto) => {
+                libupaon::imprimir!("{}", String::from_utf8_lossy(&texto));
+                0
+            }
+            Err(e) => {
+                eimprimirln!("monta: {e}");
+                1
+            }
+        },
+        [origem, pasta] => match arquivos::montar(origem, pasta) {
+            Ok(()) => 0,
+            Err(e) => {
+                eimprimirln!("monta: {origem} em {pasta}: {e}");
+                1
+            }
+        },
+        _ => {
+            eimprimirln!("Uso: monta [<disco ou rotulo=nome> <pasta>]");
+            1
+        }
+    }
+}
+
+pub fn desmonta(args: &[&str]) -> i32 {
+    let [pasta] = args else {
+        eimprimirln!("Uso: desmonta <pasta>");
+        return 1;
+    };
+    match arquivos::desmontar(pasta) {
+        Ok(()) => 0,
+        Err(e) => {
+            eimprimirln!("desmonta: {pasta}: {e}");
+            1
+        }
+    }
+}
+
+pub fn discos(_args: &[&str]) -> i32 {
+    match arquivos::ler_arquivo("/info/discos") {
+        Ok(texto) => {
+            libupaon::imprimir!("{}", String::from_utf8_lossy(&texto));
+            0
+        }
+        Err(e) => {
+            eimprimirln!("discos: {e}");
             1
         }
     }

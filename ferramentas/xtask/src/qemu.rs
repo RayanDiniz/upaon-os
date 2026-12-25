@@ -44,9 +44,9 @@ fn achar_firmware(arq: Arq) -> Result<(PathBuf, PathBuf), String> {
         })
 }
 
-/// Monta o comando do QEMU. As variáveis do UEFI são copiadas, porque o
-/// firmware escreve nelas.
-fn comando(arq: Arq, iso: &Path) -> Result<Command, String> {
+/// Monta o comando do QEMU, com a imagem de boot e o disco de dados. As
+/// variáveis do UEFI são copiadas, porque o firmware escreve nelas.
+fn comando(arq: Arq, iso: &Path, disco: &Path) -> Result<Command, String> {
     let (codigo, vars_original) = achar_firmware(arq)?;
     let vars = caminhos::saida().join(format!("uefi-vars-{arq}.fd"));
     fs::copy(&vars_original, &vars)
@@ -62,13 +62,20 @@ fn comando(arq: Arq, iso: &Path) -> Result<Command, String> {
         ))
         .arg("-drive")
         .arg(format!("if=pflash,format=raw,file={}", vars.display()))
-        .args(arq.argumentos_disco(&iso.display().to_string()));
+        .args(arq.argumentos_disco(&iso.display().to_string()))
+        // O disco de dados (ext2), num virtio-blk nas duas arquiteturas.
+        .arg("-drive")
+        .arg(format!(
+            "if=none,id=dados,format=raw,file={}",
+            disco.display()
+        ))
+        .args(["-device", "virtio-blk-pci,drive=dados"]);
     Ok(cmd)
 }
 
 /// Abre o Upaon no QEMU com janela. A serial aparece neste terminal.
-pub fn rodar(arq: Arq, iso: &Path) -> Result<(), String> {
-    let mut cmd = comando(arq, iso)?;
+pub fn rodar(arq: Arq, iso: &Path, disco: &Path) -> Result<(), String> {
+    let mut cmd = comando(arq, iso, disco)?;
     cmd.args(["-serial", "stdio"]);
     executar(&mut cmd).map_err(|e| format!("{e}\nO QEMU está instalado? {}", arq.dica_instalacao()))
 }
@@ -96,8 +103,8 @@ struct Sessao {
 }
 
 impl Sessao {
-    fn abrir(arq: Arq, iso: &Path) -> Result<Self, String> {
-        let mut cmd = comando(arq, iso)?;
+    fn abrir(arq: Arq, iso: &Path, disco: &Path) -> Result<Self, String> {
+        let mut cmd = comando(arq, iso, disco)?;
         cmd.args(["-display", "none", "-monitor", "none", "-serial", "stdio"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
@@ -241,27 +248,38 @@ impl Drop for Sessao {
     }
 }
 
-/// Testa o Upaon pela serial, em quatro partidas:
+/// Testa o Upaon pela serial, em cinco partidas:
 ///
 /// 1. Na imagem normal, o `farol` (PID 1) abre o shell `mare`: comandos
 ///    com os nomes em português e os do Unix, canais (`procs | busca mare`
 ///    e `ps | grep mare`), redirecionamento, processo ao fundo e `fecha`, o
 ///    farol reiniciando o shell depois de `exit`, e `desligar`;
-/// 2. Na imagem do monitor do núcleo: `ver`, `testes` (testes do núcleo),
+///    No fim, monta o disco de dados e grava uma nota com o `editar`;
+/// 2. Liga de novo com o mesmo disco: a nota continua lá. Copia um
+///    programa para o disco e roda de lá, move e apaga, e o `e2fsck` do
+///    Linux (se houver) confere o disco depois;
+/// 3. Na imagem do monitor do núcleo: `ver`, `testes` (testes do núcleo),
 ///    os programas em modo usuário (`ola`, dois `contar` ao mesmo tempo e
 ///    `provas`), `mem` e `desligar`, que precisa fechar o QEMU;
-/// 3. `erro`: um pânico de propósito precisa mostrar a tela de erro;
-/// 4. `erro memoria`: um acesso a memória não mapeada precisa virar
+/// 4. `erro`: um pânico de propósito precisa mostrar a tela de erro;
+/// 5. `erro memoria`: um acesso a memória não mapeada precisa virar
 ///    exceção e mostrar a tela de erro.
-pub fn testar_boot(arq: Arq, iso: &Path, iso_monitor: &Path) -> Result<(), String> {
+pub fn testar_boot(arq: Arq, iso: &Path, iso_monitor: &Path, disco: &Path) -> Result<(), String> {
     println!("==> [{arq}] Partida 1: farol e o shell mare");
-    let mut sessao = Sessao::abrir(arq, iso)?;
+    let mut sessao = Sessao::abrir(arq, iso, disco)?;
     sessao.esperar_inicio()?;
     testar_shell(&mut sessao)?;
     drop(sessao);
 
-    println!("==> [{arq}] Partida 2: monitor do núcleo e testes do núcleo");
-    let mut sessao = Sessao::abrir(arq, iso_monitor)?;
+    println!("==> [{arq}] Partida 2: a nota continua no disco depois de desligar");
+    let mut sessao = Sessao::abrir(arq, iso, disco)?;
+    sessao.esperar_inicio()?;
+    testar_disco_depois(&mut sessao)?;
+    drop(sessao);
+    conferir_disco(disco)?;
+
+    println!("==> [{arq}] Partida 3: monitor do núcleo e testes do núcleo");
+    let mut sessao = Sessao::abrir(arq, iso_monitor, disco)?;
     sessao.esperar_inicio()?;
     sessao.comando("ver")?;
     sessao.esperar(&format!("arquitetura: {arq}"), Duration::from_secs(20))?;
@@ -280,11 +298,11 @@ pub fn testar_boot(arq: Arq, iso: &Path, iso_monitor: &Path) -> Result<(), Strin
     drop(sessao);
 
     for (partida, comando, esperado) in [
-        (3, "erro", "erro proposital"),
-        (4, "erro memoria", "PANICO no núcleo"),
+        (4, "erro", "erro proposital"),
+        (5, "erro memoria", "PANICO no núcleo"),
     ] {
         println!("==> [{arq}] Partida {partida}: tela de erro com \"{comando}\"");
-        let mut sessao = Sessao::abrir(arq, iso_monitor)?;
+        let mut sessao = Sessao::abrir(arq, iso_monitor, disco)?;
         sessao.esperar_inicio()?;
         sessao.aceita_panico = true;
         sessao.comando(comando)?;
@@ -359,6 +377,33 @@ fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {
     sessao.comando("diario -s farol")?;
     sessao.esperar("console: terminou (código 0)", limite)?;
 
+    // O disco de dados: o farol monta em /usuarios, e o editar grava nele.
+    sessao.comando("monta")?;
+    sessao.esperar_linha("o disco de dados em /usuarios", limite, |l| {
+        l.contains(" /usuarios ext2 upaon-dados ")
+    })?;
+    sessao.comando("editar /usuarios/nota.txt")?;
+    std::thread::sleep(Duration::from_millis(500));
+    // Ctrl+S salva e Ctrl+Q sai; a seta para cima e End testam as teclas.
+    for teclas in [
+        "Ola do disco\r",
+        "segunda",
+        "\x1b[A\x1b[F!",
+        "\x1b[B\x1b[F linha",
+        "\x13",
+        "\x11",
+    ] {
+        sessao.digitar(teclas)?;
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    sessao.comando("mostra /usuarios/nota.txt")?;
+    sessao.esperar_linha("a primeira linha da nota", limite, |l| {
+        l.trim() == "Ola do disco!"
+    })?;
+    sessao.esperar_linha("a segunda linha da nota", limite, |l| {
+        l.trim() == "segunda linha"
+    })?;
+
     sessao.comando("desligar")?;
     sessao.esperar("Desligando", limite)?;
     sessao
@@ -367,7 +412,67 @@ fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {
     Ok(())
 }
 
-/// A parte da partida 1 que roda programas em modo usuário.
+/// A partida 2: liga de novo com o mesmo disco e confere a nota que o
+/// `editar` gravou na partida 1.
+fn testar_disco_depois(sessao: &mut Sessao) -> Result<(), String> {
+    let limite = Duration::from_secs(30);
+    sessao.esperar("mare: o shell do Upaon", limite)?;
+    std::thread::sleep(Duration::from_millis(300));
+    sessao.comando("mostra /usuarios/nota.txt")?;
+    sessao.esperar_linha("a nota depois de desligar", limite, |l| {
+        l.trim() == "Ola do disco!"
+    })?;
+    sessao.esperar_linha("a segunda linha", limite, |l| l.trim() == "segunda linha")?;
+    // Arquivos grandes (com blocos indiretos) e pastas no disco.
+    sessao.comando("pasta /usuarios/programas")?;
+    sessao.comando("copia /sistema/atual/bin/base /usuarios/programas/base")?;
+    sessao.comando("/usuarios/programas/base diz rodou do disco")?;
+    sessao.esperar_linha("o programa copiado para o disco rodando", limite, |l| {
+        l.trim() == "rodou do disco"
+    })?;
+    sessao.comando("move /usuarios/nota.txt /usuarios/programas/nota.txt")?;
+    sessao.comando("apaga /usuarios/programas/base")?;
+    sessao.comando("lista /usuarios/programas")?;
+    sessao.esperar_linha("só a nota na pasta", limite, |l| l.trim() == "nota.txt")?;
+    sessao.comando("desligar")?;
+    sessao.esperar("Desligando", limite)?;
+    sessao
+        .esperar_fim_do_qemu(Duration::from_secs(20))
+        .map_err(|e| format!("o comando desligar não funcionou: {e}"))
+}
+
+/// Se o `e2fsck` do Linux estiver instalado, confere que o disco que o
+/// Upaon mexeu continua um ext2 sem erros.
+fn conferir_disco(disco: &Path) -> Result<(), String> {
+    let e2fsck = ["e2fsck", "/sbin/e2fsck", "/usr/sbin/e2fsck"]
+        .into_iter()
+        .find(|c| {
+            Command::new(c)
+                .arg("-V")
+                .output()
+                .is_ok_and(|s| s.status.success())
+        });
+    let Some(e2fsck) = e2fsck else {
+        println!("  aviso  | sem e2fsck aqui; o disco não foi conferido");
+        return Ok(());
+    };
+    let saida = Command::new(e2fsck)
+        .args(["-f", "-n"])
+        .arg(disco)
+        .output()
+        .map_err(|e| format!("rodando o e2fsck: {e}"))?;
+    let texto = String::from_utf8_lossy(&saida.stdout);
+    for linha in texto.lines() {
+        println!("  e2fsck | {linha}");
+    }
+    if saida.status.success() {
+        Ok(())
+    } else {
+        Err("o e2fsck achou erros no disco de dados (veja acima)".to_string())
+    }
+}
+
+/// A parte da partida 3 que roda programas em modo usuário.
 fn testar_programas(sessao: &mut Sessao) -> Result<(), String> {
     let limite = Duration::from_secs(60);
     sessao.comando("programas")?;

@@ -81,11 +81,21 @@ pub fn tratar(numero: usize, argumentos: [u64; 6]) -> isize {
                 "Desligando, a pedido do processo {}. Até logo.",
                 proc::atual()
             );
+            arquivos::descarregar_tudo();
             arq::desligar()
         }
         chamada::REINICIAR => {
             crate::logln!("Reiniciando, a pedido do processo {}.", proc::atual());
+            arquivos::descarregar_tudo();
             arq::reiniciar()
+        }
+        chamada::MONTAR => montar(a, b as usize, c, d as usize),
+        chamada::DESMONTAR => caminho_do_programa(a, b as usize)
+            .and_then(|c| arquivos::desmontar(&c))
+            .map(|_| 0),
+        chamada::MODO_CONSOLE => {
+            crate::console::modo_cru(if a != 0 { proc::atual() } else { 0 });
+            Ok(0)
         }
         _ => Err(erro::CHAMADA_DESCONHECIDA),
     };
@@ -301,6 +311,12 @@ fn duplicar(de: usize, para: usize) -> Resposta {
         proc::trocar_descritor(para, Some(descritor)).map_err(|_| erro::DESCRITOR_INVALIDO)?;
     drop(antigo);
     Ok(para as isize)
+}
+
+fn montar(origem: u64, tamanho_origem: usize, pasta: u64, tamanho_pasta: usize) -> Resposta {
+    let origem = ler_texto(origem, tamanho_origem, caminho::MAXIMO)?;
+    let pasta = caminho_do_programa(pasta, tamanho_pasta)?;
+    arquivos::montar(&origem, &pasta).map(|_| 0)
 }
 
 fn mudar_pasta(endereco: u64, tamanho: usize) -> Resposta {

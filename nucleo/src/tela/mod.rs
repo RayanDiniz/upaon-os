@@ -35,6 +35,24 @@ struct Tela {
     colunas: usize,
     linhas: usize,
     cor_texto: u32,
+    /// Letras em cores trocadas (`ESC [ 7 m`), como a barra do editor.
+    invertido: bool,
+    /// Lendo uma sequência de controle (`ESC [ ...`).
+    escape: Escape,
+}
+
+/// Onde está a leitura de uma sequência de controle do terminal (ANSI).
+/// O console entende o que um editor de tela cheia precisa: mover o
+/// cursor, limpar a tela ou o resto da linha e trocar as cores.
+#[derive(Clone, Copy)]
+enum Escape {
+    Nada,
+    Esc,
+    Csi {
+        numeros: [u16; 4],
+        quantos: usize,
+        privada: bool,
+    },
 }
 
 // SEGURANÇA: o ponteiro aponta para a memória da tela, mapeada pelo Limine
@@ -75,6 +93,8 @@ pub fn iniciar(quadro: Quadro) {
         colunas: 0,
         linhas: 0,
         cor_texto: cor::BRANCO,
+        invertido: false,
+        escape: Escape::Nada,
     };
     tela.desenhar_abertura();
     *TELA.pegar() = Some(tela);
@@ -109,6 +129,14 @@ pub fn limpar() {
 }
 
 /// Resolução da tela, se houver.
+/// Colunas e linhas de texto da área do console, se houver tela.
+pub fn tamanho_console() -> Option<(usize, usize)> {
+    TELA.pegar()
+        .as_ref()
+        .filter(|t| t.colunas > 0 && t.linhas > 0)
+        .map(|t| (t.colunas, t.linhas))
+}
+
 pub fn resolucao() -> Option<(usize, usize)> {
     TELA.pegar().as_ref().map(|t| (t.largura, t.altura))
 }
@@ -301,9 +329,115 @@ impl Tela {
         }
     }
 
+    /// Trata uma sequência `ESC [ números letra` que terminou.
+    fn executar_escape(&mut self, numeros: [u16; 4], quantos: usize, privada: bool, letra: char) {
+        if privada {
+            return; // `ESC [ ? 25 l` e parecidas: nada a fazer
+        }
+        let n = |i: usize, padrao: u16| {
+            if i < quantos && numeros[i] != 0 {
+                numeros[i]
+            } else {
+                padrao
+            }
+        };
+        match letra {
+            'H' | 'f' => {
+                self.linha = (n(0, 1) as usize - 1).min(self.linhas - 1);
+                self.coluna = (n(1, 1) as usize - 1).min(self.colunas - 1);
+            }
+            'A' => self.linha = self.linha.saturating_sub(n(0, 1) as usize),
+            'B' => self.linha = (self.linha + n(0, 1) as usize).min(self.linhas - 1),
+            'C' => self.coluna = (self.coluna + n(0, 1) as usize).min(self.colunas - 1),
+            'D' => self.coluna = self.coluna.saturating_sub(n(0, 1) as usize),
+            'J' => {
+                if n(0, 0) == 2 {
+                    let (coluna, linha) = (self.coluna, self.linha);
+                    self.limpar_console();
+                    (self.coluna, self.linha) = (coluna, linha);
+                } else {
+                    // Do cursor até o fim da tela.
+                    self.limpar_resto_da_linha();
+                    let y = self.topo + (self.linha + 1) * ALTURA_LINHA;
+                    if y < self.altura {
+                        self.retangulo(0, y, self.largura, self.altura - y, cor::FUNDO);
+                    }
+                }
+            }
+            'K' => self.limpar_resto_da_linha(),
+            'm' => {
+                for i in 0..quantos.max(1) {
+                    match n(i, 0) {
+                        0 => self.invertido = false,
+                        7 => self.invertido = true,
+                        27 => self.invertido = false,
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn limpar_resto_da_linha(&mut self) {
+        let (x, y) = self.posicao();
+        if x < self.largura {
+            self.retangulo(x, y, self.largura - x, ALTURA_LINHA, cor::FUNDO);
+        }
+    }
+
     fn escrever_char(&mut self, c: char) {
         if self.colunas == 0 || self.linhas == 0 {
             return;
+        }
+        match self.escape {
+            Escape::Nada if c == '\u{1b}' => {
+                self.escape = Escape::Esc;
+                return;
+            }
+            Escape::Nada => {}
+            Escape::Esc => {
+                self.escape = if c == '[' {
+                    Escape::Csi {
+                        numeros: [0; 4],
+                        quantos: 0,
+                        privada: false,
+                    }
+                } else {
+                    Escape::Nada
+                };
+                return;
+            }
+            Escape::Csi {
+                mut numeros,
+                mut quantos,
+                mut privada,
+            } => {
+                match c {
+                    '0'..='9' => {
+                        if quantos == 0 {
+                            quantos = 1;
+                        }
+                        let i = (quantos - 1).min(3);
+                        numeros[i] = numeros[i]
+                            .saturating_mul(10)
+                            .saturating_add(c as u16 - '0' as u16);
+                    }
+                    ';' => quantos = (quantos.max(1) + 1).min(4),
+                    '?' => privada = true,
+                    _ => {
+                        self.escape = Escape::Nada;
+                        self.executar_escape(numeros, quantos, privada, c);
+                        return;
+                    }
+                }
+                self.escape = Escape::Csi {
+                    numeros,
+                    quantos,
+                    privada,
+                };
+                return;
+            }
         }
         match c {
             '\n' => self.nova_linha(),
@@ -323,8 +457,15 @@ impl Tela {
                     self.nova_linha();
                 }
                 let (x, y) = self.posicao();
-                let cor_texto = self.cor_texto;
-                self.letra(c, x, y + 2, ESCALA, cor_texto, Some(cor::FUNDO));
+                let (frente, fundo) = if self.invertido {
+                    (cor::FUNDO, self.cor_texto)
+                } else {
+                    (self.cor_texto, cor::FUNDO)
+                };
+                // Pinta a célula inteira, para não sobrar resto de uma letra
+                // em cores trocadas (o cursor do editor) por cima ou por baixo.
+                self.retangulo(x, y, LARGURA_LETRA, ALTURA_LINHA, fundo);
+                self.letra(c, x, y + 2, ESCALA, frente, None);
                 self.coluna += 1;
             }
         }

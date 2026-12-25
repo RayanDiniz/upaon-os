@@ -109,7 +109,7 @@ O Upaon não segue a árvore do Linux (`/usr`, `/etc`, `/var`). A ideia é que c
 └── montar/                  # cartões SD e pendrives montados
 ```
 
-Desde a Etapa 4, uma parte disso já existe, toda na memória (o disco chega na Etapa 5): `/sistema/atual/bin` com os programas do initrd, `/config/farol`, `/estado/diario` e `/estado/servicos`, `/temp`, `/usuarios`, `/raiz`, `/info` (com `diario`, `memoria`, `nucleo`, `tempo` e `processos/<pid>/{nome,estado,pai}`) e `/disp` (com `console` e `nulo`). Ainda não há gerações: `/sistema/atual` é uma pasta comum. Detalhes no [documento de arquivos e shell](10-arquivos-e-shell.md).
+Desde a Etapa 4, uma parte disso já existe, na memória, e desde a Etapa 5 `/usuarios` fica no disco de dados (um `ext2`, montado pelo `farol`; ver o [documento de disco e editor](11-disco-e-editor.md)): `/sistema/atual/bin` com os programas do initrd, `/config/farol`, `/estado/diario` e `/estado/servicos`, `/temp`, `/usuarios`, `/raiz`, `/info` (com `diario`, `memoria`, `nucleo`, `tempo` e `processos/<pid>/{nome,estado,pai}`) e `/disp` (com `console` e `nulo`). O resto da raiz continua na memória até o sistema ser instalado no disco (Etapa 8). Ainda não há gerações: `/sistema/atual` é uma pasta comum. Detalhes no [documento de arquivos e shell](10-arquivos-e-shell.md).
 
 ### Gerações: por que o sistema fica em `/sistema/geracoes`
 

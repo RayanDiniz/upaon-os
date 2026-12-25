@@ -27,6 +27,10 @@ pub struct Aparelho {
     pub interrupcao_serial: u32,
     pub interrupcao_temporizador: u32,
     pub psci: Option<MetodoPsci>,
+    /// Registros de configuração PCI (ECAM), se o aparelho tem PCI. O
+    /// Upaon supõe, como no QEMU `virt`, que os endereços PCI das janelas
+    /// de memória são os mesmos do processador.
+    pub pci_ecam: Option<Regiao>,
 }
 
 /// Controladores GIC v2 que o Upaon conhece.
@@ -97,5 +101,8 @@ pub fn ler(arvore: &Arvore) -> Result<Aparelho, &'static str> {
         interrupcao_temporizador: interrupcao(&temporizador, 2)
             .ok_or("temporizador sem a interrupção virtual")?,
         psci,
+        pci_ecam: arvore
+            .compativel("pci-host-ecam-generic")
+            .and_then(|no| regiao(&no, 0)),
     })
 }

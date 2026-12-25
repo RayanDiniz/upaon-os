@@ -20,8 +20,10 @@ O núcleo tem um sistema de arquivos virtual (`nucleo/src/arquivos/`): um caminh
 |---|---|---|
 | `/` | `ramfs` | Arquivos e pastas na memória do núcleo. Tudo some ao desligar; o disco chega na Etapa 5. |
 | `/sistema/atual/bin` | `tarfs` | Os programas do initrd, só para ler. Os comandos do `base` são links para ele. |
-| `/info` | `infofs` | Informações geradas na hora: `nucleo` (versão), `memoria`, `tempo`, `diario` (mensagens do núcleo) e `processos/<pid>/{nome,estado,pai}`. Só para ler. |
+| `/info` | `infofs` | Informações geradas na hora: `nucleo` (versão), `memoria`, `tempo`, `diario` (mensagens do núcleo), `processos/<pid>/{nome,estado,pai}` e, desde a Etapa 5, `discos`, `montagens` e `console`. Só para ler. |
 | `/disp` | dispositivos | `console` (tela, teclado e serial) e `nulo` (descarta o que se escreve e lê sempre o fim). |
+
+Desde a Etapa 5, discos com `ext2` são montados em qualquer pasta (o `farol` monta o disco de dados em `/usuarios`), e o caminho vai para o disco montado na pasta mais longa que combina com ele. Detalhes no [documento de disco e editor](11-disco-e-editor.md).
 
 As pastas do sistema (`/config`, `/estado`, `/temp`, `/usuarios`, `/raiz`, `/sistema` e os pontos de montagem) não podem ser removidas. Ainda não há donos nem permissões: isso é da Etapa 7.
 
@@ -67,8 +69,9 @@ Como chamar está na seção 9.4. Caminhos e textos vão como endereço e tamanh
 | 23 | `mapear(tamanho)` | Memória nova e zerada para o processo, de `0x1000_0000_0000` em diante. A `libupaon` usa para o heap (`Vec`, `String`). |
 | 24 | `desligar()` | |
 | 25 | `reiniciar()` | |
+| 26 a 28 | `montar`, `desmontar` e `modo_console` | Ver a seção 11.5 e a 11.7. |
 
-Erros novos: `NAO_ENCONTRADO` (-4), `JA_EXISTE` (-5), `NAO_E_PASTA` (-6), `E_PASTA` (-7), `PASTA_NAO_VAZIA` (-8), `SO_LEITURA` (-9), `ESPACO_PEQUENO` (-10), `CANAL_FECHADO` (-11), `PROCESSO_INVALIDO` (-12), `NAO_EXECUTAVEL` (-13), `SEM_MEMORIA` (-14) e `ARGUMENTO_INVALIDO` (-15).
+Erros novos: `NAO_ENCONTRADO` (-4), `JA_EXISTE` (-5), `NAO_E_PASTA` (-6), `E_PASTA` (-7), `PASTA_NAO_VAZIA` (-8), `SO_LEITURA` (-9), `ESPACO_PEQUENO` (-10), `CANAL_FECHADO` (-11), `PROCESSO_INVALIDO` (-12), `NAO_EXECUTAVEL` (-13), `SEM_MEMORIA` (-14) e `ARGUMENTO_INVALIDO` (-15). Desde a Etapa 5, também `NAO_SUPORTADO` (-16) e `SEM_ESPACO` (-17, disco cheio).
 
 Na entrada de um programa, o núcleo passa o endereço e o tamanho dos argumentos (`x0` e `x1` no ARM, `rdi` e `rsi` no x86_64). Os argumentos ficam no topo da pilha do programa. A `libupaon` guarda os dois e entrega com `argumentos()`.
 
@@ -134,10 +137,13 @@ O `base` é um binário só com os comandos básicos, como o BusyBox: cada coman
 | `espera` | `sleep` | Espera alguns segundos |
 | `ligado` | `uptime` | Há quanto tempo está ligado |
 | `limpa` | `clear` | Limpa a tela |
+| `monta` | `mount` | Monta um disco numa pasta; sem nada, mostra os montados (Etapa 5) |
+| `desmonta` | `umount` | Desmonta o disco de uma pasta (Etapa 5) |
+| `discos` | `lsblk` | Lista os discos (Etapa 5) |
 | `ver`, `mem`, `desligar`, `reiniciar`, `ajuda` | | Já em português, sem atalho |
 
-Programas à parte: `farol`, `mare`, `diario` (`diario`, `diario -s farol`, `diario -s nucleo`, `diario -n 20`) e os da Etapa 3 (`ola`, `contar`, `provas`).
+Programas à parte: `farol`, `mare`, `editar` (seção 11.7), `diario` (`diario`, `diario -s farol`, `diario -s nucleo`, `diario -n 20`) e os da Etapa 3 (`ola`, `contar`, `provas`).
 
 ## 10.8 Testes
 
-O `cargo xtask testar` liga cada arquitetura quatro vezes. Na primeira, com o `farol` e o `mare`, ele digita pela serial, misturando os nomes em português e os do Unix: `diz` com aspas, `lista`, `ps` (o `farol` como processo 1), `procs | busca mare | conta -l` e `ps | grep mare | wc -l`, gravar e acrescentar num arquivo e ler de volta com `<` e com canal, `espera 60 &` seguido de `fecha`, `farol estado`, `exit` (o `farol` precisa abrir outro shell), `diario -s farol` e `desligar`. As outras três usam o monitor: os testes do núcleo e os programas da Etapa 3, e as duas telas de erro.
+O `cargo xtask testar` liga cada arquitetura cinco vezes (a segunda, do disco, está na seção 11.4). Na primeira, com o `farol` e o `mare`, ele digita pela serial, misturando os nomes em português e os do Unix: `diz` com aspas, `lista`, `ps` (o `farol` como processo 1), `procs | busca mare | conta -l` e `ps | grep mare | wc -l`, gravar e acrescentar num arquivo e ler de volta com `<` e com canal, `espera 60 &` seguido de `fecha`, `farol estado`, `exit` (o `farol` precisa abrir outro shell), `diario -s farol` e `desligar`. As três últimas usam o monitor: os testes do núcleo e os programas da Etapa 3, e as duas telas de erro.

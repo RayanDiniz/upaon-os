@@ -36,6 +36,13 @@ pub enum Aberto {
         dados: Vec<u8>,
         posicao: u64,
     },
+    /// Arquivo num disco `ext2`.
+    Disco {
+        fs: Arc<super::ext2::Ext2>,
+        inode: u32,
+        posicao: u64,
+        modo: usize,
+    },
     /// Pasta (ler e escrever dão erro; serve para conferir que existe).
     Pasta,
     Leitura(PontaLeitura),
@@ -71,6 +78,23 @@ impl Aberto {
             }
             Aberto::Estatico { dados, posicao } => Tentativa::Feito(ler_de(dados, posicao, espaco)),
             Aberto::Gerado { dados, posicao } => Tentativa::Feito(ler_de(dados, posicao, espaco)),
+            Aberto::Disco {
+                fs,
+                inode,
+                posicao,
+                modo,
+            } => {
+                if *modo & modo::LER == 0 {
+                    return Tentativa::Erro(erro::DESCRITOR_INVALIDO);
+                }
+                match fs.ler(*inode, *posicao, espaco) {
+                    Ok(n) => {
+                        *posicao += n as u64;
+                        Tentativa::Feito(n)
+                    }
+                    Err(e) => Tentativa::Erro(e),
+                }
+            }
             Aberto::Pasta => Tentativa::Erro(erro::E_PASTA),
             Aberto::Leitura(ponta) => ponta.tentar_ler(espaco),
             Aberto::Escrita(_) => Tentativa::Erro(erro::DESCRITOR_INVALIDO),
@@ -107,6 +131,32 @@ impl Aberto {
                 Tentativa::Feito(bytes.len())
             }
             Aberto::Estatico { .. } | Aberto::Gerado { .. } => Tentativa::Erro(erro::SO_LEITURA),
+            Aberto::Disco {
+                fs,
+                inode,
+                posicao,
+                modo,
+            } => {
+                if *modo & (modo::ESCREVER | modo::ACRESCENTAR) == 0 {
+                    return Tentativa::Erro(erro::DESCRITOR_INVALIDO);
+                }
+                if *modo & modo::ACRESCENTAR != 0 {
+                    match fs.tamanho(*inode) {
+                        Ok(t) => *posicao = t,
+                        Err(e) => return Tentativa::Erro(e),
+                    }
+                }
+                match fs.escrever(*inode, *posicao, bytes) {
+                    Ok(n) => {
+                        *posicao += n as u64;
+                        if n == 0 && !bytes.is_empty() {
+                            return Tentativa::Erro(erro::SEM_ESPACO);
+                        }
+                        Tentativa::Feito(n)
+                    }
+                    Err(e) => Tentativa::Erro(e),
+                }
+            }
             Aberto::Pasta => Tentativa::Erro(erro::E_PASTA),
             Aberto::Escrita(ponta) => ponta.tentar_escrever(bytes),
             Aberto::Leitura(_) => Tentativa::Erro(erro::DESCRITOR_INVALIDO),
@@ -121,6 +171,9 @@ impl Aberto {
             } => (posicao, conteudo.pegar().len() as u64),
             Aberto::Estatico { dados, posicao } => (posicao, dados.len() as u64),
             Aberto::Gerado { dados, posicao } => (posicao, dados.len() as u64),
+            Aberto::Disco {
+                fs, inode, posicao, ..
+            } => (posicao, fs.tamanho(*inode)?),
             _ => return Err(erro::DESCRITOR_INVALIDO),
         };
         let base = match de_onde {

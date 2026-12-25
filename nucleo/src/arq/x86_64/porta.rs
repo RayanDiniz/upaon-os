@@ -49,3 +49,27 @@ pub unsafe fn ler_u16(porta: u16) -> u16 {
     }
     valor
 }
+
+/// Escreve 32 bits numa porta de E/S.
+///
+/// # Segurança
+/// A mesma de [`escrever_u8`].
+pub unsafe fn escrever_u32(porta: u16, valor: u32) {
+    // SEGURANÇA: repassada a quem chama, conforme a documentação acima.
+    unsafe {
+        core::arch::asm!("out dx, eax", in("dx") porta, in("eax") valor, options(nomem, nostack, preserves_flags));
+    }
+}
+
+/// Lê 32 bits de uma porta de E/S.
+///
+/// # Segurança
+/// A mesma de [`ler_u8`].
+pub unsafe fn ler_u32(porta: u16) -> u32 {
+    let valor: u32;
+    // SEGURANÇA: repassada a quem chama, conforme a documentação acima.
+    unsafe {
+        core::arch::asm!("in eax, dx", out("eax") valor, in("dx") porta, options(nomem, nostack, preserves_flags));
+    }
+    valor
+}

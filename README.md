@@ -4,7 +4,7 @@ Upaon é o sistema operacional da ZinidTech, escrito do zero: **um núcleo do qu
 
 O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 
-> **Situação:** projeto de estudo. Etapa 4: o Upaon liga no QEMU em aarch64 e x86_64 e o núcleo inicia o `farol` (processo 1), que abre o shell `mare`. Os comandos têm nome em português, com os nomes do Unix como atalhos (`lista` ou `ls`, `mostra` ou `cat`, `procs` ou `ps`), e são programas em modo usuário, ligados por canais (`procs | busca mare`) e redirecionamento, sobre arquivos em memória. Um programa que erra é encerrado sozinho; um erro no núcleo mostra a tela de erro.
+> **Situação:** projeto de estudo. Etapa 5: o Upaon liga no QEMU em aarch64 e x86_64 e o núcleo inicia o `farol` (processo 1), que monta o disco de dados em `/usuarios` e abre o shell `mare`. O que se grava em `/usuarios`, por exemplo com o editor `editar`, continua lá depois de desligar. Os comandos têm nome em português, com os nomes do Unix como atalhos (`lista` ou `ls`, `mostra` ou `cat`, `procs` ou `ps`), e são programas em modo usuário, ligados por canais (`procs | busca mare`) e redirecionamento, sobre arquivos em memória. Um programa que erra é encerrado sozinho; um erro no núcleo mostra a tela de erro.
 
 ## O plano em uma página
 
@@ -33,6 +33,7 @@ O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 8. [Núcleo para qualquer hardware](docs/08-nucleo-e-drivers.md): drivers, ARM, Intel, AMD e o tamanho real do trabalho com GPUs.
 9. [Processos e chamadas de sistema](docs/09-processos.md): como um programa roda, a memória de cada processo, o agendador e as chamadas.
 10. [Arquivos em memória, o farol e o shell](docs/10-arquivos-e-shell.md): os sistemas de arquivos, descritores e canais, o `farol`, o `mare` e os comandos.
+11. [Disco, ext2 e o editor](docs/11-disco-e-editor.md): PCI, virtio, o `ext2`, montar discos e o `editar`.
 
 ## Como compilar e rodar
 
@@ -49,17 +50,18 @@ cargo xtask rodar                   # abre o Upaon em aarch64 no QEMU; digite os
 cargo xtask rodar --arq x86_64      # o mesmo, em x86_64; dá para digitar também na janela do QEMU
 cargo xtask testar                  # roda os testes e liga as duas arquiteturas no QEMU sem janela
 cargo xtask verificar               # formatação e clippy
+cargo xtask disco-novo              # apaga o disco de dados do rodar e cria outro, vazio
 ```
 
 Na primeira vez, o `xtask` baixa o Limine 12.12.0 do GitHub e confere o hash SHA-256 antes de usar.
 
 As imagens desta etapa são só UEFI. No `rodar`, o prompt aparece na janela do QEMU e no terminal ao mesmo tempo; no ARM, por enquanto, só se digita pelo terminal.
 
-No prompt `upaon:/$`, experimente `ajuda`, `lista /sistema/atual/bin`, `procs | busca mare` (ou `ps | grep mare`), `diz oi > /temp/a` seguido de `mostra /temp/a`, `espera 30 &` e `diario -s farol`. A segunda entrada do menu de boot, "Upaon (monitor de testes)", abre o monitor antigo do núcleo (`upaon>`), com `testes` e `rodar contar contar`.
+No prompt `upaon:/$`, experimente `ajuda`, `lista /sistema/atual/bin`, `procs | busca mare` (ou `ps | grep mare`), `diz oi > /temp/a` seguido de `mostra /temp/a`, `espera 30 &` e `diario -s farol`. Para o disco, experimente `editar /usuarios/nota.txt` (Ctrl+S salva, Ctrl+Q sai), desligue com `desligar`, rode de novo e `mostra /usuarios/nota.txt`. O disco fica em `target/upaon/dados-<arq>.img`. A segunda entrada do menu de boot, "Upaon (monitor de testes)", abre o monitor antigo do núcleo (`upaon>`), com `testes` e `rodar contar contar`.
 
 ## Próxima meta
 
-Etapa 5: o disco. Driver virtio-blk, ext2 com leitura e escrita, `mount` e o editor `editar`, para um arquivo continuar lá depois de reiniciar. Depois vem a rede (Etapa 6). Detalhes nas [etapas](docs/06-etapas.md#etapa-5--armazenamento-e-arquivos).
+Etapa 6: a rede. Driver virtio-net, DHCP e DNS, `ping` e o `ponte shell`, para abrir o shell do Upaon a partir do computador. Detalhes nas [etapas](docs/06-etapas.md#etapa-6--rede).
 
 ## Para estudar
 

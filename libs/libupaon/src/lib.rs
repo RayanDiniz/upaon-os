@@ -56,6 +56,8 @@ pub enum Erro {
     NaoExecutavel,
     SemMemoria,
     ArgumentoInvalido,
+    NaoSuportado,
+    SemEspaco,
     Outro(isize),
 }
 
@@ -77,6 +79,8 @@ impl Erro {
             erro::NAO_EXECUTAVEL => Erro::NaoExecutavel,
             erro::SEM_MEMORIA => Erro::SemMemoria,
             erro::ARGUMENTO_INVALIDO => Erro::ArgumentoInvalido,
+            erro::NAO_SUPORTADO => Erro::NaoSuportado,
+            erro::SEM_ESPACO => Erro::SemEspaco,
             outro => Erro::Outro(outro),
         }
     }
@@ -100,6 +104,8 @@ impl fmt::Display for Erro {
             Erro::NaoExecutavel => "não é um programa",
             Erro::SemMemoria => "faltou memória",
             Erro::ArgumentoInvalido => "argumento inválido",
+            Erro::NaoSuportado => "o Upaon ainda não sabe fazer isso",
+            Erro::SemEspaco => "o disco está cheio",
             Erro::Outro(codigo) => return write!(f, "erro {codigo}"),
         };
         f.write_str(texto)

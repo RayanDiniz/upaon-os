@@ -1,0 +1,3 @@
+# Discos que o farol monta no boot, pelo nome do volume (rótulo) do ext2.
+# O disco de dados do QEMU (cargo xtask rodar) se chama upaon-dados.
+upaon-dados = "/usuarios"

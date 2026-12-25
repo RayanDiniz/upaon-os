@@ -90,6 +90,16 @@ pub mod chamada {
     pub const DESLIGAR: usize = 24;
     /// `reiniciar()`: reinicia o aparelho.
     pub const REINICIAR: usize = 25;
+    /// `montar(origem, tamanho_origem, pasta, tamanho_pasta)`: monta o
+    /// `ext2` de um disco numa pasta. `origem` é o nome do disco
+    /// (`disco1`) ou `rotulo=<nome do volume>`.
+    pub const MONTAR: usize = 26;
+    /// `desmontar(pasta, tamanho_pasta)`.
+    pub const DESMONTAR: usize = 27;
+    /// `modo_console(cru)`: com `cru` = 1, o console entrega cada tecla na
+    /// hora, sem mostrar e sem esperar o Enter (para editores); 0 volta ao
+    /// normal. Volta sozinho ao normal quando o processo termina.
+    pub const MODO_CONSOLE: usize = 28;
 }
 
 /// Bits do `modo` de `abrir`.
@@ -152,6 +162,12 @@ pub mod erro {
     pub const SEM_MEMORIA: isize = -14;
     /// Argumento fora do que a chamada aceita.
     pub const ARGUMENTO_INVALIDO: isize = -15;
+    /// O núcleo não sabe fazer isso (por exemplo, um disco com um sistema
+    /// de arquivos que ele não lê).
+    pub const NAO_SUPORTADO: isize = -16;
+    /// O disco está cheio (ou o arquivo passou do tamanho que o sistema de
+    /// arquivos aceita).
+    pub const SEM_ESPACO: isize = -17;
 }
 
 /// Descritores que todo processo já tem ao nascer.

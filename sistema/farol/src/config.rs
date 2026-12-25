@@ -105,3 +105,31 @@ fn ler(nome: &str, texto: &str) -> Result<Servico, String> {
         reiniciar,
     })
 }
+
+/// Lê `/config/montagens.toml`: uma linha `rotulo = "/pasta"` para cada
+/// disco a montar, achado pelo nome do volume.
+pub fn ler_montagens(caminho: &str, mut avisar: impl FnMut(String)) -> Vec<(String, String)> {
+    let Ok(bytes) = arquivos::ler_arquivo(caminho) else {
+        return Vec::new();
+    };
+    let texto = String::from_utf8_lossy(&bytes);
+    let mut lista = Vec::new();
+    for (numero, linha) in texto.lines().enumerate() {
+        let linha = linha.split('#').next().unwrap_or("").trim();
+        if linha.is_empty() {
+            continue;
+        }
+        let valor = linha.split_once('=').and_then(|(chave, valor)| {
+            let valor = valor.trim().strip_prefix('"')?.strip_suffix('"')?;
+            Some((chave.trim().to_string(), valor.to_string()))
+        });
+        match valor {
+            Some(par) => lista.push(par),
+            None => avisar(format!(
+                "{caminho}, linha {}: use rotulo = \"/pasta\"",
+                numero + 1
+            )),
+        }
+    }
+    lista
+}

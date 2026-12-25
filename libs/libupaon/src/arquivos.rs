@@ -219,3 +219,32 @@ pub fn criar_canal() -> Result<(Arquivo, Arquivo), Erro> {
         },
     ))
 }
+
+/// Monta o `ext2` de um disco numa pasta. `origem` é o nome do disco
+/// (`disco1`) ou `rotulo=<nome do volume>`.
+pub fn montar(origem: &str, pasta: &str) -> Result<(), Erro> {
+    // SEGURANÇA: o núcleo só lê os dois textos.
+    resultado(unsafe {
+        bruto::chamada4(
+            chamada::MONTAR,
+            origem.as_ptr() as usize,
+            origem.len(),
+            pasta.as_ptr() as usize,
+            pasta.len(),
+        )
+    })
+    .map(|_| ())
+}
+
+/// Desmonta o disco montado em `pasta`.
+pub fn desmontar(pasta: &str) -> Result<(), Erro> {
+    com_caminho(chamada::DESMONTAR, pasta)
+}
+
+/// Liga (`true`) ou desliga o modo cru do console: cada tecla chega na
+/// hora, sem aparecer na tela e sem esperar o Enter. O núcleo volta ao modo
+/// normal sozinho quando o programa termina.
+pub fn modo_cru(ligado: bool) {
+    // SEGURANÇA: chamada sem ponteiros.
+    unsafe { bruto::chamada1(chamada::MODO_CONSOLE, ligado as usize) };
+}

@@ -6,6 +6,9 @@
 //! - `tempo`: milissegundos desde que ligou
 //! - `diario`: as mensagens do núcleo desde que ligou (as mais recentes)
 //! - `processos/<pid>/nome`, `estado` e `pai`
+//! - `discos`: os discos achados, com o tamanho e o rótulo do `ext2`
+//! - `montagens`: os discos montados e onde
+//! - `console`: colunas e linhas de texto do console (80 24 só com serial)
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -16,7 +19,15 @@ use upaon_abi::{erro, tipo};
 
 use crate::{arq, console, memoria, proc, tela, tempo};
 
-const RAIZ: &[&str] = &["diario", "memoria", "nucleo", "processos", "tempo"];
+const RAIZ: &[&str] = &[
+    "diario",
+    "discos",
+    "memoria",
+    "montagens",
+    "nucleo",
+    "processos",
+    "tempo",
+];
 const DO_PROCESSO: &[&str] = &["estado", "nome", "pai"];
 
 enum Coisa {
@@ -76,6 +87,38 @@ fn achar(relativo: &str) -> Result<Coisa, isize> {
             tempo::tiques() * 1000 / tempo::TIQUES_POR_SEGUNDO
         )),
         ["diario"] => Ok(Coisa::Arquivo(console::diario())),
+        ["console"] => {
+            let (colunas, linhas) = tela::tamanho_console().unwrap_or((80, 24));
+            arquivo(format!("{colunas} {linhas}\n"))
+        }
+        ["discos"] => {
+            let mut texto = String::new();
+            for (nome, disco) in crate::hal::armazenamento::listar() {
+                texto += &format!("{nome} {} MiB", disco.setores() / 2048);
+                if disco.so_leitura() {
+                    texto += " só-leitura";
+                }
+                if let Some(rotulo) = super::ext2::rotulo(disco.as_ref()) {
+                    texto += &format!(" ext2 {rotulo}");
+                }
+                texto.push('\n');
+            }
+            arquivo(texto)
+        }
+        ["montagens"] => {
+            let mut texto = String::new();
+            for m in super::montagens() {
+                texto += &format!(
+                    "{} {} ext2 {} {} KiB livres de {} KiB",
+                    m.disco, m.pasta, m.rotulo, m.livre, m.total
+                );
+                if m.so_leitura {
+                    texto += " só-leitura";
+                }
+                texto.push('\n');
+            }
+            arquivo(texto)
+        }
         ["processos"] => Ok(Coisa::Pasta(
             proc::listar()
                 .iter()

@@ -8,6 +8,7 @@ members = [
     "sistema/mare",
     "sistema/base",
     "sistema/diario",
+    "sistema/editar",
     "sistema/ola",
     "sistema/contar",
     "sistema/provas",
