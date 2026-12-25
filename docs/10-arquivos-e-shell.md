@@ -11,7 +11,7 @@ Desde a Etapa 4, quem conversa com a pessoa não é mais o núcleo: o núcleo in
 5. O `farol` lê os serviços de `/config/farol/*.toml` e inicia cada um: o `console`, que desde a Etapa 7 é o `login` (que abre o `mare` da conta), e, desde a Etapa 6, o `cais`, que recebe o `ponte shell`.
 6. O `mare` mostra o prompt `upaon:/$` e espera comandos.
 
-O menu do Limine tem uma segunda entrada, "Upaon (monitor de testes)", que passa `monitor` na linha de comando do núcleo. Com ela, o núcleo abre o monitor antigo (seção 3.5) em vez do `farol`. O monitor também aparece se o `farol` não existir no initrd. Os testes do núcleo e da tela de erro usam essa entrada.
+O menu de boot tem uma entrada "Monitor do núcleo (testes)" (até a Etapa 9, a segunda entrada do menu do Limine), que passa `monitor` na linha de comando do núcleo. Com ela, o núcleo abre o monitor antigo (seção 3.5) em vez do `farol`. O monitor também aparece se o `farol` não existir no initrd. Os testes do núcleo e da tela de erro usam essa entrada.
 
 ## 10.2 Arquivos em memória
 

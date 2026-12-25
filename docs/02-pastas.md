@@ -72,7 +72,7 @@ O Upaon não segue a árvore do Linux (`/usr`, `/etc`, `/var`). A ideia é que c
 
 ```
 /
-├── boot/                    # partição EFI: Limine, limine.conf e nucleo.elf
+├── boot/                    # partição EFI: o arranque, o Limine (reserva) e o núcleo da imagem
 ├── sistema/                 # só leitura no uso normal; quem mexe é o upa
 │   ├── atual -> geracoes/7  # a geração em uso
 │   └── geracoes/
@@ -124,7 +124,7 @@ Desde a Etapa 8, o sistema fica instalado no disco, com gerações de verdade: o
 Toda vez que o `upa` instala, remove ou atualiza algo, ele monta uma geração nova ao lado da atual, com links para as versões certas em `/pacotes`. Só no fim ele troca o link `/sistema/atual` de uma vez.
 
 - Se a energia cair no meio, o sistema continua na geração anterior, inteira.
-- `upa voltar` troca o link de volta. O menu do Limine também lista as últimas gerações, para voltar mesmo se o sistema não ligar. Num celular ou TV, uma atualização que não liga três vezes seguidas volta sozinha para a geração anterior.
+- `upa voltar` troca o link de volta. O menu do gerenciador de boot também lista as gerações, para voltar mesmo se o sistema não ligar, e uma geração que não liga três vezes seguidas volta sozinha para a anterior ([gerenciador de boot](16-gerenciador-de-boot.md)).
 - Duas versões do mesmo pacote podem estar no disco ao mesmo tempo sem conflito.
 
 O caminho de busca de programas (`CAMINHO`, equivalente ao `PATH`) é `/sistema/atual/bin`, mais `~/bin` para programas do próprio usuário.

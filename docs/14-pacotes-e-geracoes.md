@@ -133,7 +133,7 @@ upa: recusei exemplo-adulterado-0.1.0-x86_64.upa: o arquivo foi alterado (o SHA-
 ## 14.7 Ficou para depois
 
 - A validade do índice com data e as chaves de verdade (Etapa 9). O repositório pela internet já existe: [documento de HTTPS e atualização](15-https-e-atualizacao.md).
-- Instalar o núcleo e o `farol` por pacote, e as gerações no menu do Limine (com o gerenciador de boot, Etapa 9).
+- Instalar o núcleo e o `farol` por pacote, e as gerações no menu de boot. (Feito na Etapa 9: ver o [gerenciador de boot](16-gerenciador-de-boot.md).)
 - `upa limpar` (apagar gerações e pacotes antigos), `upa buscar` e `upa info`.
 - As ações declaradas dos pacotes (registrar um serviço, criar uma conta de sistema).
 - O resolvedor PubGrub, quando houver muitos pacotes com dependências.

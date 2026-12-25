@@ -184,7 +184,7 @@ Como ficou (detalhes no [documento de pacotes e gerações](14-pacotes-e-geracoe
 
 Ficou para depois:
 
-- O núcleo e o `farol` ainda vêm da imagem de boot; instalá-los por pacote vai com o gerenciador de boot (Etapa 9).
+- O núcleo e o `farol` ainda vêm da imagem de boot. (Feito na Etapa 9: o núcleo e o initrd, com o `farol`, viraram o pacote `nucleo`, e cada geração leva o seu; ver o [gerenciador de boot](16-gerenciador-de-boot.md).)
 - `upa limpar`, `buscar`, `info` e `atualizar`; as ações declaradas dos pacotes; a validade do índice com data (falta um relógio de verdade).
 - As chaves de verdade e o repositório pela internet (Etapa 9).
 

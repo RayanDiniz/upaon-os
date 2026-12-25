@@ -93,14 +93,15 @@ A árvore de dispositivos e o básico do ACPI são lidos por código próprio (`
 
 ```
 Firmware UEFI (EDK2 no QEMU e no Raspberry Pi, U-Boot nas TV boxes e no PinePhone)
-   └── Limine  (lê /boot/limine.conf, confere o hash do núcleo)
+   └── arranque  (gerenciador de boot próprio: menu das gerações, confere a assinatura do núcleo)
          └── nucleo.elf  (recebe mapa de memória, tela, árvore de dispositivos e o initrd)
                └── farol  (primeiro processo, PID 1)
                      └── edição: interface de celular, TV, computador, tablet ou relógio (e o shell mare)
 ```
 
-- **Limine** foi escolhido porque já entrega o processador em modo 64 bits, com a MMU ligada, a tela configurada, o mapa de memória e a árvore de dispositivos. Isso pula semanas de trabalho de boot em assembly.
-- A imagem de boot tem uma partição EFI em FAT32 com o Limine e o núcleo.
+- Até a Etapa 9, quem ligava o núcleo era o **Limine**, que já entrega o processador em modo 64 bits, com a MMU ligada, a tela configurada, o mapa de memória e a árvore de dispositivos. Isso pulou semanas de trabalho de boot em assembly.
+- Desde a última parte da Etapa 9, quem liga é o `arranque`, um gerenciador de boot próprio em Rust que fala o mesmo protocolo do Limine com o núcleo. Ele mostra o menu das gerações, confere a assinatura do núcleo e volta sozinho para a geração anterior quando uma atualização não liga. O Limine fica na imagem como reserva. Detalhes no [gerenciador de boot](16-gerenciador-de-boot.md).
+- A imagem de boot tem uma partição EFI com o `arranque`, o Limine e o núcleo.
 - No começo, os programas vêm num **initrd** em formato `tar`, carregado na memória junto com o núcleo. O armazenamento de verdade entra na Etapa 5.
 
 ## 1.5 Partes do núcleo

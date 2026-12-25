@@ -56,8 +56,8 @@ Desde a Etapa 8, quase tudo isso existe com o repositório local: a cadeia de as
 
 ## 5.6 Boot
 
-- O `limine.conf` traz o hash BLAKE2B do núcleo, e o Limine recusa ligar um núcleo diferente.
-- Nos aparelhos: boot verificado, com o Limine e o núcleo assinados por uma chave da ZinidTech, onde o firmware permitir (UEFI Secure Boot ou boot verificado do U-Boot). Uma atualização que não liga volta sozinha para a geração anterior.
+- O gerenciador de boot (`arranque`) só liga um núcleo e um initrd assinados pela cadeia de chaves da ZinidTech, a mesma dos pacotes ([seção 16.3](16-gerenciador-de-boot.md#163-assinatura-do-núcleo)).
+- Nos aparelhos: boot verificado, com o `arranque` e o núcleo assinados por uma chave da ZinidTech, onde o firmware permitir (UEFI Secure Boot ou boot verificado do U-Boot). Uma atualização que não liga volta sozinha para a geração anterior.
 
 ## 5.7 Como testar a segurança
 
