@@ -98,9 +98,9 @@ computador                          Upaon (no QEMU ou num aparelho)
 cargo ponte shell ──── TCP 5555 ───▶ cais ──▶ mare (entrada e saída na conexão)
 ```
 
-- **`cais`** é o lado do aparelho, um serviço do `farol` (`/config/farol/cais.toml`). Escuta a porta 5555 e, a cada conexão, roda um `mare` com a entrada, a saída e os erros ligados na conexão. Quando o shell termina (`exit`), a conexão fecha. O nome segue a ideia da ponte: o cais é onde ela chega.
+- **`cais`** é o lado do aparelho, um serviço do `farol` (`/config/farol/cais.toml`). Escuta a porta 5555 e, a cada conexão, roda um `login` com a entrada, a saída e os erros ligados na conexão (desde a Etapa 7; antes, era direto o `mare`). Quando o shell termina (`exit`), a conexão fecha. O nome segue a ideia da ponte: o cais é onde ela chega.
 - **`ponte`** é o lado do computador, em `ferramentas/ponte`. `cargo ponte shell` conecta em `127.0.0.1:5555`, o Upaon do `cargo xtask rodar`; `cargo ponte shell 192.168.0.20` conecta num aparelho na rede. O terminal do computador mostra o que se digita e manda a linha no Enter; `exit` ou Ctrl+D fecham.
-- **Segurança.** Os usuários e as senhas só chegam na Etapa 7. Até lá, o `cais` só aceita conexões da rede interna do QEMU (10.0.2.0/24): ali, quem conecta é o próprio computador que roda o QEMU, pela porta que o `xtask` abre só em `127.0.0.1`. Uma conexão de outra rede recebe uma mensagem, é fechada e fica anotada em `/estado/diario/cais.log` (`diario -s cais`).
+- **Segurança.** Na Etapa 6, sem senhas, o `cais` só aceitava conexões da rede interna do QEMU. Desde a Etapa 7, quem conecta entra com usuário e senha, e o `cais` aceita qualquer rede; cada conexão fica anotada em `/estado/diario/cais.log` (`diario -s cais`). Para a senha não aparecer, o `login` manda ao `ponte` as marcas `ESC ] upaon;eco=0 BEL` e `ESC ] upaon;eco=1 BEL`, e o `ponte` desliga e liga o eco do terminal (com o `stty`, no Linux e no macOS). A senha ainda passa aberta pela rede: a criptografia vem na Etapa 9.
 - O `editar` ainda não funciona pelo `ponte`: o modo cru é do console do aparelho. `enviar`, `receber`, `instalar` e `diario` vêm depois.
 
 ## 12.8 No QEMU e nos testes
@@ -112,13 +112,13 @@ cargo xtask rodar --arq x86_64      # num terminal
 cargo ponte shell                   # em outro, depois que o shell aparecer
 ```
 
-O `cargo xtask testar` ganhou a partida 3, da rede: `rede dhcp rede0` precisa dar 10.0.2.15, `ping -c 2 10.0.2.2` precisa de duas respostas, o `baixar` busca dois arquivos (28 bytes e 100 000 bytes) e um 404 de um servidor HTTP que o próprio teste abre no computador, e o `conexoes` precisa mostrar o `cais` escutando. No fim, o teste roda o `ponte` de verdade, que abre um shell do Upaon, roda dois comandos e sai. Os testes usam uma porta livre qualquer em vez da 5555, que pode estar ocupada por um `cargo xtask rodar`. O `dns` fica fora dos testes, porque depende da internet do computador.
+O `cargo xtask testar` ganhou a partida 3, da rede: `rede dhcp rede0` precisa dar 10.0.2.15, `ping -c 2 10.0.2.2` precisa de duas respostas, o `baixar` busca dois arquivos (28 bytes e 100 000 bytes) e um 404 de um servidor HTTP que o próprio teste abre no computador, e o `conexoes` precisa mostrar o `cais` escutando. No fim, o teste roda o `ponte` de verdade e entra com uma conta comum criada na hora (seção 13.6). Os testes usam uma porta livre qualquer em vez da 5555, que pode estar ocupada por um `cargo xtask rodar`. O `dns` fica fora dos testes, porque depende da internet do computador.
 
 ## 12.9 Ficou para depois
 
 - Interrupções das placas virtio (rede e disco). Hoje a rede é conferida a cada tique.
 - IPv6, UDP para os programas, várias placas e várias interfaces.
 - HTTPS (TLS e certificados), na Etapa 9, e a `muralha` (firewall), depois dela.
-- Senhas no `cais` (Etapa 7), para aceitar o `ponte shell` de qualquer rede; `ponte enviar`, `receber`, `instalar` e `diario`.
+- Criptografia no `ponte shell` (Etapa 9); `ponte enviar`, `receber`, `instalar` e `diario`.
 - O `editar` e o Ctrl+C pelo `ponte`, que precisam de um terminal virtual (pty).
 - Wi-Fi e a Ethernet dos aparelhos reais.

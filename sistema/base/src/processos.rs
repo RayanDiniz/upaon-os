@@ -27,12 +27,19 @@ pub fn procs(_args: &[&str]) -> i32 {
         .filter_map(|e| e.nome.parse().ok())
         .collect();
     pids.sort_unstable();
-    imprimirln!("  PID   PAI  ESTADO          NOME");
+    let contas = libcontas::Contas::ler().unwrap_or_default();
+    imprimirln!("  PID   PAI  USUÁRIO   ESTADO          NOME");
     for pid in pids {
         let p = format!("{pid}");
+        let usuario = ler_campo(&p, "usuario");
+        let usuario = usuario
+            .parse()
+            .map(|uid| contas.nome_do_usuario(uid))
+            .unwrap_or(usuario);
         imprimirln!(
-            "{pid:>5} {:>5}  {:<15} {}",
+            "{pid:>5} {:>5}  {:<9} {:<15} {}",
             ler_campo(&p, "pai"),
+            usuario,
             ler_campo(&p, "estado"),
             ler_campo(&p, "nome")
         );

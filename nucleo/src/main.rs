@@ -200,6 +200,7 @@ extern "C" fn inicio() -> ! {
     drivers::iniciar();
     proc::iniciar();
     arq::ligar_interrupcoes();
+    logln!("Proteções do núcleo: {}", arq::ligar_protecoes().join(", "));
     logln!("Upaon iniciado");
 
     let pediu_monitor = LINHA_DE_COMANDO

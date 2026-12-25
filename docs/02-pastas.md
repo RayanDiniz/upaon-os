@@ -23,13 +23,16 @@ upaon-os/
 ├── libs/
 │   ├── abi/                 # números das chamadas e mapa da memória, iguais no núcleo e nos programas
 │   ├── libupaon/            # chamadas de sistema e base para os programas
+│   ├── libcontas/           # contas, grupos, senhas (Argon2) e o elevar.toml
 │   ├── libupa/              # leitura, conferência e instalação de pacotes .upa
 │   ├── libterminal/         # cores, edição de linha e tabelas no terminal
 │   ├── libtela/             # botões, listas, texto e animações para apps gráficos
 │   └── libdriver/           # interface estável entre drivers e núcleo
 ├── sistema/                 # programas que rodam dentro do Upaon
 │   ├── farol/               # processo inicial e gerenciador de serviços
-│   ├── login/
+│   ├── login/               # pede usuário e senha e abre o shell da conta
+│   ├── elevar/              # roda um comando como raiz, se /config/elevar.toml deixar
+│   ├── senha/               # troca a senha
 │   ├── mare/                # o shell
 │   ├── base/                # comandos básicos num binário só (ls, cp, cat...)
 │   ├── upa/                 # gerenciador de pacotes

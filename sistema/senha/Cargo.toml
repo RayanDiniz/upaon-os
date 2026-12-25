@@ -1,0 +1,15 @@
+[package]
+name = "senha"
+description = "Troca a senha de uma conta"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "senha"
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../../libs/libupaon" }
+libcontas = { path = "../../libs/libcontas", features = ["senhas"] }

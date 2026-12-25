@@ -9,7 +9,7 @@ Regra dos nomes: tudo tem nome em português. Os comandos básicos também atend
 | Programa | O que é | Etapa |
 |---|---|---|
 | `farol` | Primeiro processo do sistema (PID 1). Monta os discos, liga os serviços de `/config/farol/`, reinicia serviço que cair e desliga tudo em ordem. | 4 |
-| `login` | Pede usuário e senha e abre o shell da conta. | 7 |
+| `login` | Pede usuário e senha e abre o shell da conta (existe desde a Etapa 7). | 7 |
 | `mare` | O shell. Lê comandos, roda programas, liga a saída de um na entrada de outro e roda scripts. | 4 |
 | `base` | Um binário só com os comandos básicos da seção 3.3. Cada comando é um link para ele, como no BusyBox. Isso economiza trabalho e espaço no começo. | 4 |
 | `upa` | Gerenciador de pacotes. Detalhes no [documento de pacotes](04-pacotes.md). | 8 |
@@ -62,7 +62,7 @@ Os que já existem (Etapa 4) estão na seção 10.7. Os outros entram conforme f
 | `wc` | Conta linhas, palavras e bytes |
 | `sort` / `uniq` | Ordena linhas / remove repetidas |
 | `diff` | Mostra a diferença entre dois arquivos |
-| `chmod` / `chown` | Muda permissões / dono de um arquivo |
+| `chmod` / `chown` | Muda permissões / dono de um arquivo (já existem, como `permissoes` e `dono`, seção 13.4) |
 | `du` / `df` | Espaço usado por pastas / espaço livre nos discos |
 | `mount` / `umount` | Monta / desmonta um disco numa pasta (já existem, como `monta` e `desmonta`, seção 11.5) |
 | `tar` | Junta e separa pacotes de arquivos |
@@ -131,6 +131,8 @@ Cada serviço é um arquivo TOML simples em `/config/farol/`. Na Etapa 4 ele tem
 | `diario -f` | Acompanha ao vivo |
 
 ### `contas` — usuários e grupos (Etapa 7)
+
+Existem desde a Etapa 7; `quem` está no `base`, com os atalhos `whoami` e `id`. Detalhes na [seção 13.4](13-usuarios.md#134-os-programas).
 
 | Comando | O que faz |
 |---|---|

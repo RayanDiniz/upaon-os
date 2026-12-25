@@ -16,19 +16,49 @@ use crate::trava::Trava;
 
 pub type Conteudo = Arc<Trava<Vec<u8>>>;
 
-enum No {
-    Arquivo(Conteudo),
-    Pasta(BTreeMap<String, No>),
+/// Permissões, dono e grupo de um arquivo ou pasta.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Dono {
+    pub modo: u32,
+    pub dono: u32,
+    pub grupo: u32,
 }
 
-static RAIZ: Trava<No> = Trava::new(No::Pasta(BTreeMap::new()));
+impl Dono {
+    /// Arquivo novo: a raiz é a dona até a VFS trocar.
+    pub const ARQUIVO: Dono = Dono {
+        modo: 0o644,
+        dono: 0,
+        grupo: 0,
+    };
+    pub const PASTA: Dono = Dono {
+        modo: 0o755,
+        dono: 0,
+        grupo: 0,
+    };
+}
+
+enum No {
+    Arquivo(Conteudo, Dono),
+    Pasta(BTreeMap<String, No>, Dono),
+}
+
+impl No {
+    fn dono_mut(&mut self) -> &mut Dono {
+        match self {
+            No::Arquivo(_, d) | No::Pasta(_, d) => d,
+        }
+    }
+}
+
+static RAIZ: Trava<No> = Trava::new(No::Pasta(BTreeMap::new(), Dono::PASTA));
 
 fn achar<'a>(raiz: &'a mut No, relativo: &str) -> Option<&'a mut No> {
     let mut no = raiz;
     for parte in partes(relativo) {
         match no {
-            No::Pasta(filhos) => no = filhos.get_mut(parte)?,
-            No::Arquivo(_) => return None,
+            No::Pasta(filhos, _) => no = filhos.get_mut(parte)?,
+            No::Arquivo(..) => return None,
         }
     }
     Some(no)
@@ -48,19 +78,33 @@ fn pasta_e_nome<'a, 'b>(
         return Err(erro::JA_EXISTE);
     }
     match achar(raiz, pasta) {
-        Some(No::Pasta(filhos)) => Ok((filhos, nome)),
-        Some(No::Arquivo(_)) => Err(erro::NAO_E_PASTA),
+        Some(No::Pasta(filhos, _)) => Ok((filhos, nome)),
+        Some(No::Arquivo(..)) => Err(erro::NAO_E_PASTA),
         None => Err(erro::NAO_ENCONTRADO),
     }
 }
 
 /// Tipo e tamanho.
 pub fn info(relativo: &str) -> Result<(u8, u64), isize> {
+    metadados(relativo).map(|(t, n, _)| (t, n))
+}
+
+/// Tipo, tamanho, permissões e dono.
+pub fn metadados(relativo: &str) -> Result<(u8, u64, Dono), isize> {
     let mut raiz = RAIZ.pegar();
     match achar(&mut raiz, relativo).ok_or(erro::NAO_ENCONTRADO)? {
-        No::Arquivo(conteudo) => Ok((tipo::ARQUIVO, conteudo.pegar().len() as u64)),
-        No::Pasta(_) => Ok((tipo::PASTA, 0)),
+        No::Arquivo(conteudo, d) => Ok((tipo::ARQUIVO, conteudo.pegar().len() as u64, *d)),
+        No::Pasta(_, d) => Ok((tipo::PASTA, 0, *d)),
     }
+}
+
+/// Muda as permissões e o dono.
+pub fn mudar_dono(relativo: &str, novo: Dono) -> Result<(), isize> {
+    let mut raiz = RAIZ.pegar();
+    *achar(&mut raiz, relativo)
+        .ok_or(erro::NAO_ENCONTRADO)?
+        .dono_mut() = novo;
+    Ok(())
 }
 
 /// Abre um arquivo. Com `criar`, cria se não existir; com `truncar`,
@@ -69,13 +113,13 @@ pub fn abrir(relativo: &str, criar: bool, truncar: bool) -> Result<Conteudo, isi
     let mut raiz = RAIZ.pegar();
     if let Some(no) = achar(&mut raiz, relativo) {
         return match no {
-            No::Arquivo(conteudo) => {
+            No::Arquivo(conteudo, _) => {
                 if truncar {
                     conteudo.pegar().clear();
                 }
                 Ok(conteudo.clone())
             }
-            No::Pasta(_) => Err(erro::E_PASTA),
+            No::Pasta(..) => Err(erro::E_PASTA),
         };
     }
     if !criar {
@@ -83,7 +127,10 @@ pub fn abrir(relativo: &str, criar: bool, truncar: bool) -> Result<Conteudo, isi
     }
     let (pasta, nome) = pasta_e_nome(&mut raiz, relativo)?;
     let conteudo: Conteudo = Arc::new(Trava::new(Vec::new()));
-    pasta.insert(nome.to_string(), No::Arquivo(conteudo.clone()));
+    pasta.insert(
+        nome.to_string(),
+        No::Arquivo(conteudo.clone(), Dono::ARQUIVO),
+    );
     Ok(conteudo)
 }
 
@@ -112,7 +159,7 @@ pub fn criar_pasta(relativo: &str) -> Result<(), isize> {
     if pasta.contains_key(nome) {
         return Err(erro::JA_EXISTE);
     }
-    pasta.insert(nome.to_string(), No::Pasta(BTreeMap::new()));
+    pasta.insert(nome.to_string(), No::Pasta(BTreeMap::new(), Dono::PASTA));
     Ok(())
 }
 
@@ -122,7 +169,7 @@ pub fn remover(relativo: &str) -> Result<(), isize> {
     let (pasta, nome) = pasta_e_nome(&mut raiz, relativo)?;
     match pasta.get(nome) {
         None => Err(erro::NAO_ENCONTRADO),
-        Some(No::Pasta(filhos)) if !filhos.is_empty() => Err(erro::PASTA_NAO_VAZIA),
+        Some(No::Pasta(filhos, _)) if !filhos.is_empty() => Err(erro::PASTA_NAO_VAZIA),
         Some(_) => {
             pasta.remove(nome);
             Ok(())
@@ -162,16 +209,16 @@ pub fn renomear(de: &str, para: &str) -> Result<(), isize> {
 pub fn listar(relativo: &str) -> Result<Vec<(u8, String)>, isize> {
     let mut raiz = RAIZ.pegar();
     match achar(&mut raiz, relativo).ok_or(erro::NAO_ENCONTRADO)? {
-        No::Pasta(filhos) => Ok(filhos
+        No::Pasta(filhos, _) => Ok(filhos
             .iter()
             .map(|(nome, no)| {
                 let tipo = match no {
-                    No::Pasta(_) => tipo::PASTA,
-                    No::Arquivo(_) => tipo::ARQUIVO,
+                    No::Pasta(..) => tipo::PASTA,
+                    No::Arquivo(..) => tipo::ARQUIVO,
                 };
                 (tipo, nome.clone())
             })
             .collect()),
-        No::Arquivo(_) => Err(erro::NAO_E_PASTA),
+        No::Arquivo(..) => Err(erro::NAO_E_PASTA),
     }
 }

@@ -137,15 +137,24 @@ impl Arq {
                 // acpi=off: o firmware entrega a árvore de dispositivos, como
                 // nos celulares e TVs, em vez das tabelas ACPI de servidor.
                 "virt,gic-version=2,acpi=off",
+                // Cortex-A76 (ARMv8.2): tem o PAN, que o núcleo liga.
                 "-cpu",
-                "cortex-a72",
+                "cortex-a76",
                 "-m",
                 "512M",
                 // Tela simples que o firmware UEFI sabe usar.
                 "-device",
                 "ramfb",
             ],
-            Arq::X86_64 => &["-machine", "q35", "-m", "256M"],
+            // SMEP e SMAP, que o núcleo liga, não vêm no processador padrão.
+            Arq::X86_64 => &[
+                "-machine",
+                "q35",
+                "-cpu",
+                "qemu64,+smep,+smap",
+                "-m",
+                "256M",
+            ],
         }
     }
 

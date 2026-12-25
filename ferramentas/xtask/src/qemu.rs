@@ -275,19 +275,24 @@ impl Drop for Sessao {
     }
 }
 
-/// Testa o Upaon pela serial, em cinco partidas:
+/// Testa o Upaon pela serial, em seis partidas:
 ///
-/// 1. Na imagem normal, o `farol` (PID 1) abre o shell `mare`: comandos
+/// 1. Na imagem normal, o `farol` (PID 1) abre o `login`, e a conta de
+///    teste entra no shell `mare`: comandos
 ///    com os nomes em português e os do Unix, canais (`procs | busca mare`
 ///    e `ps | grep mare`), redirecionamento, processo ao fundo e `fecha`, o
-///    farol reiniciando o shell depois de `exit`, e `desligar`;
-///    No fim, monta o disco de dados e grava uma nota com o `editar`;
+///    farol abrindo outro `login` depois de `exit`, e `desligar`;
+///    a conta comum leva "sem permissão" em `/config/senhas`, `/sistema` e
+///    no processo 1, e com o `elevar` lê as senhas. Grava uma nota com o
+///    `editar` na pasta pessoal, no disco de dados;
 /// 2. Liga de novo com o mesmo disco: a nota continua lá. Copia um
 ///    programa para o disco e roda de lá, move e apaga, e o `e2fsck` do
-///    Linux (se houver) confere o disco depois;
-/// 3. A rede: endereço pelo DHCP, `ping 10.0.2.2`, `baixar` de um
+///    Linux (se houver) confere o disco depois; muda as permissões de um
+///    arquivo;
+/// 3. A rede: endereço pelo DHCP (só com o `elevar`), `ping 10.0.2.2`, `baixar` de um
 ///    servidor HTTP que o próprio teste abre no computador, `conexoes`, e
-///    o `ponte shell` (o programa de verdade) abrindo um shell do Upaon;
+///    o `ponte shell` (o programa de verdade) entrando com uma conta nova,
+///    que não lê as senhas nem passa pelo `elevar`;
 /// 4. Na imagem do monitor do núcleo: `ver`, `testes` (testes do núcleo),
 ///    os programas em modo usuário (`ola`, dois `contar` ao mesmo tempo e
 ///    `provas`), `mem` e `desligar`, que precisa fechar o QEMU;
@@ -357,11 +362,38 @@ pub fn testar_boot(
 
 /// A partida 1: o shell `mare` aberto pelo `farol`. A serial também mostra
 /// o que se digita, então cada teste espera algo que não está no comando.
+/// A conta de teste das imagens de desenvolvimento.
+const USUARIO: &str = "upaon";
+const SENHA: &str = "upaon";
+
+/// Entra pelo `login` do console e espera o shell da conta.
+fn entrar(sessao: &mut Sessao, usuario: &str, senha: &str) -> Result<(), String> {
+    let limite = Duration::from_secs(60);
+    // O login escreve o aviso da conta de teste logo antes de perguntar.
+    sessao.esperar("Conta de teste", limite)?;
+    std::thread::sleep(Duration::from_millis(300));
+    sessao.comando(usuario)?;
+    sessao.comando(senha)?;
+    sessao.esperar(&format!("Olá, {usuario}."), limite)?;
+    sessao.esperar("mare: o shell do Upaon", limite)?;
+    std::thread::sleep(Duration::from_millis(300));
+    Ok(())
+}
+
+/// Roda um comando com o `elevar`. Com `pede_senha`, digita a senha logo
+/// depois (o `elevar` lembra a senha por 5 minutos).
+fn elevar(sessao: &mut Sessao, comando: &str, pede_senha: bool) -> Result<(), String> {
+    sessao.comando(&format!("elevar {comando}"))?;
+    if pede_senha {
+        std::thread::sleep(Duration::from_millis(300));
+        sessao.comando(SENHA)?;
+    }
+    Ok(())
+}
+
 fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {
     let limite = Duration::from_secs(30);
-    const ABERTURA: &str = "mare: o shell do Upaon";
-    sessao.esperar(ABERTURA, limite)?;
-    std::thread::sleep(Duration::from_millis(300));
+    entrar(sessao, USUARIO, SENHA)?;
 
     sessao.comando("diz \"Upaon\" 'em' Rust")?;
     sessao.esperar("Upaon em Rust", limite)?;
@@ -414,9 +446,9 @@ fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar_linha("o console rodando", limite, |l| {
         l.starts_with("console") && l.contains("rodando")
     })?;
+    // Com o exit, o shell e o login terminam, e o farol abre outro login.
     sessao.comando("exit")?;
-    sessao.esperar(ABERTURA, limite)?;
-    std::thread::sleep(Duration::from_millis(300));
+    entrar(sessao, USUARIO, SENHA)?;
     sessao.comando("diario -s farol")?;
     sessao.esperar("console: terminou (código 0)", limite)?;
 
@@ -425,7 +457,7 @@ fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar_linha("o disco de dados em /usuarios", limite, |l| {
         l.contains(" /usuarios ext2 upaon-dados ")
     })?;
-    sessao.comando("editar /usuarios/nota.txt")?;
+    sessao.comando("editar /usuarios/upaon/nota.txt")?;
     std::thread::sleep(Duration::from_millis(500));
     // Ctrl+S salva e Ctrl+Q sai; a seta para cima e End testam as teclas.
     for teclas in [
@@ -439,13 +471,38 @@ fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {
         sessao.digitar(teclas)?;
         std::thread::sleep(Duration::from_millis(300));
     }
-    sessao.comando("mostra /usuarios/nota.txt")?;
+    sessao.comando("mostra /usuarios/upaon/nota.txt")?;
     sessao.esperar_linha("a primeira linha da nota", limite, |l| {
         l.trim() == "Ola do disco!"
     })?;
     sessao.esperar_linha("a segunda linha da nota", limite, |l| {
         l.trim() == "segunda linha"
     })?;
+
+    // Usuários e permissões (o marco da Etapa 7): a conta comum não lê as
+    // senhas, não escreve no sistema nem encerra processos da raiz; com o
+    // elevar, consegue o que /config/elevar.toml deixa.
+    sessao.comando("quem")?;
+    sessao.esperar("upaon (número 1000), grupos: upaon, admin", limite)?;
+    sessao.comando("mostra /config/senhas")?;
+    sessao.esperar("mostra: /config/senhas: sem permissão", limite)?;
+    sessao.comando("novo /sistema/teste")?;
+    sessao.esperar("novo: /sistema/teste: sem permissão", limite)?;
+    sessao.comando("novo /sistema/atual/bin/teste")?;
+    sessao.esperar("novo: /sistema/atual/bin/teste: sem permissão", limite)?;
+    sessao.comando("fecha 1")?;
+    sessao.esperar("fecha: 1: sem permissão", limite)?;
+    sessao.comando("lista -l /usuarios")?;
+    sessao.esperar_linha("a pasta pessoal só do dono", limite, |l| {
+        l.starts_with("prwx------ upaon") && l.trim_end().ends_with("upaon/")
+    })?;
+    elevar(sessao, "mostra /config/senhas", true)?;
+    sessao.esperar("raiz = \"!\"", limite)?;
+    // O elevar lembra a senha: o segundo não pergunta.
+    elevar(sessao, "quem", false)?;
+    sessao.esperar("raiz (número 0), grupos: raiz", limite)?;
+    sessao.comando("diario -s elevar")?;
+    sessao.esperar("upaon rodou: quem", limite)?;
 
     sessao.comando("desligar")?;
     sessao.esperar("Desligando", limite)?;
@@ -459,24 +516,30 @@ fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {
 /// `editar` gravou na partida 1.
 fn testar_disco_depois(sessao: &mut Sessao) -> Result<(), String> {
     let limite = Duration::from_secs(30);
-    sessao.esperar("mare: o shell do Upaon", limite)?;
-    std::thread::sleep(Duration::from_millis(300));
-    sessao.comando("mostra /usuarios/nota.txt")?;
+    entrar(sessao, USUARIO, SENHA)?;
+    sessao.comando("mostra /usuarios/upaon/nota.txt")?;
     sessao.esperar_linha("a nota depois de desligar", limite, |l| {
         l.trim() == "Ola do disco!"
     })?;
     sessao.esperar_linha("a segunda linha", limite, |l| l.trim() == "segunda linha")?;
     // Arquivos grandes (com blocos indiretos) e pastas no disco.
-    sessao.comando("pasta /usuarios/programas")?;
-    sessao.comando("copia /sistema/atual/bin/base /usuarios/programas/base")?;
-    sessao.comando("/usuarios/programas/base diz rodou do disco")?;
+    sessao.comando("pasta /usuarios/upaon/programas")?;
+    sessao.comando("copia /sistema/atual/bin/base /usuarios/upaon/programas/base")?;
+    sessao.comando("/usuarios/upaon/programas/base diz rodou do disco")?;
     sessao.esperar_linha("o programa copiado para o disco rodando", limite, |l| {
         l.trim() == "rodou do disco"
     })?;
-    sessao.comando("move /usuarios/nota.txt /usuarios/programas/nota.txt")?;
-    sessao.comando("apaga /usuarios/programas/base")?;
-    sessao.comando("lista /usuarios/programas")?;
+    sessao.comando("move /usuarios/upaon/nota.txt /usuarios/upaon/programas/nota.txt")?;
+    sessao.comando("apaga /usuarios/upaon/programas/base")?;
+    sessao.comando("lista /usuarios/upaon/programas")?;
     sessao.esperar_linha("só a nota na pasta", limite, |l| l.trim() == "nota.txt")?;
+    // Um programa sem a permissão de executar não roda, e o dono pode
+    // mudar as permissões do que é dele.
+    sessao.comando("permissoes 644 /usuarios/upaon/programas/nota.txt")?;
+    sessao.comando("lista -l /usuarios/upaon/programas")?;
+    sessao.esperar_linha("a nota com rw-r--r--", limite, |l| {
+        l.starts_with("-rw-r--r-- upaon") && l.trim_end().ends_with("nota.txt")
+    })?;
     sessao.comando("desligar")?;
     sessao.esperar("Desligando", limite)?;
     sessao
@@ -534,11 +597,13 @@ fn servidor_http() -> Result<u16, String> {
 /// A partida 3: a rede, com a rede "user" do QEMU.
 fn testar_rede(sessao: &mut Sessao, porta_ponte: u16, ponte: &Path) -> Result<(), String> {
     let limite = Duration::from_secs(30);
-    sessao.esperar("mare: o shell do Upaon", limite)?;
-    std::thread::sleep(Duration::from_millis(300));
+    entrar(sessao, USUARIO, SENHA)?;
     // O farol pede o endereço no boot; o DHCP do QEMU responde rápido, mas
-    // pode não ter respondido ainda quando o shell aparece.
+    // pode não ter respondido ainda quando o shell aparece. Mudar a rede é
+    // da raiz: sem o elevar, não deixa.
     sessao.comando("rede dhcp rede0")?;
+    sessao.esperar("rede: rede0: sem permissão", limite)?;
+    elevar(sessao, "rede dhcp rede0", true)?;
     sessao.esperar("rede0: 10.0.2.15/24 pelo DHCP", limite)?;
     sessao.comando("rede")?;
     sessao.esperar("rota 10.0.2.2, DNS 10.0.2.3", limite)?;
@@ -547,16 +612,16 @@ fn testar_rede(sessao: &mut Sessao, porta_ponte: u16, ponte: &Path) -> Result<()
 
     let http = servidor_http()?;
     sessao.comando(&format!(
-        "baixar http://10.0.2.2:{http}/teste.txt /teste.txt"
+        "baixar http://10.0.2.2:{http}/teste.txt /temp/teste.txt"
     ))?;
-    sessao.esperar("Baixado: /teste.txt", limite)?;
-    sessao.comando("mostra /teste.txt")?;
+    sessao.esperar("Baixado: /temp/teste.txt", limite)?;
+    sessao.comando("mostra /temp/teste.txt")?;
     sessao.esperar_linha("o arquivo baixado", limite, |l| l.trim() == TEXTO_HTTP)?;
     sessao.comando(&format!(
-        "wget http://10.0.2.2:{http}/grande.bin /grande.bin"
+        "wget http://10.0.2.2:{http}/grande.bin /temp/grande.bin"
     ))?;
     sessao.esperar(
-        &format!("Baixado: /grande.bin ({TAMANHO_GRANDE} bytes)"),
+        &format!("Baixado: /temp/grande.bin ({TAMANHO_GRANDE} bytes)"),
         limite,
     )?;
     sessao.comando(&format!("baixar http://10.0.2.2:{http}/nada"))?;
@@ -566,7 +631,16 @@ fn testar_rede(sessao: &mut Sessao, porta_ponte: u16, ponte: &Path) -> Result<()
         l.contains("*:5555") && l.contains("escutando")
     })?;
 
-    // O ponte shell, do computador, pela porta que o QEMU leva ao cais.
+    // Uma conta comum nova, para entrar pelo ponte shell. O elevar ainda
+    // lembra a senha da conta upaon.
+    elevar(sessao, "contas criar maria", false)?;
+    std::thread::sleep(Duration::from_millis(300));
+    sessao.comando("maria123")?;
+    sessao.comando("maria123")?;
+    sessao.esperar("Conta maria criada (número 1001", limite)?;
+
+    // O ponte shell, do computador, pela porta que o QEMU leva ao cais: o
+    // login pede usuário e senha, e a conta comum não passa do que pode.
     let mut processo = Command::new(ponte)
         .args(["shell", &format!("127.0.0.1:{porta_ponte}")])
         .stdin(Stdio::piped())
@@ -576,33 +650,49 @@ fn testar_rede(sessao: &mut Sessao, porta_ponte: u16, ponte: &Path) -> Result<()
         .map_err(|e| format!("não consegui rodar o {}: {e}", ponte.display()))?;
     let mut entrada = processo.stdin.take().expect("stdin do ponte");
     let linhas = ler_linhas(processo.stdout.take().expect("stdout do ponte"));
-    entrada
-        .write_all(b"diz ola pela ponte\nmostra /teste.txt\nexit\n")
-        .map_err(|e| format!("não consegui escrever no ponte: {e}"))?;
-    drop(entrada);
-    let comeco = Instant::now();
-    let mut viu = (false, false);
-    while !(viu.0 && viu.1) {
-        let restante = limite.saturating_sub(comeco.elapsed());
-        match linhas.recv_timeout(restante) {
-            Ok(linha) => {
-                println!("  ponte  | {linha}");
-                viu.0 |= linha.contains("ola pela ponte") && !linha.contains("diz ");
-                viu.1 |= linha.contains(TEXTO_HTTP);
-            }
-            Err(_) => {
-                let _ = processo.kill();
-                let erros = processo
-                    .wait_with_output()
-                    .map(|s| String::from_utf8_lossy(&s.stderr).into_owned())
-                    .unwrap_or_default();
-                return Err(format!(
-                    "o ponte shell não mostrou a resposta do Upaon em {} segundos {erros}",
-                    limite.as_secs()
-                ));
+    let passos: [(&str, &str); 5] = [
+        // Senha errada primeiro: o login recusa e pergunta de novo.
+        ("maria\nerrada\n", "Usuário ou senha errados."),
+        ("maria\nmaria123\n", "Olá, maria."),
+        ("quem\n", "maria (número 1001), grupos: maria"),
+        (
+            "mostra /config/senhas\n",
+            "mostra: /config/senhas: sem permissão",
+        ),
+        (
+            "elevar quem\n",
+            "elevar: maria não pode rodar quem como raiz",
+        ),
+    ];
+    for (enviar, esperado) in passos {
+        entrada
+            .write_all(enviar.as_bytes())
+            .map_err(|e| format!("não consegui escrever no ponte: {e}"))?;
+        let comeco = Instant::now();
+        loop {
+            let restante = Duration::from_secs(60).saturating_sub(comeco.elapsed());
+            match linhas.recv_timeout(restante) {
+                Ok(linha) => {
+                    println!("  ponte  | {linha}");
+                    if linha.contains(esperado) {
+                        break;
+                    }
+                }
+                Err(_) => {
+                    let _ = processo.kill();
+                    let erros = processo
+                        .wait_with_output()
+                        .map(|s| String::from_utf8_lossy(&s.stderr).into_owned())
+                        .unwrap_or_default();
+                    return Err(format!("o ponte shell não mostrou \"{esperado}\" {erros}"));
+                }
             }
         }
     }
+    entrada
+        .write_all(b"exit\n")
+        .map_err(|e| format!("não consegui escrever no ponte: {e}"))?;
+    drop(entrada);
     // Com o exit, o Upaon fecha a conexão e o ponte termina sozinho.
     let fim = Instant::now();
     loop {

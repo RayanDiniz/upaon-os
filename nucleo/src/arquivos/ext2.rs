@@ -106,6 +106,21 @@ impl Inode {
     fn e_pasta(&self) -> bool {
         self.modo() & MODO_TIPO == MODO_PASTA
     }
+    /// O dono: 16 bits no começo e 16 no fim do inode (campo do Linux).
+    fn dono(&self) -> u32 {
+        u16_de(&self.bytes, 2) as u32 | (u16_de(&self.bytes, 120) as u32) << 16
+    }
+    fn grupo(&self) -> u32 {
+        u16_de(&self.bytes, 24) as u32 | (u16_de(&self.bytes, 122) as u32) << 16
+    }
+    fn definir_dono(&mut self, permissoes: u32, dono: u32, grupo: u32) {
+        let tipo = self.modo() & MODO_TIPO;
+        u16_em(&mut self.bytes, 0, tipo | (permissoes & 0o7777) as u16);
+        u16_em(&mut self.bytes, 2, dono as u16);
+        u16_em(&mut self.bytes, 120, (dono >> 16) as u16);
+        u16_em(&mut self.bytes, 24, grupo as u16);
+        u16_em(&mut self.bytes, 122, (grupo >> 16) as u16);
+    }
     fn tamanho(&self) -> u64 {
         let alto = if self.e_pasta() {
             0
@@ -242,6 +257,22 @@ impl Ext2 {
         let mut e = self.estado.pegar();
         let inode = e.resolver(relativo)?;
         Ok((inode.tipo(), inode.tamanho(), inode.numero))
+    }
+
+    /// Permissões, dono e grupo de um caminho relativo ao disco.
+    pub fn dono(&self, relativo: &str) -> R<(u32, u32, u32)> {
+        let mut e = self.estado.pegar();
+        let inode = e.resolver(relativo)?;
+        Ok((inode.modo() as u32 & 0o7777, inode.dono(), inode.grupo()))
+    }
+
+    /// Muda as permissões, o dono e o grupo.
+    pub fn mudar_dono(&self, relativo: &str, permissoes: u32, dono: u32, grupo: u32) -> R<()> {
+        let mut e = self.estado.pegar();
+        e.conferir_escrita()?;
+        let mut inode = e.resolver(relativo)?;
+        inode.definir_dono(permissoes, dono, grupo);
+        e.escrever_inode(&inode)
     }
 
     pub fn listar(&self, relativo: &str) -> R<Vec<(u8, String)>> {

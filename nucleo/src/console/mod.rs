@@ -176,15 +176,42 @@ const CTRL_D: u8 = 0x04;
 /// Processo que pôs o console no modo cru, ou 0 no modo normal (por linha).
 static DONO_DO_MODO_CRU: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
+/// Processo que pediu o modo sem eco (senhas), ou 0.
+static DONO_DO_SEM_ECO: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
 /// Põe o console no modo cru (cada tecla vai na hora, sem eco) para o
-/// processo `pid`, ou volta ao modo normal com `pid` 0.
+/// processo `pid`.
 pub fn modo_cru(pid: u32) {
+    DONO_DO_SEM_ECO.store(0, core::sync::atomic::Ordering::Relaxed);
     DONO_DO_MODO_CRU.store(pid, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// Por linha, mas sem mostrar o que se digita (para senhas), para o
+/// processo `pid`.
+pub fn modo_sem_eco(pid: u32) {
+    DONO_DO_MODO_CRU.store(0, core::sync::atomic::Ordering::Relaxed);
+    DONO_DO_SEM_ECO.store(pid, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// Volta ao modo normal.
+pub fn modo_normal(_pid: u32) {
+    DONO_DO_MODO_CRU.store(0, core::sync::atomic::Ordering::Relaxed);
+    DONO_DO_SEM_ECO.store(0, core::sync::atomic::Ordering::Relaxed);
+}
+
+fn com_eco() -> bool {
+    DONO_DO_SEM_ECO.load(core::sync::atomic::Ordering::Relaxed) == 0
 }
 
 /// Volta ao modo normal se quem pôs o modo cru foi o processo `pid` (que
 /// terminou): um editor que caiu não deixa o shell sem eco.
 pub fn soltar_modo_cru(pid: u32) {
+    let _ = DONO_DO_SEM_ECO.compare_exchange(
+        pid,
+        0,
+        core::sync::atomic::Ordering::Relaxed,
+        core::sync::atomic::Ordering::Relaxed,
+    );
     let _ = DONO_DO_MODO_CRU.compare_exchange(
         pid,
         0,
@@ -241,7 +268,7 @@ pub fn tentar_ler_linha(espaco: &mut [u8]) -> Option<usize> {
                         break;
                     }
                 }
-                if apagou {
+                if apagou && com_eco() {
                     escrever_usuario(b"\x08 \x08");
                 }
             }
@@ -249,7 +276,9 @@ pub fn tentar_ler_linha(espaco: &mut [u8]) -> Option<usize> {
                 let t = linha.tamanho;
                 linha.bytes[t] = byte;
                 linha.tamanho += 1;
-                if byte < 0x80 {
+                if !com_eco() {
+                    // Senha: guarda sem mostrar.
+                } else if byte < 0x80 {
                     escrever_usuario(&[byte]);
                 } else if byte & 0xC0 != 0x80 {
                     // Mostra a letra quando chegar o último byte dela.

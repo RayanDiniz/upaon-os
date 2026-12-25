@@ -1,0 +1,6 @@
+# Senhas do Upaon (hash Argon2id). Só a raiz lê. Mude com o comando senha.
+# A raiz não entra pelo login ("!"): quem é do grupo admin usa o elevar.
+# A conta upaon vem com a senha de teste "upaon", só para as imagens de
+# desenvolvimento.
+raiz = "!"
+upaon = "$argon2id$v=19$m=8192,t=2,p=1$dXBhb24tc2FsLXRlc3RlMQ$A3cCEjMQS6IkFOsDj+VbGLgT7+30LpjEuFrOBwBMzsI"

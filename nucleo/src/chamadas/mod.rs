@@ -76,6 +76,7 @@ pub fn tratar(numero: usize, argumentos: [u64; 6]) -> isize {
             escrever_resposta(a, b as usize, pasta.as_bytes())
         }
         chamada::MAPEAR => mapear(a),
+        chamada::DESLIGAR | chamada::REINICIAR if !pode_desligar() => Err(erro::SEM_PERMISSAO),
         chamada::DESLIGAR => {
             crate::logln!(
                 "Desligando, a pedido do processo {}. Até logo.",
@@ -93,16 +94,28 @@ pub fn tratar(numero: usize, argumentos: [u64; 6]) -> isize {
         chamada::DESMONTAR => caminho_do_programa(a, b as usize)
             .and_then(|c| arquivos::desmontar(&c))
             .map(|_| 0),
-        chamada::MODO_CONSOLE => {
-            crate::console::modo_cru(if a != 0 { proc::atual() } else { 0 });
-            Ok(0)
-        }
+        chamada::MODO_CONSOLE => modo_console(a, b as usize),
         chamada::CONFIGURAR_REDE => configurar_rede(a, b as usize, c, d, e),
         chamada::CONECTAR => conectar(a, b),
         chamada::ESCUTAR => escutar(a),
         chamada::ACEITAR => aceitar(a as usize, b),
         chamada::PING => ping(a, b),
         chamada::RESOLVER => resolver(a, b as usize),
+        chamada::QUEM_SOU => quem_sou(a),
+        chamada::TROCAR_USUARIO => trocar_usuario(a, b, c, d as usize),
+        chamada::MUDAR_PERMISSOES => caminho_do_programa(a, b as usize)
+            .and_then(|caminho| {
+                let modo = u32::try_from(c).map_err(|_| erro::ARGUMENTO_INVALIDO)?;
+                arquivos::mudar_permissoes(&caminho, modo)
+            })
+            .map(|_| 0),
+        chamada::MUDAR_DONO => caminho_do_programa(a, b as usize)
+            .and_then(|caminho| {
+                let numero = |n: u64| u32::try_from(n).map_err(|_| erro::ARGUMENTO_INVALIDO);
+                arquivos::mudar_dono(&caminho, numero(c)?, numero(d)?)
+            })
+            .map(|_| 0),
+        chamada::ALEATORIO => aleatorio(a, b as usize),
         _ => Err(erro::CHAMADA_DESCONHECIDA),
     };
     resposta.unwrap_or_else(|codigo| codigo)
@@ -193,14 +206,22 @@ fn posicionar(descritor: usize, deslocamento: i64, de_onde: u64) -> Resposta {
 
 fn info_arquivo(endereco: u64, tamanho: usize, destino: u64) -> Resposta {
     let caminho = caminho_do_programa(endereco, tamanho)?;
-    let (tipo, tamanho) = arquivos::info(&caminho)?;
+    arquivos::info(&caminho)?;
+    let meta = arquivos::metadados(&caminho)?;
     let info = InfoArquivo {
-        tipo: tipo as u64,
-        tamanho,
+        tipo: meta.tipo as u64,
+        tamanho: meta.tamanho,
+        modo: meta.modo,
+        dono: meta.dono,
+        grupo: meta.grupo,
+        _reservado: 0,
     };
-    let mut bytes = [0u8; 16];
+    let mut bytes = [0u8; core::mem::size_of::<InfoArquivo>()];
     bytes[..8].copy_from_slice(&info.tipo.to_le_bytes());
-    bytes[8..].copy_from_slice(&info.tamanho.to_le_bytes());
+    bytes[8..16].copy_from_slice(&info.tamanho.to_le_bytes());
+    bytes[16..20].copy_from_slice(&info.modo.to_le_bytes());
+    bytes[20..24].copy_from_slice(&info.dono.to_le_bytes());
+    bytes[24..28].copy_from_slice(&info.grupo.to_le_bytes());
     escrever_bytes(destino, &bytes)?;
     Ok(0)
 }
@@ -258,13 +279,20 @@ fn criar_processo(
             Some(proc::descritor(*numero as usize).ok_or(erro::DESCRITOR_INVALIDO)?)
         };
     }
-    let programa = arquivos::ler_programa(&caminho)?;
+    let (programa, meta) = arquivos::ler_programa(&caminho)?;
+    let mut credenciais = proc::credenciais();
+    // Um programa da raiz marcado com `COMO_DONO` (o `elevar`) roda com o
+    // usuário efetivo raiz; o `uid` continua o de quem chamou.
+    if meta.modo & upaon_abi::permissao::COMO_DONO != 0 && meta.dono == 0 {
+        credenciais.efetivo = 0;
+    }
     let pasta = proc::pasta_atual();
     let partida = proc::Partida {
         nome,
         argumentos: &args,
         descritores: herdados,
         pasta: &pasta,
+        credenciais,
     };
     match proc::criar_de(programa.bytes(), partida) {
         Ok(pid) => Ok(pid as isize),
@@ -290,6 +318,13 @@ fn esperar(pid: proc::Pid, destino: u64, sem_bloquear: bool) -> Resposta {
 }
 
 fn matar(pid: proc::Pid) -> Resposta {
+    // Só a raiz encerra processos de outro usuário.
+    let c = proc::credenciais();
+    match proc::usuario_de(pid) {
+        Some(dono) if !c.raiz() && dono != c.uid => return Err(erro::SEM_PERMISSAO),
+        None => return Err(erro::PROCESSO_INVALIDO),
+        _ => {}
+    }
     let mut motivo = texto::TextoFixo::<64>::new();
     let _ = write!(motivo, "encerrado pelo processo {}", proc::atual());
     if proc::matar(pid, motivo.como_str()) {
@@ -329,6 +364,7 @@ fn mudar_pasta(endereco: u64, tamanho: usize) -> Resposta {
     let caminho = caminho_do_programa(endereco, tamanho)?;
     match arquivos::info(&caminho)? {
         (upaon_abi::tipo::PASTA, _) => {
+            arquivos::conferir(&caminho, arquivos::EXECUTAR)?;
             proc::mudar_pasta(caminho);
             Ok(0)
         }
@@ -392,6 +428,9 @@ fn configurar_rede(
 ) -> Resposta {
     let (rota, dns) = (rota_e_dns & 0xffff_ffff, rota_e_dns >> 32);
     let nome = ler_texto(nome, tamanho_nome, 16)?;
+    if !proc::credenciais().raiz() {
+        return Err(erro::SEM_PERMISSAO);
+    }
     if nome != rede::INTERFACE {
         return Err(erro::NAO_ENCONTRADO);
     }
@@ -448,6 +487,10 @@ fn conectar(ip: u64, porta: u64) -> Resposta {
 
 fn escutar(porta: u64) -> Resposta {
     let porta = u16::try_from(porta).map_err(|_| erro::ARGUMENTO_INVALIDO)?;
+    // As portas abaixo de 1024 são dos serviços do sistema, como no Unix.
+    if porta < 1024 && !proc::credenciais().raiz() {
+        return Err(erro::SEM_PERMISSAO);
+    }
     let escuta = rede::escutar(porta)?;
     Ok(proc::instalar_descritor(Arc::new(Trava::new(Aberto::Escuta(escuta)))) as isize)
 }
@@ -501,4 +544,93 @@ fn resolver(nome: u64, tamanho: usize) -> Resposta {
     drop(nome);
     let ip = esperar_rede(None, || rede::resultado_dns(id))?;
     Ok(ip.to_bits() as isize)
+}
+
+// ---- Usuários (Etapa 7) ----
+
+/// Desligar e reiniciar: a raiz e o grupo `admin`.
+fn pode_desligar() -> bool {
+    let c = proc::credenciais();
+    c.raiz() || c.no_grupo(upaon_abi::usuario::GRUPO_ADMIN)
+}
+
+fn modo_console(modo: u64, descritor: usize) -> Resposta {
+    let d = proc::descritor(descritor).ok_or(erro::DESCRITOR_INVALIDO)?;
+    let e_console = matches!(&*d.pegar(), Aberto::Console);
+    drop(d);
+    if !e_console {
+        return Err(erro::NAO_SUPORTADO);
+    }
+    let pid = proc::atual();
+    match modo {
+        0 => crate::console::modo_normal(pid),
+        1 => crate::console::modo_cru(pid),
+        2 => crate::console::modo_sem_eco(pid),
+        _ => return Err(erro::ARGUMENTO_INVALIDO),
+    }
+    Ok(0)
+}
+
+fn quem_sou(destino: u64) -> Resposta {
+    let c = proc::credenciais();
+    let mut bytes = [0u8; core::mem::size_of::<upaon_abi::Identidade>()];
+    let campos = [c.uid, c.efetivo, c.gid, c.quantos_grupos as u32];
+    for (i, valor) in campos.iter().chain(c.grupos.iter()).enumerate() {
+        bytes[4 * i..4 * i + 4].copy_from_slice(&valor.to_le_bytes());
+    }
+    escrever_bytes(destino, &bytes)?;
+    Ok(0)
+}
+
+fn trocar_usuario(uid: u64, gid: u64, grupos: u64, quantos: usize) -> Resposta {
+    let atual = proc::credenciais();
+    if !atual.raiz() {
+        return Err(erro::SEM_PERMISSAO);
+    }
+    let numero = |n: u64| u32::try_from(n).map_err(|_| erro::ARGUMENTO_INVALIDO);
+    if quantos > upaon_abi::usuario::MAXIMO_GRUPOS {
+        return Err(erro::ARGUMENTO_INVALIDO);
+    }
+    let mut lista = [0u32; upaon_abi::usuario::MAXIMO_GRUPOS];
+    if quantos > 0 {
+        let mut bytes = [0u8; 4 * upaon_abi::usuario::MAXIMO_GRUPOS];
+        ler_bytes(grupos, &mut bytes[..4 * quantos])?;
+        for (i, grupo) in lista.iter_mut().take(quantos).enumerate() {
+            *grupo = u32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().expect("4 bytes"));
+        }
+    }
+    let uid = numero(uid)?;
+    proc::trocar_credenciais(proc::Credenciais {
+        uid,
+        efetivo: uid,
+        gid: numero(gid)?,
+        grupos: lista,
+        quantos_grupos: quantos,
+    });
+    Ok(0)
+}
+
+/// Sorteio simples: um misturador (o do SplitMix64) alimentado pelo
+/// contador do processador, pelo relógio e por um estado que nunca se
+/// repete. Basta para o sal das senhas; chaves de criptografia vão
+/// precisar de uma fonte de verdade (Etapa 9).
+fn aleatorio(destino: u64, tamanho: usize) -> Resposta {
+    use core::sync::atomic::{AtomicU64, Ordering};
+    static ESTADO: AtomicU64 = AtomicU64::new(0x5550_414f_4e00_0001);
+    if tamanho > 256 {
+        return Err(erro::ARGUMENTO_INVALIDO);
+    }
+    let mut bytes = [0u8; 256];
+    for pedaco in bytes[..tamanho].chunks_mut(8) {
+        let mistura = arq::contador_ciclos().rotate_left(17) ^ tempo::tiques().wrapping_mul(31);
+        let mut z = ESTADO
+            .fetch_add(0x9e37_79b9_7f4a_7c15, Ordering::Relaxed)
+            .wrapping_add(mistura);
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^= z >> 31;
+        pedaco.copy_from_slice(&z.to_le_bytes()[..pedaco.len()]);
+    }
+    escrever_bytes(destino, &bytes[..tamanho])?;
+    Ok(tamanho as isize)
 }

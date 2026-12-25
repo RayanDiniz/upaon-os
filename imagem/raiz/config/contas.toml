@@ -1,0 +1,9 @@
+# Contas do Upaon: nome = "uid grupos pasta" (o primeiro grupo é o
+# principal). Mude com o comando contas.
+raiz = "0 raiz /raiz"
+upaon = "1000 upaon,admin /usuarios/upaon"
+
+# Grupos: grupo.nome = "gid"
+grupo.raiz = "0"
+grupo.admin = "10"
+grupo.upaon = "1000"

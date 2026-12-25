@@ -1,0 +1,6 @@
+# Quem pode usar o elevar (rodar um comando como raiz), e para quê.
+#   usuario.<conta> = "comandos"
+#   grupo.<grupo> = "comandos"
+# "todos" deixa qualquer comando; senão, os nomes separados por espaço,
+# por exemplo: usuario.maria = "desligar reiniciar".
+grupo.admin = "todos"

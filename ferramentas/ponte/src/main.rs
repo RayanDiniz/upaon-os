@@ -13,6 +13,11 @@
 //! O terminal do computador mostra o que se digita e manda a linha no
 //! Enter; o Upaon responde com a saída do shell. `exit` (ou Ctrl+D) fecha.
 //!
+//! Desde a Etapa 7, o Upaon pede usuário e senha. Para a senha não
+//! aparecer, o `login` manda `ESC ] upaon;eco=0 BEL` antes de perguntar e
+//! `ESC ] upaon;eco=1 BEL` depois; o `ponte` tira essas marcas da tela e
+//! desliga e liga o eco do terminal (com o `stty`, no Linux e no macOS).
+//!
 //! Por enquanto só existe o `shell`. Copiar arquivos, instalar pacotes e
 //! ver o diário ao vivo vêm depois (veja `docs/03-comandos.md`).
 
@@ -90,19 +95,21 @@ fn shell(destino: &str) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // O que o Upaon manda vai direto para a tela.
+    // O que o Upaon manda vai para a tela, sem as marcas de eco.
     let mostrar = thread::spawn(move || {
         let mut espaco = [0u8; 4096];
         let mut tela = io::stdout();
+        let mut marcas = Marcas::default();
         loop {
             match leitura.read(&mut espaco) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    let _ = tela.write_all(&espaco[..n]);
+                    let _ = tela.write_all(&marcas.filtrar(&espaco[..n]));
                     let _ = tela.flush();
                 }
             }
         }
+        eco(true);
     });
     // O que se digita vai para o Upaon, uma linha de cada vez.
     let mut escrita = conexao;
@@ -121,4 +128,74 @@ fn shell(destino: &str) -> ExitCode {
     let _ = mostrar.join();
     println!();
     ExitCode::SUCCESS
+}
+
+const MARCA_SEM_ECO: &[u8] = b"\x1b]upaon;eco=0\x07";
+const MARCA_COM_ECO: &[u8] = b"\x1b]upaon;eco=1\x07";
+
+/// Tira as marcas de eco do que o Upaon manda, mesmo quando uma marca
+/// chega partida em duas leituras.
+#[derive(Default)]
+struct Marcas {
+    guardado: Vec<u8>,
+}
+
+impl Marcas {
+    fn filtrar(&mut self, chegou: &[u8]) -> Vec<u8> {
+        let mut dados = std::mem::take(&mut self.guardado);
+        dados.extend_from_slice(chegou);
+        let mut saida = Vec::with_capacity(dados.len());
+        let mut i = 0;
+        while i < dados.len() {
+            let resto = &dados[i..];
+            if resto.starts_with(MARCA_SEM_ECO) {
+                eco(false);
+                i += MARCA_SEM_ECO.len();
+            } else if resto.starts_with(MARCA_COM_ECO) {
+                eco(true);
+                i += MARCA_COM_ECO.len();
+            } else if resto[0] == 0x1b
+                && (MARCA_SEM_ECO.starts_with(resto) || MARCA_COM_ECO.starts_with(resto))
+            {
+                // O começo de uma marca: espera o resto na próxima leitura.
+                self.guardado = resto.to_vec();
+                break;
+            } else {
+                saida.push(resto[0]);
+                i += 1;
+            }
+        }
+        saida
+    }
+}
+
+/// Liga ou desliga o eco do terminal do computador, se a entrada for um
+/// terminal.
+fn eco(ligado: bool) {
+    use std::io::IsTerminal;
+    if !io::stdin().is_terminal() {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        let _ = std::process::Command::new("stty")
+            .arg(if ligado { "echo" } else { "-echo" })
+            .stdin(std::process::Stdio::inherit())
+            .status();
+    }
+    #[cfg(not(unix))]
+    let _ = ligado;
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn tira_as_marcas_mesmo_partidas() {
+        let mut m = Marcas::default();
+        let mut tela = m.filtrar(b"senha: \x1b]upaon;e");
+        tela.extend(m.filtrar(b"co=0\x07\x1b]upaon;eco=1\x07\nOla"));
+        assert_eq!(tela, b"senha: \nOla");
+    }
 }

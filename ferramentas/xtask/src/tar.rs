@@ -5,8 +5,8 @@ const BLOCO: usize = 512;
 
 /// Uma entrada do `tar`.
 pub enum Entrada {
-    /// Um arquivo comum (caminho, conteúdo).
-    Arquivo(String, Vec<u8>),
+    /// Um arquivo comum (caminho, conteúdo, permissões).
+    Arquivo(String, Vec<u8>, u32),
     /// Um link (caminho, para onde aponta), como os comandos do `base`.
     Link(String, String),
 }
@@ -16,13 +16,13 @@ pub fn montar(entradas: &[Entrada]) -> Result<Vec<u8>, String> {
     let mut tar = Vec::new();
     for entrada in entradas {
         match entrada {
-            Entrada::Arquivo(caminho, dados) => {
-                tar.extend_from_slice(&cabecalho(caminho, dados.len(), None)?);
+            Entrada::Arquivo(caminho, dados, modo) => {
+                tar.extend_from_slice(&cabecalho(caminho, dados.len(), *modo, None)?);
                 tar.extend_from_slice(dados);
                 tar.resize(tar.len().next_multiple_of(BLOCO), 0);
             }
             Entrada::Link(caminho, alvo) => {
-                tar.extend_from_slice(&cabecalho(caminho, 0, Some(alvo))?);
+                tar.extend_from_slice(&cabecalho(caminho, 0, 0o755, Some(alvo))?);
             }
         }
     }
@@ -38,7 +38,12 @@ fn octal(campo: &mut [u8], valor: usize) {
     campo[campo.len() - 1] = 0;
 }
 
-fn cabecalho(caminho: &str, tamanho: usize, link: Option<&str>) -> Result<[u8; BLOCO], String> {
+fn cabecalho(
+    caminho: &str,
+    tamanho: usize,
+    modo: u32,
+    link: Option<&str>,
+) -> Result<[u8; BLOCO], String> {
     for nome in [Some(caminho), link].into_iter().flatten() {
         if nome.len() >= 100 || !nome.is_ascii() {
             return Err(format!(
@@ -48,9 +53,9 @@ fn cabecalho(caminho: &str, tamanho: usize, link: Option<&str>) -> Result<[u8; B
     }
     let mut c = [0u8; BLOCO];
     c[..caminho.len()].copy_from_slice(caminho.as_bytes());
-    octal(&mut c[100..108], 0o755); // permissões
-    octal(&mut c[108..116], 0); // dono
-    octal(&mut c[116..124], 0); // grupo
+    octal(&mut c[100..108], modo as usize); // permissões
+    octal(&mut c[108..116], 0); // dono: a raiz
+    octal(&mut c[116..124], 0); // grupo: o da raiz
     octal(&mut c[124..136], tamanho);
     octal(&mut c[136..148], 0); // data (fixa, para o initrd sair sempre igual)
     match link {
@@ -77,7 +82,12 @@ mod testes {
 
     #[test]
     fn monta_um_arquivo() {
-        let tar = montar(&[Entrada::Arquivo("bin/ola".to_string(), b"oi".to_vec())]).unwrap();
+        let tar = montar(&[Entrada::Arquivo(
+            "bin/ola".to_string(),
+            b"oi".to_vec(),
+            0o644,
+        )])
+        .unwrap();
         // Cabeçalho, um bloco de dados e os dois blocos do fim.
         assert_eq!(tar.len(), 4 * BLOCO);
         assert_eq!(&tar[..7], b"bin/ola");
@@ -112,7 +122,7 @@ mod testes {
 
     #[test]
     fn recusa_nome_grande() {
-        assert!(montar(&[Entrada::Arquivo("x".repeat(120), vec![])]).is_err());
+        assert!(montar(&[Entrada::Arquivo("x".repeat(120), vec![], 0o644)]).is_err());
         assert!(montar(&[Entrada::Link("bin/a".into(), "x".repeat(120))]).is_err());
     }
 }

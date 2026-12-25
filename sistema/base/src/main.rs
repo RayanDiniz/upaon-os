@@ -63,6 +63,11 @@ const COMANDOS: &[(&str, Comando, &str)] = &[
     ("discos", arquivos::discos, "lista os discos"),
     ("diz", texto::diz, "escreve o texto"),
     ("dns", rede::dns, "descobre o endereço IP de um nome"),
+    (
+        "dono",
+        arquivos::dono,
+        "muda o dono de arquivos (dono usuário[:grupo] arquivo)",
+    ),
     ("espera", processos::espera, "espera alguns segundos"),
     ("fecha", processos::fecha, "encerra processos pelo número"),
     ("fim", texto::fim, "últimas linhas (-n N)"),
@@ -90,11 +95,17 @@ const COMANDOS: &[(&str, Comando, &str)] = &[
         "cria pastas (-p: com as pastas do caminho)",
     ),
     (
+        "permissoes",
+        arquivos::permissoes,
+        "muda as permissões (permissoes 644 arquivo)",
+    ),
+    (
         "ping",
         rede::ping,
         "testa se outra máquina responde (-c vezes)",
     ),
     ("procs", processos::procs, "lista os processos"),
+    ("quem", sistema::quem, "o usuário e os grupos"),
     (
         "rede",
         rede::rede,
@@ -112,12 +123,15 @@ const COMANDOS: &[(&str, Comando, &str)] = &[
 /// Os nomes do Unix, como atalhos: (atalho, comando).
 const ATALHOS: &[(&str, &str)] = &[
     ("cat", "mostra"),
+    ("chmod", "permissoes"),
+    ("chown", "dono"),
     ("clear", "limpa"),
     ("cp", "copia"),
     ("echo", "diz"),
     ("grep", "busca"),
     ("ifconfig", "rede"),
     ("head", "inicio"),
+    ("id", "quem"),
     ("kill", "fecha"),
     ("lsblk", "discos"),
     ("ls", "lista"),
@@ -137,6 +151,7 @@ const ATALHOS: &[(&str, &str)] = &[
     ("uptime", "ligado"),
     ("wc", "conta"),
     ("wget", "baixar"),
+    ("whoami", "quem"),
 ];
 
 fn principal() -> i32 {
@@ -178,6 +193,7 @@ fn ajuda(_args: &[&str]) -> i32 {
         "No shell mare: cd, exit e ajuda; | liga comandos, > e >> gravam, < lê, & roda ao fundo."
     );
     imprimirln!("Outros programas: editar, diario, farol lista, ola, contar, provas.");
+    imprimirln!("Contas: contas, senha, elevar <comando> (roda como raiz).");
     0
 }
 

@@ -4,12 +4,17 @@ members = [
     "nucleo",
     "libs/abi",
     "libs/libupaon",
+    "libs/libcontas",
     "sistema/farol",
     "sistema/mare",
     "sistema/base",
     "sistema/diario",
     "sistema/editar",
     "sistema/cais",
+    "sistema/login",
+    "sistema/elevar",
+    "sistema/senha",
+    "sistema/contas",
     "sistema/ola",
     "sistema/contar",
     "sistema/provas",
@@ -29,3 +34,11 @@ repository = "https://github.com/RayanDiniz/upaon-os"
 
 [profile.release]
 debug = true
+
+# O Argon2 das senhas é lento sem otimização, e os programas do Upaon
+# compilam sem ela no `cargo xtask testar`.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

@@ -32,7 +32,7 @@ const RAIZ: &[&str] = &[
     "rede",
     "tempo",
 ];
-const DO_PROCESSO: &[&str] = &["estado", "nome", "pai"];
+const DO_PROCESSO: &[&str] = &["estado", "nome", "pai", "usuario"];
 
 enum Coisa {
     Pasta(Vec<(u8, String)>),
@@ -143,6 +143,7 @@ fn achar(relativo: &str) -> Result<Coisa, isize> {
         ["processos", pid, campo] => {
             let p = processo(pid).ok_or(erro::NAO_ENCONTRADO)?;
             match *campo {
+                "usuario" => arquivo(format!("{}\n", p.uid)),
                 "nome" => arquivo(format!("{}\n", p.nome)),
                 "estado" => arquivo(format!("{}\n", p.estado)),
                 "pai" => arquivo(format!("{}\n", p.pai)),

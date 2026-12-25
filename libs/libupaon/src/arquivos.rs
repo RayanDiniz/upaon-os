@@ -98,7 +98,7 @@ pub fn ler_arquivo(caminho: &str) -> Result<Vec<u8>, Erro> {
     Arquivo::ler_de(caminho)?.ler_tudo()
 }
 
-/// Tipo e tamanho de um caminho.
+/// Tipo, tamanho, permissões, dono e grupo de um caminho.
 pub fn info(caminho: &str) -> Result<InfoArquivo, Erro> {
     let mut info = InfoArquivo::default();
     // SEGURANÇA: o núcleo lê o caminho e escreve só em `info`.
@@ -245,6 +245,50 @@ pub fn desmontar(pasta: &str) -> Result<(), Erro> {
 /// hora, sem aparecer na tela e sem esperar o Enter. O núcleo volta ao modo
 /// normal sozinho quando o programa termina.
 pub fn modo_cru(ligado: bool) {
+    let _ = modo_console(ligado as usize);
+}
+
+/// Liga (`true`) ou desliga o modo sem eco: o console continua entregando
+/// linhas, mas não mostra o que se digita (para senhas). Dá
+/// `NaoSuportado` se a entrada não é o console (no `ponte shell`, por
+/// exemplo).
+pub fn sem_eco(ligado: bool) -> Result<(), Erro> {
+    modo_console(if ligado { 2 } else { 0 })
+}
+
+fn modo_console(modo: usize) -> Result<(), Erro> {
     // SEGURANÇA: chamada sem ponteiros.
-    unsafe { bruto::chamada1(chamada::MODO_CONSOLE, ligado as usize) };
+    resultado(unsafe {
+        bruto::chamada2(chamada::MODO_CONSOLE, modo, upaon_abi::descritor::ENTRADA)
+    })
+    .map(|_| ())
+}
+
+/// Muda as permissões (`chmod`). Só o dono ou a raiz.
+pub fn mudar_permissoes(caminho: &str, modo: u32) -> Result<(), Erro> {
+    // SEGURANÇA: o núcleo só lê o caminho.
+    resultado(unsafe {
+        bruto::chamada3(
+            chamada::MUDAR_PERMISSOES,
+            caminho.as_ptr() as usize,
+            caminho.len(),
+            modo as usize,
+        )
+    })
+    .map(|_| ())
+}
+
+/// Muda o dono e o grupo (`chown`). Só a raiz. `None` deixa como está.
+pub fn mudar_dono(caminho: &str, dono: Option<u32>, grupo: Option<u32>) -> Result<(), Erro> {
+    // SEGURANÇA: o núcleo só lê o caminho.
+    resultado(unsafe {
+        bruto::chamada4(
+            chamada::MUDAR_DONO,
+            caminho.as_ptr() as usize,
+            caminho.len(),
+            dono.unwrap_or(u32::MAX) as usize,
+            grupo.unwrap_or(u32::MAX) as usize,
+        )
+    })
+    .map(|_| ())
 }

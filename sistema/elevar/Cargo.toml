@@ -1,0 +1,15 @@
+[package]
+name = "elevar"
+description = "Roda um comando como raiz, se o /config/elevar.toml deixar"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "elevar"
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../../libs/libupaon" }
+libcontas = { path = "../../libs/libcontas", features = ["senhas"] }

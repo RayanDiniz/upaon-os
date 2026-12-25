@@ -44,7 +44,8 @@ pub mod chamada {
     /// atual, 2 = fim. Devolve a posição nova.
     pub const POSICIONAR: usize = 10;
     /// `info_arquivo(caminho, tamanho_caminho, info)`: preenche um
-    /// `InfoArquivo` no endereço `info`.
+    /// `InfoArquivo` no endereço `info` (tipo, tamanho, permissões, dono e
+    /// grupo).
     pub const INFO_ARQUIVO: usize = 11;
     /// `listar_pasta(caminho, tamanho_caminho, endereco, tamanho)`: escreve
     /// as entradas da pasta, cada uma como um byte de tipo (`crate::tipo`)
@@ -96,9 +97,13 @@ pub mod chamada {
     pub const MONTAR: usize = 26;
     /// `desmontar(pasta, tamanho_pasta)`.
     pub const DESMONTAR: usize = 27;
-    /// `modo_console(cru)`: com `cru` = 1, o console entrega cada tecla na
-    /// hora, sem mostrar e sem esperar o Enter (para editores); 0 volta ao
-    /// normal. Volta sozinho ao normal quando o processo termina.
+    /// `modo_console(modo, descritor)`: muda o console. `modo` 1 = cru: o
+    /// console entrega cada tecla na hora, sem mostrar e sem esperar o
+    /// Enter (para editores); 2 = sem eco: por linha, mas sem mostrar o que
+    /// se digita (para senhas); 0 volta ao normal. Volta sozinho ao normal
+    /// quando o processo termina. Se o `descritor` não for o console (por
+    /// exemplo, uma conexão do `ponte shell`), dá `NAO_SUPORTADO` e não
+    /// muda nada.
     pub const MODO_CONSOLE: usize = 28;
     /// `configurar_rede(interface, tamanho_interface, modo, endereco,
     /// rota_e_dns)`: muda como a interface (`rede0`) pega o endereço.
@@ -128,6 +133,67 @@ pub mod chamada {
     /// (até 5 segundos). Um nome que já é um IPv4 escrito (`10.0.2.2`) volta
     /// direto.
     pub const RESOLVER: usize = 34;
+    /// `quem_sou(destino)`: escreve uma `Identidade` (o usuário, o usuário
+    /// efetivo, o grupo e os grupos do processo).
+    pub const QUEM_SOU: usize = 35;
+    /// `trocar_usuario(uid, gid, grupos, quantos)`: o processo passa a ser
+    /// do usuário `uid`, com o grupo `gid` e os grupos extras (uma lista de
+    /// `u32`). Só para quem é raiz (usuário efetivo 0); quem troca para
+    /// outro usuário não volta a ser raiz.
+    pub const TROCAR_USUARIO: usize = 36;
+    /// `mudar_permissoes(caminho, tamanho, modo)`: muda as permissões
+    /// (`chmod`). Só o dono ou a raiz.
+    pub const MUDAR_PERMISSOES: usize = 37;
+    /// `mudar_dono(caminho, tamanho, uid, gid)`: muda o dono e o grupo
+    /// (`chown`). Só a raiz. `u32::MAX` deixa como está.
+    pub const MUDAR_DONO: usize = 38;
+    /// `aleatorio(endereco, tamanho)`: enche o espaço com bytes
+    /// imprevisíveis o bastante para o sal de uma senha. Ainda não servem
+    /// para chaves de criptografia.
+    pub const ALEATORIO: usize = 39;
+}
+
+/// Bits das permissões de um arquivo (`InfoArquivo::modo`), como no Unix:
+/// ler, escrever e executar para o dono, o grupo e os outros.
+pub mod permissao {
+    pub const DONO_LER: u32 = 0o400;
+    pub const DONO_ESCREVER: u32 = 0o200;
+    pub const DONO_EXECUTAR: u32 = 0o100;
+    pub const GRUPO_LER: u32 = 0o040;
+    pub const GRUPO_ESCREVER: u32 = 0o020;
+    pub const GRUPO_EXECUTAR: u32 = 0o010;
+    pub const OUTROS_LER: u32 = 0o004;
+    pub const OUTROS_ESCREVER: u32 = 0o002;
+    pub const OUTROS_EXECUTAR: u32 = 0o001;
+    /// Num programa da raiz, roda com o usuário efetivo raiz (o `elevar`).
+    pub const COMO_DONO: u32 = 0o4000;
+    /// Os bits que `mudar_permissoes` aceita.
+    pub const TODAS: u32 = 0o4777;
+}
+
+/// Usuários e grupos que o núcleo conhece pelo número.
+pub mod usuario {
+    /// A raiz, o administrador.
+    pub const RAIZ: u32 = 0;
+    /// O grupo `admin`: pode desligar e reiniciar o aparelho e, pelo
+    /// `/config/elevar.toml` padrão, usar o `elevar`.
+    pub const GRUPO_ADMIN: u32 = 10;
+    /// Quantos grupos extras um processo pode ter.
+    pub const MAXIMO_GRUPOS: usize = 16;
+}
+
+/// O que `quem_sou` escreve.
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Identidade {
+    /// Quem abriu a sessão.
+    pub uid: u32,
+    /// Com quem as permissões são conferidas (raiz num programa com
+    /// `COMO_DONO`, como o `elevar`).
+    pub uid_efetivo: u32,
+    pub gid: u32,
+    pub quantos_grupos: u32,
+    pub grupos: [u32; usuario::MAXIMO_GRUPOS],
 }
 
 /// Bits do `modo` de `abrir`.
@@ -156,6 +222,11 @@ pub struct InfoArquivo {
     /// Um dos valores de `tipo`.
     pub tipo: u64,
     pub tamanho: u64,
+    /// Os bits de `permissao`.
+    pub modo: u32,
+    pub dono: u32,
+    pub grupo: u32,
+    pub _reservado: u32,
 }
 
 /// Códigos de erro das chamadas (sempre negativos).
@@ -202,6 +273,8 @@ pub mod erro {
     pub const RECUSADO: isize = -19;
     /// Passou o tempo de espera sem resposta.
     pub const TEMPO_ESGOTADO: isize = -20;
+    /// O usuário do processo não tem permissão para isso.
+    pub const SEM_PERMISSAO: isize = -21;
 }
 
 /// Descritores que todo processo já tem ao nascer.

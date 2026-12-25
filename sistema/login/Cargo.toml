@@ -1,0 +1,15 @@
+[package]
+name = "login"
+description = "Pede usuário e senha e abre o shell da conta"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "login"
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../../libs/libupaon" }
+libcontas = { path = "../../libs/libcontas", features = ["senhas"] }

@@ -27,6 +27,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use upaon_abi::memoria::{FIM_MAPAS, INICIO_MAPAS, MAXIMO_ARGUMENTOS, TAMANHO_PILHA, TOPO_PILHA};
+use upaon_abi::usuario::MAXIMO_GRUPOS;
 
 use crate::arquivos::Descritor;
 use crate::memoria::paginas::Tabela;
@@ -36,6 +37,37 @@ use crate::trava::Trava;
 use crate::{arq, tempo};
 
 pub type Pid = u32;
+
+/// Quem é o dono de um processo (Etapa 7). As permissões dos arquivos são
+/// conferidas com o usuário `efetivo`, que é a raiz (0) num programa da
+/// raiz marcado com `COMO_DONO` (o `elevar`); o `uid` é quem abriu a
+/// sessão.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Credenciais {
+    pub uid: u32,
+    pub efetivo: u32,
+    pub gid: u32,
+    pub grupos: [u32; MAXIMO_GRUPOS],
+    pub quantos_grupos: usize,
+}
+
+impl Credenciais {
+    pub const RAIZ: Credenciais = Credenciais {
+        uid: 0,
+        efetivo: 0,
+        gid: 0,
+        grupos: [0; MAXIMO_GRUPOS],
+        quantos_grupos: 0,
+    };
+
+    pub fn raiz(&self) -> bool {
+        self.efetivo == 0
+    }
+
+    pub fn no_grupo(&self, grupo: u32) -> bool {
+        self.gid == grupo || self.grupos[..self.quantos_grupos].contains(&grupo)
+    }
+}
 
 /// Código de saída de um processo encerrado pelo núcleo.
 pub const CODIGO_ENCERRADO: i64 = -1;
@@ -94,6 +126,7 @@ struct Processo {
     pasta: String,
     /// Onde o próximo `mapear` começa.
     proximo_mapa: u64,
+    credenciais: Credenciais,
 }
 
 struct Agendador {
@@ -131,6 +164,7 @@ pub fn iniciar() {
             descritores: Vec::new(),
             pasta: "/".to_string(),
             proximo_mapa: 0,
+            credenciais: Credenciais::RAIZ,
         }),
     );
 }
@@ -165,6 +199,7 @@ pub struct Partida<'a> {
     /// Entrada, saída e erros.
     pub descritores: [Option<Descritor>; 3],
     pub pasta: &'a str,
+    pub credenciais: Credenciais,
 }
 
 /// Cria um processo com o programa `nome` da pasta de programas, filho do
@@ -174,7 +209,8 @@ pub fn criar(nome: &str) -> Result<Pid, ErroCriar> {
     let mut caminho = String::from(crate::arquivos::PASTA_PROGRAMAS);
     caminho.push('/');
     caminho.push_str(nome);
-    let programa = crate::arquivos::ler_programa(&caminho).map_err(|_| ErroCriar::NaoEncontrado)?;
+    let (programa, _) =
+        crate::arquivos::ler_programa(&caminho).map_err(|_| ErroCriar::NaoEncontrado)?;
     let console = crate::arquivos::abrir(
         "/disp/console",
         upaon_abi::modo::LER | upaon_abi::modo::ESCREVER,
@@ -189,6 +225,7 @@ pub fn criar(nome: &str) -> Result<Pid, ErroCriar> {
             argumentos: &argumentos,
             descritores: [Some(console.clone()), Some(console.clone()), Some(console)],
             pasta: "/",
+            credenciais: credenciais(),
         },
     )
 }
@@ -240,6 +277,7 @@ pub fn criar_de(programa: &[u8], partida: Partida) -> Result<Pid, ErroCriar> {
             descritores: alloc::vec![entrada0, saida, erros],
             pasta: partida.pasta.to_string(),
             proximo_mapa: INICIO_MAPAS,
+            credenciais: partida.credenciais,
         }),
     );
     ag.fila.push_back(pid);
@@ -275,6 +313,33 @@ fn carregar(
         unsafe { (memoria::fisico_para_virtual(fisico) as *mut u8).write(byte) };
     }
     Ok((entrada, inicio & !0xF))
+}
+
+/// Quem é o dono do processo atual.
+pub fn credenciais() -> Credenciais {
+    let ag = AGENDADOR.pegar();
+    ag.processos
+        .get(&ag.atual)
+        .map(|p| p.credenciais)
+        .unwrap_or(Credenciais::RAIZ)
+}
+
+/// Troca o dono do processo atual.
+pub fn trocar_credenciais(credenciais: Credenciais) {
+    let mut ag = AGENDADOR.pegar();
+    let atual = ag.atual;
+    if let Some(p) = ag.processos.get_mut(&atual) {
+        p.credenciais = credenciais;
+    }
+}
+
+/// O usuário (o que abriu a sessão) de um processo, se ele existe.
+pub fn usuario_de(pid: Pid) -> Option<u32> {
+    AGENDADOR
+        .pegar()
+        .processos
+        .get(&pid)
+        .map(|p| p.credenciais.uid)
 }
 
 /// Número do processo que está rodando.
@@ -749,6 +814,7 @@ pub struct Resumo {
     pub pai: Pid,
     pub nome: String,
     pub estado: Estado,
+    pub uid: u32,
 }
 
 pub fn listar() -> Vec<Resumo> {
@@ -761,6 +827,7 @@ pub fn listar() -> Vec<Resumo> {
             pai: p.pai,
             nome: p.nome.clone(),
             estado: p.estado,
+            uid: p.credenciais.uid,
         })
         .collect()
 }
