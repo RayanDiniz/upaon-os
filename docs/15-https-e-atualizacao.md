@@ -1,6 +1,6 @@
 # 15. HTTPS e atualização pela internet
 
-Desde a primeira parte da Etapa 9, o Upaon lê a data do relógio do aparelho, sorteia números bons para criptografia, baixa arquivos por HTTPS (TLS 1.3) e atualiza os pacotes de um repositório na internet com `upa atualizar`. Este documento descreve essas peças. Na segunda parte, o GitHub Actions passou a publicar o repositório e as imagens de teste (15.6). O resto da Etapa 9 (o ASLR e o KASLR e o gerenciador de boot próprio) vem nas próximas partes, como diz a seção da Etapa 9 nas [etapas](06-etapas.md#etapa-9--atualização-pela-internet).
+Desde a primeira parte da Etapa 9, o Upaon lê a data do relógio do aparelho, sorteia números bons para criptografia, baixa arquivos por HTTPS (TLS 1.3) e atualiza os pacotes de um repositório na internet com `upa atualizar`. Este documento descreve essas peças. Na segunda parte, o GitHub Actions passou a publicar o repositório e as imagens de teste (15.6). Na terceira parte, os programas e o núcleo passaram a ir para endereços sorteados (ASLR e KASLR, na [seção 13.5](13-usuarios.md#135-proteções-do-processador)). O gerenciador de boot próprio vem na última parte, como diz a seção da Etapa 9 nas [etapas](06-etapas.md#etapa-9--atualização-pela-internet).
 
 ## 15.1 O relógio
 
@@ -92,4 +92,4 @@ Para publicar uma versão nova de um pacote, aumenta-se a versão na receita; o 
 - TLS 1.2, para servidores antigos que ainda não falam 1.3.
 - Acertar o relógio pela rede (NTP) e aviso de índice vencido no `upa`.
 - Criptografia no `ponte shell`.
-- Na Etapa 9, ainda: ASLR e KASLR; o gerenciador de boot próprio.
+- Na Etapa 9, ainda: o gerenciador de boot próprio.

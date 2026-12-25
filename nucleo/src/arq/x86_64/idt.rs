@@ -74,7 +74,7 @@ macro_rules! entradas {
             "pop rdi", "pop rsi", "pop rdx", "pop rcx", "pop rax",
             "add rsp, 16",
             "iretq",
-            ".pushsection .rodata",
+            ".pushsection .data.rel.ro, \"aw\"",
             ".balign 8",
             ".global upaon_tabela_vetores",
             "upaon_tabela_vetores:",

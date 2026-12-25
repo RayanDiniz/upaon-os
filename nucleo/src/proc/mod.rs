@@ -235,10 +235,15 @@ pub fn criar(nome: &str) -> Result<Pid, ErroCriar> {
 pub fn criar_de(programa: &[u8], partida: Partida) -> Result<Pid, ErroCriar> {
     let argumentos = &partida.argumentos[..partida.argumentos.len().min(MAXIMO_ARGUMENTOS)];
     let mut espaco = memoria::nova_tabela_processo().map_err(|_| ErroCriar::SemMemoria)?;
-    let preparo = carregar(programa, argumentos, &mut espaco).and_then(|(entrada, sp_usuario)| {
-        let pilha = Pilha::nova().map_err(|_| ErroCriar::SemMemoria)?;
-        Ok((entrada, sp_usuario, pilha))
-    });
+    // ASLR: o topo da pilha e o começo da memória de `mapear` também são
+    // sorteados (até 256 MiB abaixo do topo e até 1 TiB acima do começo).
+    let topo = TOPO_PILHA - elf::sortear(1 << 16) * TAMANHO_PAGINA;
+    let primeiro_mapa = INICIO_MAPAS + elf::sortear(1 << 28) * TAMANHO_PAGINA;
+    let preparo =
+        carregar(programa, argumentos, &mut espaco, topo).and_then(|(entrada, sp_usuario)| {
+            let pilha = Pilha::nova().map_err(|_| ErroCriar::SemMemoria)?;
+            Ok((entrada, sp_usuario, pilha))
+        });
     let (entrada, sp_usuario, pilha) = match preparo {
         Ok(pronto) => pronto,
         Err(erro) => {
@@ -247,7 +252,7 @@ pub fn criar_de(programa: &[u8], partida: Partida) -> Result<Pid, ErroCriar> {
         }
     };
     // Os argumentos ficam logo acima do `sp` do programa.
-    let endereco_argumentos = TOPO_PILHA - argumentos.len() as u64;
+    let endereco_argumentos = topo - argumentos.len() as u64;
     // SEGURANÇA: a pilha é nova e ninguém mais a usa.
     let sp = unsafe {
         arq::contexto::preparar_processo(
@@ -276,7 +281,7 @@ pub fn criar_de(programa: &[u8], partida: Partida) -> Result<Pid, ErroCriar> {
             motivo: None,
             descritores: alloc::vec![entrada0, saida, erros],
             pasta: partida.pasta.to_string(),
-            proximo_mapa: INICIO_MAPAS,
+            proximo_mapa: primeiro_mapa,
             credenciais: partida.credenciais,
         }),
     );
@@ -284,16 +289,18 @@ pub fn criar_de(programa: &[u8], partida: Partida) -> Result<Pid, ErroCriar> {
     Ok(pid)
 }
 
-/// Carrega o programa, mapeia a pilha do usuário e copia os argumentos para
-/// o topo dela. Devolve a entrada e o `sp` inicial do programa.
+/// Carrega o programa, mapeia a pilha do usuário abaixo de `topo` e copia
+/// os argumentos para o topo dela. Devolve a entrada e o `sp` inicial do
+/// programa.
 fn carregar(
     programa: &[u8],
     argumentos: &[u8],
     espaco: &mut Tabela,
+    topo: u64,
 ) -> Result<(u64, u64), ErroCriar> {
     let entrada = elf::carregar(programa, espaco).map_err(ErroCriar::Elf)?;
-    let base = TOPO_PILHA - TAMANHO_PILHA;
-    for pagina in (base..TOPO_PILHA).step_by(TAMANHO_PAGINA as usize) {
+    let base = topo - TAMANHO_PILHA;
+    for pagina in (base..topo).step_by(TAMANHO_PAGINA as usize) {
         let fisico = fisica::alocar_zerada(1).ok_or(ErroCriar::SemMemoria)?;
         if espaco
             .mapear_pagina(pagina, fisico, Tipo::UsuarioDados)
@@ -303,7 +310,7 @@ fn carregar(
             return Err(ErroCriar::SemMemoria);
         }
     }
-    let inicio = TOPO_PILHA - argumentos.len() as u64;
+    let inicio = topo - argumentos.len() as u64;
     for (i, &byte) in argumentos.iter().enumerate() {
         let (fisico, _) = espaco
             .traduzir_usuario(inicio + i as u64)

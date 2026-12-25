@@ -330,6 +330,18 @@ impl Sessao {
     }
 
     /// Espera o núcleo terminar de iniciar e o prompt aparecer.
+    /// O endereço em que o Limine pôs o núcleo neste boot.
+    fn endereco_do_nucleo(&mut self) -> Result<String, String> {
+        let linha = self.esperar_linha("o endereço do núcleo", TEMPO_LIMITE, |l| {
+            l.contains("Núcleo em 0x")
+        })?;
+        Ok(linha
+            .split_whitespace()
+            .find(|p| p.starts_with("0x"))
+            .unwrap_or_default()
+            .to_string())
+    }
+
     fn esperar_inicio(&mut self) -> Result<(), String> {
         self.esperar(SINAL_INICIADO, TEMPO_LIMITE)?;
         // Dá tempo para o prompt aparecer antes de digitar.
@@ -404,12 +416,19 @@ pub fn testar_boot(
     let porta = porta_livre()?;
     println!("==> [{arq}] Partida 1: farol e o shell mare");
     let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
+    let nucleo_1 = sessao.endereco_do_nucleo()?;
     sessao.esperar_inicio()?;
     testar_shell(&mut sessao)?;
     drop(sessao);
 
     println!("==> [{arq}] Partida 2: a nota continua no disco depois de desligar");
     let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
+    // KASLR: o Limine põe o núcleo num lugar diferente a cada boot.
+    if sessao.endereco_do_nucleo()? == nucleo_1 {
+        return Err(format!(
+            "o núcleo ficou no mesmo endereço ({nucleo_1}) em dois boots: o KASLR não funcionou"
+        ));
+    }
     sessao.esperar_inicio()?;
     testar_disco_depois(&mut sessao)?;
     drop(sessao);

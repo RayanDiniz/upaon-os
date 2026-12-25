@@ -1,5 +1,7 @@
 /* Layout do núcleo do Upaon em x86_64.
- * O Limine carrega o núcleo na metade alta do espaço de endereços. */
+ * O Limine carrega o núcleo na metade alta do espaço de endereços. O
+ * núcleo é PIE: o Limine escolhe um deslocamento sorteado (KASLR) e aplica
+ * as relocações de .rela.dyn antes de pular para ele. */
 OUTPUT_FORMAT(elf64-x86-64)
 ENTRY(inicio)
 
@@ -9,6 +11,7 @@ PHDRS
     text           PT_LOAD;
     rodata         PT_LOAD;
     data           PT_LOAD;
+    dinamico       PT_DYNAMIC;
 }
 
 SECTIONS
@@ -29,6 +32,15 @@ SECTIONS
     . = ALIGN(CONSTANT(MAXPAGESIZE));
     __upaon_leitura = .;
     .rodata : { *(.rodata .rodata.*) } :rodata
+    /* O que as relocações mudam no boot fica só para leitura depois. */
+    .data.rel.ro : { *(.data.rel.ro .data.rel.ro.*) } :rodata
+    .got : { *(.got .got.*) } :rodata
+    .dynamic : { *(.dynamic) } :rodata :dinamico
+    .rela.dyn : { *(.rela.*) } :rodata
+    .dynsym : { *(.dynsym) } :rodata
+    .dynstr : { *(.dynstr) } :rodata
+    .hash : { *(.hash) } :rodata
+    .gnu.hash : { *(.gnu.hash) } :rodata
 
     . = ALIGN(CONSTANT(MAXPAGESIZE));
     __upaon_dados = .;

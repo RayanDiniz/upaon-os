@@ -38,6 +38,10 @@ const TESTES: &[Teste] = &[
     ("initrd: lê o tar e acha os programas", initrd_programas),
     ("initrd: para num cabeçalho estragado", initrd_estragado),
     ("programas: recusa o que não é ELF", elf_invalido),
+    (
+        "programas: cada execução num lugar sorteado (ASLR)",
+        elf_aslr,
+    ),
     ("relógio: datas para segundos e de volta", relogio_datas),
     ("sorteio: ChaCha20 bate com a RFC 8439", sorteio_chacha20),
     (
@@ -268,6 +272,32 @@ fn elf_invalido() -> Resultado {
     conferir(
         fisica::contagem().1 == antes,
         "a tentativa deixou páginas presas",
+    )
+}
+
+fn elf_aslr() -> Resultado {
+    let ola = initrd::achar("bin/ola").ok_or("o programa ola não está no initrd")?;
+    let mut entradas = Vec::new();
+    for _ in 0..3 {
+        let mut tabela = memoria::nova_tabela_processo().map_err(|_| "sem memória")?;
+        let carregado = proc::elf::carregar(ola.dados, &mut tabela);
+        tabela.liberar_processo();
+        entradas.push(carregado.map_err(|_| "não carregou o ola")?);
+    }
+    conferir(
+        entradas.iter().all(|e| *e >= INICIO_PROGRAMA),
+        "o ola ficou abaixo do começo dos programas",
+    )?;
+    conferir(
+        entradas
+            .windows(2)
+            .all(|par| par[0].abs_diff(par[1]) % 4096 == 0),
+        "os deslocamentos não são de páginas inteiras",
+    )?;
+    // Três vezes no mesmo lugar só acontece se o sorteio não funciona.
+    conferir(
+        !(entradas[0] == entradas[1] && entradas[1] == entradas[2]),
+        "o ola foi para o mesmo lugar três vezes",
     )
 }
 
