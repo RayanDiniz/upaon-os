@@ -111,11 +111,49 @@ fn ler_linhas(saida: impl std::io::Read + Send + 'static) -> mpsc::Receiver<Stri
     rx
 }
 
+/// O que chega da serial: uma linha inteira, ou o pedaço de linha que já
+/// chegou sem o fim. Programas de tela cheia, como o `editar`, e os prompts
+/// escrevem sem pular linha, e só o pedaço mostra que já estão na tela.
+enum Serial {
+    Linha(String),
+    Pedaco(String),
+}
+
+/// Lê a serial do QEMU numa thread: cada linha inteira e, quando a leitura
+/// para no meio de uma linha, o pedaço que já chegou.
+fn ler_serial(mut saida: impl std::io::Read + Send + 'static) -> mpsc::Receiver<Serial> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut pendente: Vec<u8> = Vec::new();
+        let mut bloco = [0u8; 4096];
+        while let Ok(n) = saida.read(&mut bloco) {
+            if n == 0 {
+                break;
+            }
+            pendente.extend_from_slice(&bloco[..n]);
+            while let Some(fim) = pendente.iter().position(|&b| b == b'\n') {
+                let linha: Vec<u8> = pendente.drain(..=fim).collect();
+                let linha = String::from_utf8_lossy(&linha[..linha.len() - 1]).into_owned();
+                if tx.send(Serial::Linha(linha)).is_err() {
+                    return;
+                }
+            }
+            if !pendente.is_empty() {
+                let pedaco = String::from_utf8_lossy(&pendente).into_owned();
+                if tx.send(Serial::Pedaco(pedaco)).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+    rx
+}
+
 /// Um Upaon ligado no QEMU, controlado pela serial.
 struct Sessao {
     qemu: std::process::Child,
     entrada: std::process::ChildStdin,
-    rx: mpsc::Receiver<String>,
+    rx: mpsc::Receiver<Serial>,
     /// Se um pânico do núcleo é o esperado (testes da tela de erro).
     aceita_panico: bool,
 }
@@ -134,7 +172,7 @@ impl Sessao {
             )
         })?;
         let entrada = qemu.stdin.take().expect("stdin do QEMU");
-        let rx = ler_linhas(qemu.stdout.take().expect("stdout do QEMU"));
+        let rx = ler_serial(qemu.stdout.take().expect("stdout do QEMU"));
         Ok(Self {
             qemu,
             entrada,
@@ -163,6 +201,45 @@ impl Sessao {
             .map(|_| ())
     }
 
+    /// Espera `esperado` aparecer na tela, mesmo numa linha que ainda não
+    /// terminou (a tela do `editar`, um prompt). A linha inteira, quando
+    /// chegar, ainda passa pelo `esperar_linha`.
+    fn esperar_tela(&mut self, esperado: &str, limite: Duration) -> Result<(), String> {
+        let comeco = Instant::now();
+        loop {
+            let restante = limite.saturating_sub(comeco.elapsed());
+            match self.rx.recv_timeout(restante) {
+                Ok(Serial::Pedaco(pedaco)) => {
+                    if sem_codigos_de_terminal(&pedaco).contains(esperado) {
+                        println!("  tela   | {esperado}");
+                        return Ok(());
+                    }
+                }
+                Ok(Serial::Linha(linha)) => {
+                    let legivel = sem_codigos_de_terminal(linha.trim_end_matches('\r'));
+                    if !legivel.trim().is_empty() {
+                        println!("  serial | {legivel}");
+                    }
+                    if legivel.contains(SINAL_PANICO) && !self.aceita_panico {
+                        return Err("o Upaon entrou em pânico (veja a serial acima)".to_string());
+                    }
+                    if legivel.contains(esperado) {
+                        return Ok(());
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    return Err(format!(
+                        "o Upaon não mostrou \"{esperado}\" em {} segundos",
+                        limite.as_secs()
+                    ));
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(format!("o QEMU fechou antes de aparecer \"{esperado}\""));
+                }
+            }
+        }
+    }
+
     /// Espera uma linha que passe em `teste` e devolve a linha. `descricao`
     /// diz o que se esperava, para a mensagem de erro.
     fn esperar_linha(
@@ -175,7 +252,8 @@ impl Sessao {
         loop {
             let restante = limite.saturating_sub(comeco.elapsed());
             match self.rx.recv_timeout(restante) {
-                Ok(linha) => {
+                Ok(Serial::Pedaco(_)) => {}
+                Ok(Serial::Linha(linha)) => {
                     let legivel = sem_codigos_de_terminal(linha.trim_end_matches('\r'));
                     if !legivel.trim().is_empty() {
                         println!("  serial | {legivel}");
@@ -216,7 +294,8 @@ impl Sessao {
         while achados < vezes {
             let restante = limite.saturating_sub(comeco.elapsed());
             let linha = match self.rx.recv_timeout(restante) {
-                Ok(linha) => sem_codigos_de_terminal(linha.trim_end_matches('\r')),
+                Ok(Serial::Pedaco(_)) => continue,
+                Ok(Serial::Linha(linha)) => sem_codigos_de_terminal(linha.trim_end_matches('\r')),
                 Err(_) => {
                     return Err(format!(
                         "\"{fim}\" não apareceu {vezes} vez(es) em {} segundos",
@@ -458,19 +537,23 @@ fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {
         l.contains(" /usuarios ext2 upaon-dados ")
     })?;
     sessao.comando("editar /usuarios/upaon/nota.txt")?;
-    std::thread::sleep(Duration::from_millis(500));
-    // Ctrl+S salva e Ctrl+Q sai; a seta para cima e End testam as teclas.
+    // As teclas só vão depois que o editar desenhou a tela: antes disso, o
+    // console ainda está no modo de linha do shell.
+    sessao.esperar_tela("Ctrl+Q sai", limite)?;
+    // A seta para cima e End testam as teclas; Ctrl+S salva e Ctrl+Q sai.
     for teclas in [
         "Ola do disco\r",
         "segunda",
         "\x1b[A\x1b[F!",
         "\x1b[B\x1b[F linha",
-        "\x13",
-        "\x11",
     ] {
         sessao.digitar(teclas)?;
         std::thread::sleep(Duration::from_millis(300));
     }
+    sessao.digitar("\x13")?;
+    sessao.esperar_tela("Salvo: 2 linha(s)", limite)?;
+    sessao.digitar("\x11")?;
+    sessao.esperar_tela("upaon:/usuarios/upaon$", limite)?;
     sessao.comando("mostra /usuarios/upaon/nota.txt")?;
     sessao.esperar_linha("a primeira linha da nota", limite, |l| {
         l.trim() == "Ola do disco!"
