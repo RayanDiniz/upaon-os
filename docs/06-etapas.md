@@ -306,6 +306,19 @@ O Desktop é a edição mais completa (seção 7.1 das [plataformas](07-platafor
 - Áudio com pouco atraso e vários canais; impressão.
 - **Marco:** no Desktop do Upaon num PC com GPU Intel, um vídeo é cortado e exportado, um projeto do Godot roda e um `.docx` é aberto, editado e salvo.
 
+## Etapa 22 — Edição Upaon Servidor
+
+Uma edição a mais, com o mesmo núcleo e sem interface gráfica nem `vitral`, para VPS, nuvem e máquinas de servidor (decidido em 26/12/2026). Fica depois da Etapa 21 porque as tecnologias de servidor chegam primeiro pela camada que imita o Linux. Ela também usa as máquinas reais da Etapa 11 (vários processadores, NVMe) e a atualização pela internet da Etapa 9. A ordem Desktop, Móvel e TV não muda.
+
+- Acesso e serviços:
+  - SSH de verdade (servidor e cliente), no lugar do `ponte shell`;
+  - um gerenciador de serviços no `farol`, que liga sites, bancos de dados e APIs no boot, reinicia o que cair e guarda o diário de cada um;
+  - a `muralha`, o firewall, com regras de entrada e saída por porta e endereço.
+- Máquinas de servidor: os drivers que VPS e nuvens oferecem (virtio de disco e rede, console serial), NVMe, vários processadores e sem tela nenhuma.
+- Tecnologias de servidor, primeiro pela camada que imita o Linux e, com o tempo, em versões próprias: Nginx, PostgreSQL, Node.js e Python. O Docker vem por último, porque os contêineres pedem que a camada imite também os namespaces e os cgroups do Linux.
+- Imagem própria para baixar, para instalar numa VPS ou numa máquina virtual (seção 7.11).
+- **Marco:** numa VPS de verdade, o Upaon Servidor liga sem tela, aceita entrada por SSH e serve um site pelo Nginx com um banco PostgreSQL. Os dois voltam sozinhos depois de um boot e depois de o processo ser derrubado.
+
 ## Depois
 
 Mini PC x86_64 na TV, TV box Amlogic, Wi-Fi e Bluetooth nos aparelhos reais, câmera, chamadas pelo modem do celular, GPUs NVIDIA e Adreno. Cada um é um projeto do tamanho de várias etapas.
@@ -313,6 +326,8 @@ Mini PC x86_64 na TV, TV box Amlogic, Wi-Fi e Bluetooth nos aparelhos reais, câ
 ## Decisões em aberto
 
 (Decidido em 26/12/2026: a camada que imita o Linux na Etapa 21 traduz as chamadas de sistema do Linux para as do Upaon com código escrito do zero em Rust, sem código do núcleo do Linux, e pode ficar com o código fechado. As bibliotecas que os programas esperam, como a musl ou a glibc e a Mesa, são reaproveitadas como são, seguindo as licenças delas. Ver a seção 7.1 das [plataformas](07-plataformas.md#como-é-feita-a-camada-que-imita-o-linux).)
+
+(Decidido em 26/12/2026: o Upaon terá uma edição Servidor, sem interface gráfica, com SSH, gerenciador de serviços, firewall e as tecnologias de servidor pela camada que imita o Linux. Entra como Etapa 22, depois da camada da Etapa 21.)
 
 (Decidido em 26/12/2026: falhas de segurança nas bibliotecas dos apps são tratadas em camadas, com a lista do que vai dentro de cada pacote, a lista assinada de falhas conhecidas, a conferência no `upa atualizar` pela gravidade e a recompilação automática dos apps da ZinidTech. Bloquear o app fica só para falha crítica já explorada. Entra na Etapa 15.)
 

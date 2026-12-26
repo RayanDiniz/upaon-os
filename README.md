@@ -15,7 +15,7 @@ O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 | Decisão | Escolha | Por quê |
 |---|---|---|
 | Arquiteturas | **ARM64 (aarch64)** e **x86_64**, as duas testadas desde a Etapa 0 | ARM64 é o processador de celulares e TV boxes. x86_64 cobre mini PCs usados como TV box, tablets Intel/AMD e emuladores. |
-| Edições | **Móvel**, **TV**, **Desktop**, **Tablet** e **Relógio** sobre o mesmo núcleo | O Desktop é o mais completo (desenvolver, criar, servidores, construir apps para os outros). Os outros são leves e práticos. Móvel e TV vêm primeiro. |
+| Edições | **Desktop**, **Móvel**, **TV**, **Tablet**, **Relógio** e **Servidor** sobre o mesmo núcleo | O Desktop é o mais completo (desenvolver, criar, construir apps para os outros) e vem primeiro, depois Móvel e TV. O Servidor é o Desktop sem interface gráfica, para VPS e nuvem. Os outros são leves e práticos. |
 | Integração | **Arquipélago** | Aparelhos do mesmo usuário compartilham área de transferência, notificações, arquivos e apps, direto pela rede local. |
 | Tipo de núcleo | **Monolítico modular**, com drivers grandes (GPU, Wi-Fi) como processos isolados | Caminho mais curto até um terminal, sem deixar um driver de GPU derrubar o sistema. Drivers carregados conforme o hardware, de ARM a Intel e AMD. |
 | Linguagem | **Rust** (com um mínimo de assembly) | Evita a maior parte dos erros de memória que causam falhas de segurança em núcleos escritos em C. |
@@ -33,7 +33,7 @@ O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 4. [Gerenciador de pacotes upa](docs/04-pacotes.md): formato, dependências, assinatura e repositório.
 5. [Segurança](docs/05-seguranca.md): usuários, permissões, proteção do núcleo e atualizações.
 6. [Etapas](docs/06-etapas.md): o roteiro, com um marco testável em cada etapa.
-7. [Plataformas](docs/07-plataformas.md): as edições (celular, TV, computador, tablet, relógio), o que cada uma exige, hardware alvo, tela, entrada, energia, apps e a integração entre aparelhos.
+7. [Plataformas](docs/07-plataformas.md): as edições (computador, celular, TV, tablet, relógio e servidor), o que cada uma exige, hardware alvo, tela, entrada, energia, apps e a integração entre aparelhos.
 8. [Núcleo para qualquer hardware](docs/08-nucleo-e-drivers.md): drivers, ARM, Intel, AMD e o tamanho real do trabalho com GPUs.
 9. [Processos e chamadas de sistema](docs/09-processos.md): como um programa roda, a memória de cada processo, o agendador e as chamadas.
 10. [Arquivos em memória, o farol e o shell](docs/10-arquivos-e-shell.md): os sistemas de arquivos, descritores e canais, o `farol`, o `mare` e os comandos.

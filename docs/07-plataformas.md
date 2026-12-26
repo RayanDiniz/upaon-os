@@ -34,9 +34,10 @@ O Upaon é **um núcleo do qual se monta um sistema completo, com interface grá
 | **Móvel** (smartphone) | Leve e prática: comunicação, fotos, apps do dia a dia | Tela pequena em pé, tela inicial com ícones, barra de status, rotação | Toque com vários dedos, botões, teclado na tela | Bateria, suspensão agressiva | Sensores, vibração, modem (avançado), câmera |
 | **TV** | Leve e prática: assistir, ouvir, jogos simples | Tela grande vista de longe (10 pés), navegação por foco | Controle remoto (HDMI-CEC, infravermelho, Bluetooth) | Modo de espera | Som pelo HDMI, decodificação de vídeo por hardware |
 | **Tablet** | Prática, com mais espaço: leitura, desenho, estudo | Tela grande de toque, duas janelas lado a lado, rotação | Toque, caneta, teclado acoplável | Bateria, suspensão | Reusa quase tudo da Móvel, com layout de tela grande |
+| **Servidor** (VPS, nuvem, máquina de servidor) | Sem interface gráfica: sites, bancos de dados e APIs ligados o tempo todo | Nenhuma tela; console serial e SSH | Teclado só no console; o resto pela rede | Sempre ligado; reinicia sozinho o que cair | Drivers de VPS e nuvem (virtio), NVMe, vários processadores, firewall |
 | **Relógio** | A mais leve: hora, notificações, saúde, atalhos para o celular | Tela muito pequena (redonda ou quadrada), mostradores, notificações | Toque, coroa ou botões | Bateria minúscula: tela sempre ligada em modo econômico, quase tudo dormindo | Sensores de saúde, Bluetooth com o celular |
 
-O Desktop é a edição completa, onde se trabalha e se cria, inclusive os apps das outras edições. Celular, TV, tablet e relógio são leves e eficientes: só o necessário fica ligado, e o núcleo de cada uma é compilado sem o que ela não usa (seção 8.1).
+O Desktop é a edição completa, onde se trabalha e se cria, inclusive os apps das outras edições. O Servidor é o Desktop sem a interface gráfica, feito para ficar ligado servindo pela rede (Etapa 22). Celular, TV, tablet e relógio são leves e eficientes: só o necessário fica ligado, e o núcleo de cada uma é compilado sem o que ela não usa (seção 8.1).
 
 ### Desktop: a mais completa e a mais difícil
 
@@ -213,5 +214,6 @@ Cada edição tem a sua imagem para baixar e testar, publicada pelo GitHub Actio
 | TV no Raspberry Pi 4 ou 5 | Cartão SD | `upaon-tv-raspberrypi.img.xz` | Etapa 14 |
 | Tablet no PineTab 2 | Cartão microSD | `upaon-tablet-pinetab2.img.xz` | Etapa 16 |
 | Relógio | QEMU com tela pequena | `upaon-relogio-qemu-aarch64.iso` | Etapa 17 |
+| Servidor | VPS, nuvem e máquinas virtuais, sem tela | `upaon-servidor-x86_64.iso` e `upaon-servidor-aarch64.img.xz` | Etapa 22 |
 
 As imagens de teste vêm com a conta `upaon` (senha `upaon`), como hoje. As imagens que não são de teste não trazem a autoridade de certificados de desenvolvimento nem as chaves de desenvolvimento.
