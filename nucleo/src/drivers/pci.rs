@@ -1,8 +1,10 @@
-//! Barramento PCI: lista as funções do barramento 0 e lê os registros que
-//! os drivers precisam (endereços das janelas de memória e capacidades).
+//! Barramento PCI: lista as funções do barramento 0 e dos que ficam atrás
+//! das pontes (as portas PCI Express de um PC, Etapa 11) e lê os registros
+//! que os drivers precisam (endereços das janelas de memória e
+//! capacidades).
 //!
-//! O firmware (UEFI) já distribuiu os endereços das janelas; o Upaon só lê.
-//! Pontes para outros barramentos ficam para quando um aparelho precisar.
+//! O firmware (UEFI) já distribuiu os endereços das janelas e os números
+//! dos barramentos; o Upaon só lê.
 
 use alloc::vec::Vec;
 use core::fmt;
@@ -86,33 +88,49 @@ impl Funcao {
     }
 }
 
-/// As funções do barramento 0.
+/// As funções de todos os barramentos: o 0 e os que ficam atrás das pontes
+/// PCI (nos PCs, as portas PCI Express onde ficam o NVMe e o USB).
 pub fn funcoes() -> Vec<Funcao> {
     let mut lista = Vec::new();
     if !pci::tem_pci() {
         return lista;
     }
+    let mut visitados = [false; 256];
+    procurar(0, &mut lista, &mut visitados);
+    lista
+}
+
+fn procurar(barramento: u8, lista: &mut Vec<Funcao>, visitados: &mut [bool; 256]) {
+    if core::mem::replace(&mut visitados[barramento as usize], true) {
+        return;
+    }
     for dispositivo in 0..32 {
         for funcao in 0..8 {
-            let id = pci::ler32(0, dispositivo, funcao, 0);
+            let id = pci::ler32(barramento, dispositivo, funcao, 0);
             if id & 0xffff == 0xffff {
                 if funcao == 0 {
                     break;
                 }
                 continue;
             }
+            let cabecalho = (pci::ler32(barramento, dispositivo, funcao, 0x0c) >> 16) as u8;
             lista.push(Funcao {
-                barramento: 0,
+                barramento,
                 dispositivo,
                 funcao,
                 fabricante: id as u16,
                 id: (id >> 16) as u16,
             });
-            let cabecalho = (pci::ler32(0, dispositivo, 0, 0x0c) >> 16) as u8;
+            // Cabeçalho do tipo 1: uma ponte, com outro barramento atrás.
+            if cabecalho & 0x7f == 1 {
+                let secundario = (pci::ler32(barramento, dispositivo, funcao, 0x18) >> 8) as u8;
+                if secundario != 0 {
+                    procurar(secundario, lista, visitados);
+                }
+            }
             if funcao == 0 && cabecalho & 0x80 == 0 {
                 break; // não tem várias funções
             }
         }
     }
-    lista
 }

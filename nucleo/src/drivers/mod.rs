@@ -2,10 +2,11 @@
 //! virtio do QEMU (Etapa 5), a placa de rede virtio (Etapa 6), a fonte de
 //! entropia virtio (Etapa 9), a placa de vídeo, o teclado e o toque
 //! virtio (Etapa 10) e, para os PCs e o VirtualBox, os discos SATA (AHCI)
-//! e a placa de rede Intel PRO/1000 (Etapa 11).
+//! e NVMe, e a placa de rede Intel PRO/1000 (Etapa 11).
 
 mod ahci;
 mod e1000;
+mod nvme;
 pub mod pci;
 mod virtio;
 mod virtio_blk;
@@ -26,6 +27,12 @@ pub fn iniciar() {
             match virtio_blk::ligar(&funcao) {
                 Ok(disco) => registrar_disco(disco, "virtio"),
                 Err(e) => crate::logln!("Aviso: o disco virtio em {funcao} não ligou: {e}"),
+            }
+        }
+        if nvme::reconhece(&funcao) {
+            match nvme::ligar(&funcao) {
+                Ok(disco) => registrar_disco(disco, "NVMe"),
+                Err(e) => crate::logln!("Aviso: o disco NVMe em {funcao} não ligou: {e}"),
             }
         }
         if ahci::reconhece(&funcao) {
