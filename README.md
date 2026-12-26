@@ -4,7 +4,7 @@
 
 # Upaon
 
-Upaon é o sistema operacional da ZinidTech, escrito do zero: **um núcleo do qual se monta um sistema completo, com interface gráfica, para cada plataforma**, começando pelo computador (Desktop) e depois smartphone, smart TV, tablet, relógio e servidor. Não é Linux, não é Android e não usa o núcleo de nenhum dos dois.
+Upaon é o sistema operacional da ZinidTech, escrito do zero: **um núcleo do qual se monta um sistema completo, com interface gráfica, para cada plataforma**, começando pelo computador (Desktop) e depois smartphone, tablet, smart TV, relógio e servidor. Não é Linux, não é Android e não usa o núcleo de nenhum dos dois.
 
 O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 
@@ -15,13 +15,13 @@ O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 | Decisão | Escolha | Por quê |
 |---|---|---|
 | Arquiteturas | **ARM64 (aarch64)** e **x86_64**, as duas testadas desde a Etapa 0 | x86_64 é o processador dos PCs e notebooks, onde o Desktop começa, e dos servidores. ARM64 é o de celulares, tablets e TV boxes. |
-| Edições | **Desktop**, **Móvel**, **TV**, **Tablet**, **Relógio** e **Servidor** sobre o mesmo núcleo | O Desktop é o mais completo (desenvolver, criar, construir apps para os outros) e vem primeiro, depois Móvel e TV. O Servidor é o Desktop sem interface gráfica, para VPS e nuvem. Os outros são leves e práticos. |
+| Edições | **Desktop**, **Móvel**, **Tablet**, **TV**, **Relógio** e **Servidor** sobre o mesmo núcleo | O Desktop é o mais completo (desenvolver, criar, construir apps para os outros) e vem primeiro, depois Móvel, Tablet e TV. O Servidor é o Desktop sem interface gráfica, para VPS e nuvem. Os outros são leves e práticos. |
 | Integração | **Arquipélago** | Aparelhos do mesmo usuário compartilham área de transferência, notificações, arquivos e apps, direto pela rede local. |
 | Tipo de núcleo | **Monolítico modular**, com drivers grandes (GPU, Wi-Fi) como processos isolados | Caminho mais curto até um terminal, sem deixar um driver de GPU derrubar o sistema. Drivers carregados conforme o hardware, de ARM a Intel e AMD. |
 | Linguagem | **Rust** (com um mínimo de assembly) | Evita a maior parte dos erros de memória que causam falhas de segurança em núcleos escritos em C. |
 | Carregador de boot | **arranque**, próprio, em Rust (o Limine fica como reserva) | Programa UEFI para aarch64 e x86_64, que o QEMU, os PCs, o Raspberry Pi, as TV boxes e o PinePhone oferecem (direto ou pelo U-Boot). Menu das gerações, núcleo assinado e volta sozinha. |
 | Formato de programas | **ELF64** | Formato aberto e bem documentado. As ferramentas de Rust já geram. |
-| Interface | **Linha de comando primeiro, depois gráfica** | O terminal é a base de desenvolvimento. Depois vêm o compositor, a área de trabalho do Desktop, a interface de toque e a de TV. |
+| Interface | **Linha de comando primeiro, depois gráfica** | O terminal é a base de desenvolvimento. Depois vêm o compositor, a área de trabalho do Desktop, a interface de toque do celular e do tablet, e a de TV. |
 | Pacotes | **upa**, com pacotes `.upa` assinados | Instalação atômica, com volta para a versão anterior em um comando. |
 | Repositório de pacotes | **Este mesmo repositório no GitHub** | Receitas aqui, pacotes nos Releases, índice no GitHub Pages. Sem custo de servidor no começo. |
 
@@ -33,7 +33,7 @@ O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 4. [Gerenciador de pacotes upa](docs/04-pacotes.md): formato, dependências, assinatura e repositório.
 5. [Segurança](docs/05-seguranca.md): usuários, permissões, proteção do núcleo e atualizações.
 6. [Etapas](docs/06-etapas.md): o roteiro, com um marco testável em cada etapa.
-7. [Plataformas](docs/07-plataformas.md): as edições (computador, celular, TV, tablet, relógio e servidor), o que cada uma exige, hardware alvo, tela, entrada, energia, apps e a integração entre aparelhos.
+7. [Plataformas](docs/07-plataformas.md): as edições (computador, celular, tablet, TV, relógio e servidor), o que cada uma exige, hardware alvo, tela, entrada, energia, apps e a integração entre aparelhos.
 8. [Núcleo para qualquer hardware](docs/08-nucleo-e-drivers.md): drivers, ARM, Intel, AMD e o tamanho real do trabalho com GPUs.
 9. [Processos e chamadas de sistema](docs/09-processos.md): como um programa roda, a memória de cada processo, o agendador e as chamadas.
 10. [Arquivos em memória, o farol e o shell](docs/10-arquivos-e-shell.md): os sistemas de arquivos, descritores e canais, o `farol`, o `mare` e os comandos.

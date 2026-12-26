@@ -2,7 +2,7 @@
 
 Cada etapa termina com um marco que dá para testar, nas duas arquiteturas (aarch64 e x86_64). Os testes rodam no QEMU sem janela, dentro do GitHub Actions, lendo o que o sistema escreve na serial. Uma etapa só começa depois da anterior aprovada.
 
-As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas as edições. As etapas 10 a 14 trazem a parte gráfica e as edições na ordem decidida em 25/12/2026: primeiro a Desktop, no computador (Etapas 11 e 12), depois a Móvel, no celular (Etapa 13), e depois a TV (Etapa 14). As etapas 15 a 17 trazem os apps de terceiros e as edições Tablet e Relógio, e as 18 a 21 a integração, a aceleração gráfica e o Desktop como estação de desenvolvimento e de criação (vídeo, jogos e office).
+As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas as edições. As etapas 10 a 16 trazem a parte gráfica e as edições na ordem decidida pelo Rayan: primeiro a Desktop, no computador (Etapas 11 e 12), depois a Móvel, no celular (Etapa 13), o Tablet (Etapa 14), os apps de terceiros e a loja (Etapa 15) e a TV (Etapa 16). A Etapa 17 traz o Relógio, e as 18 a 21 a integração, a aceleração gráfica e o Desktop como estação de desenvolvimento e de criação (vídeo, jogos e office).
 
 ## Etapa 0 — Ambiente
 
@@ -235,15 +235,12 @@ Ficou para depois:
 - Imagem para baixar: `upaon-movel-pinephone.img.xz`, para cartão microSD.
 - **Marco:** o PinePhone liga no Upaon, abre apps pelo toque, mostra a bateria e acorda pelo botão depois de suspender.
 
-## Etapa 14 — Edição Upaon TV
+## Etapa 14 — Edição Upaon Tablet
 
-- Raspberry Pi 4 ou 5 ligado na TV: boot UEFI, imagem para cartão SD, tela HDMI e USB.
-- Interface de 10 pés: fileiras de apps, navegação por foco, OK, Voltar e Início.
-- Controle remoto por HDMI-CEC (o controle da própria TV), infravermelho e Bluetooth.
-- Som pelo HDMI e um tocador de vídeo (primeiro decodificando no processador; depois por hardware).
-- Modo de espera.
-- Imagem para baixar: `upaon-tv-raspberrypi.img.xz`, para cartão SD.
-- **Marco:** o controle remoto da TV navega pela interface do Upaon no Raspberry Pi, abre um app e toca um vídeo com som.
+- Interface da Móvel com layout de tela grande e dois apps lado a lado. Vem logo depois da Móvel porque reaproveita quase tudo dela, e o PineTab 2 usa peças parecidas com as do PinePhone.
+- Caneta e teclado acoplável.
+- Imagem para baixar: `upaon-tablet-pinetab2.img.xz`, para cartão microSD.
+- **Marco:** no QEMU com tela grande de toque, e depois num PineTab 2, dois apps rodam lado a lado e a tela gira.
 
 ## Etapa 15 — Apps de terceiros
 
@@ -259,11 +256,15 @@ Este é o caminho dos apps próprios do Upaon. O outro caminho, rodar programas 
   - o GitHub Actions recompila e publica os apps da ZinidTech quando uma biblioteca é corrigida.
 - **Marco:** um app feito fora do repositório principal é publicado, instalado pela loja no QEMU, pede permissão de rede e funciona só depois do sim. Quando o repositório marca uma biblioteca desse app como grave, o `upa atualizar` tira dele a internet e avisa; a versão recompilada devolve a internet.
 
-## Etapa 16 — Edição Upaon Tablet
+## Etapa 16 — Edição Upaon TV
 
-- Interface da Móvel com layout de tela grande e dois apps lado a lado.
-- Caneta e teclado acoplável.
-- **Marco:** no QEMU com tela grande de toque, e depois num PineTab 2, dois apps rodam lado a lado e a tela gira.
+- Raspberry Pi 4 ou 5 ligado na TV: boot UEFI, imagem para cartão SD, tela HDMI e USB.
+- Interface de 10 pés: fileiras de apps, navegação por foco, OK, Voltar e Início.
+- Controle remoto por HDMI-CEC (o controle da própria TV), infravermelho e Bluetooth.
+- Som pelo HDMI e um tocador de vídeo (primeiro decodificando no processador; depois por hardware).
+- Modo de espera.
+- Imagem para baixar: `upaon-tv-raspberrypi.img.xz`, para cartão SD.
+- **Marco:** o controle remoto da TV navega pela interface do Upaon no Raspberry Pi, abre um app e toca um vídeo com som.
 
 ## Etapa 17 — Edição Upaon Relógio
 
@@ -309,7 +310,7 @@ O Desktop é a edição mais completa (seção 7.1 das [plataformas](07-platafor
 
 ## Etapa 22 — Edição Upaon Servidor
 
-Uma edição a mais, com o mesmo núcleo e sem interface gráfica nem `vitral`, para VPS, nuvem e máquinas de servidor (decidido em 26/12/2026). Fica depois da Etapa 21 porque as tecnologias de servidor chegam primeiro pela camada que imita o Linux. Ela também usa as máquinas reais da Etapa 11 (vários processadores, NVMe) e a atualização pela internet da Etapa 9. A ordem Desktop, Móvel e TV não muda.
+Uma edição a mais, com o mesmo núcleo e sem interface gráfica nem `vitral`, para VPS, nuvem e máquinas de servidor (decidido em 26/12/2026). Fica depois da Etapa 21 porque as tecnologias de servidor chegam primeiro pela camada que imita o Linux. Ela também usa as máquinas reais da Etapa 11 (vários processadores, NVMe) e a atualização pela internet da Etapa 9. A ordem Desktop, Móvel, Tablet e TV não muda.
 
 - Acesso e serviços:
   - SSH de verdade (servidor e cliente), no lugar do `ponte shell`;
@@ -327,6 +328,8 @@ Mini PC x86_64 na TV, TV box Amlogic, Wi-Fi e Bluetooth nos aparelhos reais, câ
 ## Decisões em aberto
 
 (Decidido em 26/12/2026: a camada que imita o Linux na Etapa 21 traduz as chamadas de sistema do Linux para as do Upaon com código escrito do zero em Rust, sem código do núcleo do Linux, e pode ficar com o código fechado. As bibliotecas que os programas esperam, como a musl ou a glibc e a Mesa, são reaproveitadas como são, seguindo as licenças delas. Ver a seção 7.1 das [plataformas](07-plataformas.md#como-é-feita-a-camada-que-imita-o-linux).)
+
+(Decidido em 26/12/2026: o Tablet vem antes da TV. A ordem das edições fica Desktop (Etapas 11 e 12), Móvel (13), Tablet (14), TV (16) e Relógio (17); os apps de terceiros e a loja continuam na Etapa 15.)
 
 (Decidido em 26/12/2026: o Upaon terá uma edição Servidor, sem interface gráfica, com SSH, gerenciador de serviços, firewall e as tecnologias de servidor pela camada que imita o Linux. Entra como Etapa 22, depois da camada da Etapa 21.)
 
