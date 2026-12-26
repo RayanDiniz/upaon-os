@@ -248,7 +248,7 @@ pub fn reiniciar() -> Erro {
     Erro::de_codigo(unsafe { bruto::chamada0(chamada::REINICIAR) })
 }
 
-/// Nome e versão do sistema, como "Upaon 0.0.1 (aarch64)".
+/// Nome e versão do sistema, como "Upaon 0.11.0 (aarch64)".
 pub fn info_sistema(espaco: &mut [u8]) -> Result<&str, Erro> {
     // SEGURANÇA: o núcleo só escreve até `espaco.len()` bytes em `espaco`.
     let n = resultado(unsafe {
