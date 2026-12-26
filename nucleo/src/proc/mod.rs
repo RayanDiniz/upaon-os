@@ -16,6 +16,16 @@
 //! processo 1 e vira "terminado", esperando o pai recolher o código de
 //! saída com `esperar`; só aí a memória e a pilha dele voltam para o
 //! sistema.
+//!
+//! Com vários processadores (Etapa 11), a fila é uma só e cada processador
+//! tem o próprio processo atual e um processo ocioso só dele (o 0 no
+//! primeiro). Um processo marca em que processador está (`rodando_em`) do
+//! momento em que é escolhido até a troca seguinte terminar, quando o
+//! processador já guardou o contexto dele (`terminar_troca`); só então
+//! outro processador pode escolhê-lo ou o pai pode recolhê-lo. Como um
+//! aviso (`acordar`) pode chegar de outro processador entre a conferência
+//! e o `bloquear`, quem bloqueia acorda sozinho depois de dois tiques e
+//! confere de novo.
 
 pub mod elf;
 pub mod initrd;
@@ -30,6 +40,7 @@ use core::fmt;
 use upaon_abi::memoria::{FIM_MAPAS, INICIO_MAPAS, MAXIMO_ARGUMENTOS, TAMANHO_PILHA, TOPO_PILHA};
 use upaon_abi::usuario::MAXIMO_GRUPOS;
 
+use crate::arq::MAX_CPUS;
 use crate::arquivos::Descritor;
 use crate::memoria::paginas::Tabela;
 use crate::memoria::pilhas::Pilha;
@@ -138,6 +149,11 @@ struct Processo {
     /// sai das tabelas antes de elas serem liberadas, sem voltar para a
     /// memória livre.
     emprestadas: Vec<Emprestada>,
+    /// O processador em que o processo roda, ou em que rodou até a troca
+    /// terminar de guardar o contexto dele.
+    rodando_em: Option<usize>,
+    /// Bloqueado com vários processadores: acorda sozinho neste tique.
+    prazo: Option<u64>,
 }
 
 /// Onde começa a faixa da memória emprestada de cada processo (a tela e a
@@ -168,7 +184,13 @@ fn liberar_espaco(mut espaco: Tabela, emprestadas: Vec<Emprestada>) {
 struct Agendador {
     processos: BTreeMap<Pid, Box<Processo>>,
     fila: VecDeque<Pid>,
-    atual: Pid,
+    /// O processo atual de cada processador.
+    atual: [Pid; MAX_CPUS],
+    /// O processo que cada processador deixou na última troca, até ela
+    /// terminar.
+    anterior: [Option<Pid>; MAX_CPUS],
+    /// O processo ocioso de cada processador (o 0 no primeiro).
+    ociosos: [Option<Pid>; MAX_CPUS],
     proximo_pid: Pid,
     /// Com o `farol` rodando, o processo 0 só roda quando ninguém mais pode.
     nucleo_ocioso: bool,
@@ -177,10 +199,26 @@ struct Agendador {
 static AGENDADOR: Trava<Agendador> = Trava::new(Agendador {
     processos: BTreeMap::new(),
     fila: VecDeque::new(),
-    atual: 0,
+    atual: [0; MAX_CPUS],
+    anterior: [None; MAX_CPUS],
+    ociosos: [None; MAX_CPUS],
     proximo_pid: 1,
     nucleo_ocioso: false,
 });
+
+impl Agendador {
+    /// O processo atual deste processador. Chamar com a trava pega (as
+    /// interrupções desligadas, então o código não muda de processador).
+    fn aqui(&self) -> Pid {
+        self.atual[arq::cpu_atual()]
+    }
+
+    /// Se é um processo do próprio núcleo (o 0 ou um ocioso), que não
+    /// bloqueia nem termina.
+    fn do_nucleo(&self, pid: Pid) -> bool {
+        pid == 0 || self.ociosos.contains(&Some(pid))
+    }
+}
 
 /// Registra o próprio núcleo como processo 0. Chamar uma vez, antes de
 /// ligar as interrupções.
@@ -203,8 +241,68 @@ pub fn iniciar() {
             credenciais: Credenciais::RAIZ,
             proximo_emprestado: INICIO_EMPRESTADAS,
             emprestadas: Vec::new(),
+            rodando_em: Some(0),
+            prazo: None,
         }),
     );
+    ag.ociosos[0] = Some(0);
+}
+
+/// Cria o processo ocioso do processador `cpu` (Etapa 11), com a pilha em
+/// que ele vai acordar. Chamado pelo primeiro processador antes de acordar
+/// o outro.
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))] // só os vários processadores do x86_64
+pub fn registrar_ocioso(cpu: usize, pilha: Pilha) {
+    let mut ag = AGENDADOR.pegar();
+    // Números do fim da faixa, para o `farol` continuar sendo o processo 1.
+    let pid = Pid::MAX - cpu as Pid;
+    ag.processos.insert(
+        pid,
+        Box::new(Processo {
+            pid,
+            pai: 0,
+            nome: alloc::format!("ocioso {cpu}"),
+            estado: Estado::Rodando,
+            espaco: None,
+            pilha: Some(pilha),
+            sp: 0,
+            motivo: None,
+            descritores: Vec::new(),
+            pasta: "/".to_string(),
+            proximo_mapa: 0,
+            credenciais: Credenciais::RAIZ,
+            proximo_emprestado: INICIO_EMPRESTADAS,
+            emprestadas: Vec::new(),
+            rodando_em: Some(cpu),
+            prazo: None,
+        }),
+    );
+    ag.ociosos[cpu] = Some(pid);
+    ag.atual[cpu] = pid;
+}
+
+/// O processador `cpu` não ligou: o processo ocioso dele sai.
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))] // só os vários processadores do x86_64
+pub fn esquecer_ocioso(cpu: usize) {
+    let processo = {
+        let mut ag = AGENDADOR.pegar();
+        let Some(pid) = ag.ociosos[cpu].take() else {
+            return;
+        };
+        ag.processos.remove(&pid)
+    };
+    drop(processo);
+}
+
+/// O laço do processo ocioso de um dos outros processadores: espera
+/// interrupções. Cada tique repassado pelo primeiro processador pode trocar
+/// para um processo pronto.
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))] // só os vários processadores do x86_64
+pub fn ocioso(_cpu: usize) -> ! {
+    loop {
+        arq::restaurar_interrupcoes(true);
+        arq::esperar_interrupcao();
+    }
 }
 
 /// Daqui em diante, o processo 0 só roda quando ninguém mais pode.
@@ -305,7 +403,7 @@ pub fn criar_de(programa: &[u8], partida: Partida) -> Result<Pid, ErroCriar> {
     let mut ag = AGENDADOR.pegar();
     let pid = ag.proximo_pid;
     ag.proximo_pid += 1;
-    let pai = ag.atual;
+    let pai = ag.aqui();
     ag.processos.insert(
         pid,
         Box::new(Processo {
@@ -323,6 +421,8 @@ pub fn criar_de(programa: &[u8], partida: Partida) -> Result<Pid, ErroCriar> {
             credenciais: partida.credenciais,
             proximo_emprestado: INICIO_EMPRESTADAS,
             emprestadas: Vec::new(),
+            rodando_em: None,
+            prazo: None,
         }),
     );
     ag.fila.push_back(pid);
@@ -366,7 +466,7 @@ fn carregar(
 pub fn credenciais() -> Credenciais {
     let ag = AGENDADOR.pegar();
     ag.processos
-        .get(&ag.atual)
+        .get(&ag.aqui())
         .map(|p| p.credenciais)
         .unwrap_or(Credenciais::RAIZ)
 }
@@ -374,7 +474,7 @@ pub fn credenciais() -> Credenciais {
 /// Troca o dono do processo atual.
 pub fn trocar_credenciais(credenciais: Credenciais) {
     let mut ag = AGENDADOR.pegar();
-    let atual = ag.atual;
+    let atual = ag.aqui();
     if let Some(p) = ag.processos.get_mut(&atual) {
         p.credenciais = credenciais;
     }
@@ -391,14 +491,14 @@ pub fn usuario_de(pid: Pid) -> Option<u32> {
 
 /// Número do processo que está rodando.
 pub fn atual() -> Pid {
-    AGENDADOR.pegar().atual
+    AGENDADOR.pegar().aqui()
 }
 
 /// Roda `f` com o espaço de endereços do processo atual (`None` no
 /// processo 0). As interrupções ficam desligadas enquanto isso.
 pub fn com_espaco_atual<R>(f: impl FnOnce(Option<&Tabela>) -> R) -> R {
     let ag = AGENDADOR.pegar();
-    let processo = &ag.processos[&ag.atual];
+    let processo = &ag.processos[&ag.aqui()];
     f(processo.espaco.as_ref())
 }
 
@@ -410,7 +510,7 @@ pub fn mapear(tamanho: u64) -> Option<u64> {
         return None;
     }
     let mut ag = AGENDADOR.pegar();
-    let atual = ag.atual;
+    let atual = ag.aqui();
     let processo = ag.processos.get_mut(&atual)?;
     let inicio = processo.proximo_mapa;
     let fim = inicio.checked_add(paginas * TAMANHO_PAGINA)?;
@@ -444,7 +544,7 @@ pub fn mapear_emprestadas(
         return None;
     }
     let mut ag = AGENDADOR.pegar();
-    let atual = ag.atual;
+    let atual = ag.aqui();
     let processo = ag.processos.get_mut(&atual)?;
     let inicio = processo.proximo_emprestado;
     let fim = inicio.checked_add(paginas.len() as u64 * TAMANHO_PAGINA)?;
@@ -478,13 +578,13 @@ pub fn mapear_emprestadas(
 /// O descritor `numero` do processo atual.
 pub fn descritor(numero: usize) -> Option<Descritor> {
     let ag = AGENDADOR.pegar();
-    ag.processos[&ag.atual].descritores.get(numero)?.clone()
+    ag.processos[&ag.aqui()].descritores.get(numero)?.clone()
 }
 
 /// Guarda um descritor no primeiro número livre do processo atual.
 pub fn instalar_descritor(descritor: Descritor) -> usize {
     let mut ag = AGENDADOR.pegar();
-    let atual = ag.atual;
+    let atual = ag.aqui();
     let lista = &mut ag
         .processos
         .get_mut(&atual)
@@ -515,7 +615,7 @@ pub fn trocar_descritor(
         return Err(());
     }
     let mut ag = AGENDADOR.pegar();
-    let atual = ag.atual;
+    let atual = ag.aqui();
     let lista = &mut ag
         .processos
         .get_mut(&atual)
@@ -530,12 +630,12 @@ pub fn trocar_descritor(
 /// Pasta atual do processo atual.
 pub fn pasta_atual() -> String {
     let ag = AGENDADOR.pegar();
-    ag.processos[&ag.atual].pasta.clone()
+    ag.processos[&ag.aqui()].pasta.clone()
 }
 
 pub fn mudar_pasta(pasta: String) {
     let mut ag = AGENDADOR.pegar();
-    let atual = ag.atual;
+    let atual = ag.aqui();
     if let Some(p) = ag.processos.get_mut(&atual) {
         p.pasta = pasta;
     }
@@ -544,15 +644,19 @@ pub fn mudar_pasta(pasta: String) {
 // ---- Agendador ----
 
 impl Agendador {
-    /// Acorda quem já dormiu o bastante.
+    /// Acorda quem já dormiu o bastante e quem bloqueou com prazo vencido.
     fn acordar_dorminhocos(&mut self) {
         let agora = tempo::tiques();
         let mut acordados = Vec::new();
         for processo in self.processos.values_mut() {
-            if let Estado::Dormindo(ate) = processo.estado
-                && agora >= ate
-            {
+            let venceu = match processo.estado {
+                Estado::Dormindo(ate) => agora >= ate,
+                Estado::Bloqueado(_) => processo.prazo.is_some_and(|p| agora >= p),
+                _ => false,
+            };
+            if venceu {
                 processo.estado = Estado::Pronto;
+                processo.prazo = None;
                 acordados.push(processo.pid);
             }
         }
@@ -563,34 +667,68 @@ impl Agendador {
         self.processos.get(&pid).map(|p| p.estado) == Some(Estado::Pronto)
     }
 
-    /// Escolhe o próximo processo. Devolve o que a troca precisa, ou
-    /// `None` se o atual continua.
+    /// Solta o processo que este processador deixou na última troca, que
+    /// já terminou: outro processador pode escolhê-lo, e o pai, recolhê-lo.
+    fn soltar_anterior(&mut self, cpu: usize) {
+        if let Some(anterior) = self.anterior[cpu].take()
+            && anterior != self.atual[cpu]
+            && let Some(p) = self.processos.get_mut(&anterior)
+            && p.rodando_em == Some(cpu)
+        {
+            p.rodando_em = None;
+        }
+    }
+
+    /// Escolhe o próximo processo deste processador. Devolve o que a troca
+    /// precisa, ou `None` se o atual continua.
     fn escolher(&mut self) -> Option<Troca> {
+        let cpu = arq::cpu_atual();
+        self.soltar_anterior(cpu);
         self.acordar_dorminhocos();
-        let atual = self.atual;
+        let atual = self.atual[cpu];
+        let ocioso = self.ociosos[cpu];
         if let Some(processo) = self.processos.get_mut(&atual)
             && processo.estado == Estado::Rodando
         {
             processo.estado = Estado::Pronto;
-            if !(atual == 0 && self.nucleo_ocioso) {
+            // O ocioso só entra na fila no primeiro processador, antes do
+            // `farol` (quando ele é o monitor).
+            let fica_de_fora = Some(atual) == ocioso && (cpu != 0 || self.nucleo_ocioso);
+            if !fica_de_fora {
                 self.fila.push_back(atual);
             }
         }
-        // A fila pode ter pids que já terminaram, dormem ou foram encerrados.
+        // A fila pode ter pids que já terminaram, dormem, foram encerrados
+        // ou ainda estão em outro processador (esses esperam a vez deles).
+        let mut adiados = Vec::new();
         let proximo = loop {
             match self.fila.pop_front() {
-                Some(pid) if self.pronto(pid) => break pid,
+                // O ocioso de outro processador (o 0, no modo monitor) só
+                // roda no dele.
+                Some(pid) if self.pronto(pid) && self.do_nucleo(pid) && Some(pid) != ocioso => {
+                    adiados.push(pid)
+                }
+                Some(pid) if self.pronto(pid) => match self.processos[&pid].rodando_em {
+                    Some(outro) if outro != cpu => adiados.push(pid),
+                    _ => break Some(pid),
+                },
                 Some(_) => continue,
-                // Ninguém pronto: roda o núcleo (ocioso ou monitor).
-                None if self.pronto(0) => break 0,
-                None => return None,
+                // Ninguém pronto: roda o ocioso deste processador.
+                None => break ocioso.filter(|&o| self.pronto(o)),
             }
         };
-        self.processos.get_mut(&proximo)?.estado = Estado::Rodando;
+        for pid in adiados.into_iter().rev() {
+            self.fila.push_front(pid);
+        }
+        let proximo = proximo?;
+        let novo = self.processos.get_mut(&proximo)?;
+        novo.estado = Estado::Rodando;
+        novo.rodando_em = Some(cpu);
         if proximo == atual {
             return None;
         }
-        self.atual = proximo;
+        self.atual[cpu] = proximo;
+        self.anterior[cpu] = Some(atual);
         let guardar_sp = &raw mut self.processos.get_mut(&atual)?.sp;
         let novo = &self.processos[&proximo];
         Some(Troca {
@@ -617,12 +755,10 @@ pub fn ceder() -> bool {
     let troca = AGENDADOR.pegar().escolher();
     let trocou = troca.is_some();
     if let Some(troca) = troca {
-        // SEGURANÇA: as interrupções estão desligadas e há um processador
-        // só, então nada muda o agendador entre soltar a trava e trocar. O
-        // espaço e a pilha do próximo processo existem até ele ser recolhido
-        // por `esperar`, o que só acontece com ele terminado e fora da vez.
-        // O processo de saída (mesmo terminado) só tem a pilha liberada
-        // depois, por quem o recolher.
+        // SEGURANÇA: as interrupções estão desligadas. O processo que sai e
+        // o que entra estão marcados neste processador (`rodando_em`), então
+        // nenhum outro os escolhe e nenhum pai os recolhe até a troca
+        // terminar (`terminar_troca`): o espaço e as pilhas existem.
         unsafe {
             memoria::ativar_espaco(troca.espaco.map(|t| &*t));
             if let Some(topo) = troca.topo_pilha {
@@ -630,9 +766,19 @@ pub fn ceder() -> bool {
             }
             arq::contexto::trocar(troca.guardar_sp, troca.novo_sp);
         }
+        terminar_troca();
     }
     arq::restaurar_interrupcoes(interrupcoes);
     trocou
+}
+
+/// Logo depois de uma troca, já no processo que entrou: o processador
+/// guardou o contexto do que saiu, que fica livre para outro processador e
+/// para ser recolhido.
+pub fn terminar_troca() {
+    let mut ag = AGENDADOR.pegar();
+    let cpu = arq::cpu_atual();
+    ag.soltar_anterior(cpu);
 }
 
 /// Chamado a cada tique do relógio, já fora do tratamento da interrupção
@@ -642,7 +788,26 @@ pub fn tique() {
     crate::rede::sondar();
     crate::drivers::sondar_entrada();
     crate::tela::tique();
+    if arq::cpus_ligados() > 1 {
+        limpar_traducoes();
+    }
     ceder();
+}
+
+/// O tique repassado aos outros processadores (Etapa 11): só a troca de
+/// processo. Os dispositivos ficam com o primeiro.
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))] // só os vários processadores do x86_64
+pub fn tique_outro() {
+    limpar_traducoes();
+    ceder();
+}
+
+/// Com vários processadores, cada um joga fora as traduções de página a
+/// cada tique; as pilhas do núcleo liberadas só voltam a ser usadas depois
+/// que todos fizeram isso (`memoria::pilhas`).
+fn limpar_traducoes() {
+    arq::limpar_traducoes();
+    memoria::pilhas::traducoes_limpas(arq::cpu_atual());
 }
 
 /// Põe o processo atual para dormir por `tiques` tiques.
@@ -669,15 +834,21 @@ pub fn bloquear(evento: Evento) {
     arq::restaurar_interrupcoes(interrupcoes);
 }
 
-/// Muda o estado do processo atual (que não seja o 0). Diz se mudou.
+/// Muda o estado do processo atual (que não seja do núcleo). Diz se
+/// mudou.
 fn mudar_estado_atual(estado: Estado) -> bool {
     let mut ag = AGENDADOR.pegar();
-    let atual = ag.atual;
-    if atual == 0 {
+    let atual = ag.aqui();
+    if ag.do_nucleo(atual) {
         return false;
     }
+    // Com vários processadores, um aviso de outro pode ter chegado entre a
+    // conferência de quem chama e aqui: acorda sozinho e confere de novo.
+    let prazo = (matches!(estado, Estado::Bloqueado(_)) && arq::cpus_ligados() > 1)
+        .then(|| tempo::tiques() + 2);
     if let Some(processo) = ag.processos.get_mut(&atual) {
         processo.estado = estado;
+        processo.prazo = prazo;
     }
     true
 }
@@ -689,6 +860,7 @@ pub fn acordar(evento: Evento) {
     for processo in ag.processos.values_mut() {
         if processo.estado == Estado::Bloqueado(evento) {
             processo.estado = Estado::Pronto;
+            processo.prazo = None;
             acordados.push(processo.pid);
         }
     }
@@ -704,7 +876,11 @@ pub fn sair(codigo: i64) -> ! {
 /// memória que não é dele). Não volta. Se o erro foi no próprio núcleo,
 /// para tudo.
 pub fn encerrar_atual(motivo: &str) -> ! {
-    if atual() == 0 {
+    let do_nucleo = {
+        let ag = AGENDADOR.pegar();
+        ag.do_nucleo(ag.aqui())
+    };
+    if do_nucleo {
         panic!("o núcleo tentou encerrar a si mesmo: {motivo}");
     }
     terminar_atual(CODIGO_ENCERRADO, Some(motivo.to_string()))
@@ -765,8 +941,8 @@ fn terminar_atual(codigo: i64, motivo: Option<String>) -> ! {
     let _ = arq::desligar_interrupcoes_salvando();
     let (pid, descritores) = {
         let mut ag = AGENDADOR.pegar();
-        let atual = ag.atual;
-        assert!(atual != 0, "o processo 0 (núcleo) não termina");
+        let atual = ag.aqui();
+        assert!(!ag.do_nucleo(atual), "um processo do núcleo não termina");
         (
             atual,
             marcar_terminado(&mut ag, atual, codigo, motivo.clone()),
@@ -797,7 +973,7 @@ pub struct Fim {
 pub fn recolher(pid: Pid) -> Option<Fim> {
     let processo = {
         let mut ag = AGENDADOR.pegar();
-        let pai = ag.atual;
+        let pai = ag.aqui();
         let escolhido = ag
             .processos
             .values()
@@ -806,6 +982,8 @@ pub fn recolher(pid: Pid) -> Option<Fim> {
                     && p.pid != pai
                     && (pid == 0 || p.pid == pid)
                     && matches!(p.estado, Estado::Terminado(_))
+                    // Ainda no meio da última troca, noutro processador.
+                    && p.rodando_em.is_none()
             })?
             .pid;
         ag.processos.remove(&escolhido)?
@@ -840,7 +1018,7 @@ pub fn recolher(pid: Pid) -> Option<Fim> {
 /// esperando ser recolhido.
 pub fn tem_filho(pid: Pid) -> bool {
     let ag = AGENDADOR.pegar();
-    let pai = ag.atual;
+    let pai = ag.aqui();
     ag.processos
         .values()
         .any(|p| p.pai == pai && p.pid != pai && (pid == 0 || p.pid == pid))
@@ -866,8 +1044,11 @@ pub fn esperar(pid: Pid) -> Option<Fim> {
 /// Encerra o processo `pid`. Não encerra o 0 (núcleo) nem o 1 (`farol`).
 /// Se for o atual, não volta. Depois o pai recolhe com `esperar`.
 pub fn matar(pid: Pid, motivo: &str) -> bool {
-    if pid == 0 || (pid == PID_INICIAL && AGENDADOR.pegar().nucleo_ocioso) {
-        return false;
+    {
+        let ag = AGENDADOR.pegar();
+        if ag.do_nucleo(pid) || (pid == PID_INICIAL && ag.nucleo_ocioso) {
+            return false;
+        }
     }
     if pid == atual() {
         terminar_atual(CODIGO_ENCERRADO, Some(motivo.to_string()));
@@ -909,10 +1090,11 @@ pub struct Resumo {
 }
 
 pub fn listar() -> Vec<Resumo> {
-    AGENDADOR
-        .pegar()
-        .processos
+    let ag = AGENDADOR.pegar();
+    // Os ociosos dos outros processadores ficam de fora: são o núcleo.
+    ag.processos
         .values()
+        .filter(|p| p.pid == 0 || !ag.do_nucleo(p.pid))
         .map(|p| Resumo {
             pid: p.pid,
             pai: p.pai,

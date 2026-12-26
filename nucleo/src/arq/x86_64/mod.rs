@@ -3,6 +3,7 @@
 mod apic;
 mod chamada;
 pub mod contexto;
+mod cpus;
 mod gdt;
 mod idt;
 pub mod mmu;
@@ -72,6 +73,7 @@ pub fn iniciar_dispositivos() {
         crate::memoria::mapear_dispositivo(t.apic_local, 0x1000),
         Ordering::Relaxed,
     );
+    apic::definir_base(APIC.load(Ordering::Relaxed));
     ligar_modo_acpi(&t.energia);
 }
 
@@ -102,11 +104,11 @@ fn ligar_modo_acpi(energia: &crate::acpi::Energia) {
 /// sistema, o controlador de interrupções (8259), o relógio (PIT), o
 /// teclado e o mouse PS/2 e a recepção da serial.
 pub fn ligar_interrupcoes() {
-    gdt::carregar();
+    gdt::carregar(0);
     idt::carregar();
-    chamada::iniciar();
+    chamada::iniciar(0);
     pic::iniciar();
-    apic::passar_8259(APIC.load(Ordering::Relaxed) as u64);
+    apic::passar_8259();
     pic::iniciar_relogio(crate::tempo::TIQUES_POR_SEGUNDO as u32);
     teclado::iniciar();
     if teclado::tem_mouse() {
@@ -116,6 +118,32 @@ pub fn ligar_interrupcoes() {
     // SEGURANÇA: a tabela de interrupções e os controladores já estão
     // prontos para receber interrupções.
     unsafe { core::arch::asm!("sti", options(nomem, nostack)) };
+}
+
+pub use cpus::MAX_CPUS;
+
+/// O índice do processador que roda este código (0 é o primeiro).
+pub fn cpu_atual() -> usize {
+    cpus::atual()
+}
+
+/// Quantos processadores estão rodando.
+pub fn cpus_ligados() -> usize {
+    cpus::ligados()
+}
+
+/// Acorda os outros processadores (Etapa 11). Chamar depois de ligar as
+/// interrupções e de registrar o processo 0. Devolve quantos estão
+/// rodando, contando o primeiro.
+pub fn ligar_outros_processadores() -> usize {
+    let t = acpi();
+    cpus::ligar_outros(&t.ids_apic[..t.quantos_ids])
+}
+
+/// Joga fora as traduções de página guardadas neste processador, até as do
+/// núcleo.
+pub fn limpar_traducoes() {
+    mmu::limpar_traducoes();
 }
 
 const CR4_SMEP: u64 = 1 << 20;

@@ -118,8 +118,29 @@ pub fn iniciar(mapa: &[&Entry]) {
         quadros.marcar(pagina, true);
     }
     quadros.marcar(0, true);
+    // Uma página abaixo de 1 MiB para o trampolim que acorda os outros
+    // processadores (eles começam no modo de 16 bits).
+    if let Some(p) = (1..256).find(|&p| p < paginas && !quadros.ocupada(p)) {
+        quadros.marcar(p, true);
+        TRAMPOLIM.store(
+            p as u64 * TAMANHO_PAGINA,
+            core::sync::atomic::Ordering::Relaxed,
+        );
+    }
     quadros.livres = (0..paginas).filter(|&p| !quadros.ocupada(p)).count();
     *QUADROS.pegar() = Some(quadros);
+}
+
+static TRAMPOLIM: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// A página física abaixo de 1 MiB reservada para o trampolim dos outros
+/// processadores, se houve uma livre.
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))] // só os vários processadores do x86_64
+pub fn pagina_trampolim() -> Option<u64> {
+    match TRAMPOLIM.load(core::sync::atomic::Ordering::Relaxed) {
+        0 => None,
+        p => Some(p),
+    }
 }
 
 /// Reserva `n` páginas físicas seguidas e devolve o endereço da primeira.
