@@ -56,7 +56,7 @@ Uma GPU tem duas partes:
 2. **GPU virtual**: virtio-gpu no QEMU, primeiro 2D e depois 3D pelo próprio QEMU. Permite fazer o compositor e a `libtela` com aceleração antes de existir driver real. (Etapa 10)
 3. **Primeira GPU real com tela**: troca de resolução e vários monitores na Intel integrada e no VideoCore do Raspberry Pi. (Etapas 11, 12 e 14)
 4. **Aceleração 3D aproveitando o Mesa**: o Mesa é uma biblioteca aberta (licença MIT) que roda fora do núcleo e já foi levada para outros sistemas que não são Linux. O Upaon escreve a parte do núcleo (memória da GPU, envio de comandos, tela) e oferece ao Mesa a interface que ele espera. Assim o Upaon ganha Vulkan e OpenGL sem reescrever milhões de linhas de compiladores de shader. Ordem: Intel, AMD, Raspberry Pi (V3D), Mali. (Etapa 19)
-5. **Decodificação de vídeo por hardware**: para a TV e o celular, nos decodificadores do Amlogic, do Raspberry Pi e da Intel. (Etapas 14 e 19)
+5. **Decodificação de vídeo por hardware**: para a TV e o celular, nos decodificadores do Amlogic, do Raspberry Pi e da Intel. (Etapas 16 e 19)
 
 Escrever tudo do zero, inclusive a parte do Mesa, não é viável para uma pessoa. Reaproveitar o Mesa não faz do Upaon um Linux: o núcleo, os drivers do núcleo e o sistema continuam sendo do Upaon.
 
