@@ -17,9 +17,10 @@
 //! }
 //! ```
 //!
-//! O programa é ligado no endereço fixo `abi::memoria::INICIO_PROGRAMA`
+//! O programa é PIE, ligado a partir de `abi::memoria::INICIO_PROGRAMA`
 //! pelos scripts `programa-<arquitetura>.ld` desta pasta (o `build.rs` de
-//! cada programa passa o script ao linker).
+//! cada programa passa o script ao linker). O núcleo o carrega num lugar
+//! sorteado a cada execução (ASLR).
 
 #![no_std]
 // As funções `unsafe` explicam o que garantir numa seção "# Segurança",

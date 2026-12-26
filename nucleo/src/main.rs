@@ -172,6 +172,11 @@ extern "C" fn inicio() -> ! {
         },
         tela.as_slice(),
     );
+    // KASLR: o Limine sorteia onde o núcleo fica a cada boot.
+    logln!(
+        "Núcleo em {:#x} (endereço sorteado a cada boot)",
+        endereco.virtual_base()
+    );
     let resumo = memoria::resumo();
     logln!(
         "Memória: {} MiB, {} MiB livres; tabelas de páginas do Upaon em uso",

@@ -20,7 +20,7 @@ Segurança no Upaon vem em camadas: a linguagem, o núcleo, os usuários, os pac
 | PAC e BTI, onde o processador tiver | Dificultam ataques que desviam o fluxo do programa |
 | Páginas de guarda nas pilhas | Estouro de pilha vira erro, em vez de corromper memória vizinha |
 | Conferência de todo ponteiro vindo de chamada de sistema | Programa não engana o núcleo para ler ou escrever onde não devia |
-| Endereços aleatórios (ASLR e KASLR) | Ataques que dependem de saber onde o código está ficam difíceis (Etapa 9 em diante) |
+| Endereços aleatórios (ASLR e KASLR) | Ataques que dependem de saber onde o código está ficam difíceis (desde a Etapa 9; ver a [seção 13.5](13-usuarios.md#135-proteções-do-processador)) |
 
 ## 5.3 Usuários e permissões
 

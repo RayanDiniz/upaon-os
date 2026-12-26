@@ -2,12 +2,16 @@
 xtask = "run --quiet --package xtask --"
 ponte = "run --quiet --package ponte --"
 
-# O núcleo é carregado num endereço fixo (ver nucleo/linker-x86_64.ld).
+# O núcleo e os programas são PIE: o Limine sorteia onde o núcleo fica
+# (KASLR) e o núcleo sorteia onde cada programa fica (ASLR). O alvo do
+# x86_64 já liga como PIE; o do aarch64, não, e a biblioteca padrão dele vem
+# compilada sem PIC: o código do ARM já é relativo ao PC (ADRP), e os
+# ponteiros absolutos nas constantes viram relocações (`-z notext`).
 # A criptografia do `upa` e do TLS usa as versões sem SIMD (os alvos do
 # Upaon compilam sem SSE nem NEON): a curva do Ed25519, o AES, o GHASH
 # (polyval), o ChaCha20 e o Poly1305.
 [target.x86_64-unknown-none]
-rustflags = ["-C", "relocation-model=static", "--cfg", "curve25519_dalek_backend=\"serial\"", "--cfg", "aes_force_soft", "--cfg", "polyval_force_soft", "--cfg", "chacha20_force_soft", "--cfg", "poly1305_force_soft"]
+rustflags = ["-C", "relocation-model=pie", "--cfg", "curve25519_dalek_backend=\"serial\"", "--cfg", "aes_force_soft", "--cfg", "polyval_force_soft", "--cfg", "chacha20_force_soft", "--cfg", "poly1305_force_soft"]
 
 [target.aarch64-unknown-none-softfloat]
-rustflags = ["-C", "relocation-model=static", "--cfg", "curve25519_dalek_backend=\"serial\"", "--cfg", "aes_force_soft", "--cfg", "polyval_force_soft", "--cfg", "chacha20_force_soft", "--cfg", "poly1305_force_soft"]
+rustflags = ["-C", "relocation-model=pie", "-C", "link-arg=-pie", "-C", "link-arg=--no-dynamic-linker", "-C", "link-arg=-znotext", "--cfg", "curve25519_dalek_backend=\"serial\"", "--cfg", "aes_force_soft", "--cfg", "polyval_force_soft", "--cfg", "chacha20_force_soft", "--cfg", "poly1305_force_soft"]

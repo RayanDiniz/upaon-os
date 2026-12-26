@@ -94,6 +94,13 @@ O núcleo liga no boot o que o processador oferece e mostra o que ligou: `Prote�
 
 No QEMU, o `xtask` usa processadores que têm essas proteções: `qemu64,+smep,+smap` no x86_64 e o Cortex-A76 no ARM64 (o Cortex-A72 de antes não tem PAN). Num processador sem alguma delas, o núcleo liga as outras e segue.
 
+**Endereços sorteados (ASLR e KASLR), desde a Etapa 9.** Quem quer tomar conta de um programa por um erro de memória precisa saber onde estão o código e os dados. Por isso nada fica num endereço fixo:
+
+- **Programas (ASLR).** Os programas são compilados como PIE (`relocation-model=pie`; no aarch64 também `-pie` e `-z notext` no linker, porque a biblioteca padrão desse alvo vem sem PIC). A cada execução, o núcleo soma ao programa um deslocamento sorteado de até 64 GiB, em páginas inteiras (24 bits de sorte), e aplica as relocações `RELATIVE` de `.rela.dyn` pelo mapa direto, antes de o programa rodar. O que as relocações mudam (`.data.rel.ro`, `.got`) fica numa parte só de leitura. O topo da pilha (até 256 MiB abaixo do topo) e o começo da memória de `mapear` (até 1 TiB acima) também são sorteados. Os números vêm do sorteio do núcleo (seção 15.2).
+- **Núcleo (KASLR).** O núcleo também é PIE, e o Limine (`kaslr: yes`) escolhe um endereço sorteado na metade alta a cada boot e aplica as relocações antes de pular para ele. O núcleo já usava os símbolos e o endereço que o Limine informa, então nada mais mudou. O endereço aparece no boot: `Núcleo em 0xffffffff...`.
+- **Testes.** Um teste do núcleo carrega o `ola` três vezes e confere que ele vai para lugares diferentes. O `cargo xtask testar` confere que o núcleo fica em endereços diferentes na partida 1 e na partida 2.
+- **Ficou para depois:** sortear o mapa direto da memória física (`randomise_hhdm_base` do Limine), que hoje precisa caber antes da janela do heap do núcleo; e o KASLR no gerenciador de boot próprio, que vai fazer o que o Limine faz hoje.
+
 ## 13.6 Testes
 
 O marco da Etapa 7 está nas partidas 1 e 3 do `cargo xtask testar`:
@@ -107,4 +114,4 @@ O marco da Etapa 7 está nas partidas 1 e 3 do `cargo xtask testar`:
 - Contas próprias para os serviços do `farol` (hoje todos são da raiz) e capacidades, para dar a um programa só o poder que ele precisa.
 - O `ponte shell` sem criptografia: a senha passa aberta pela rede. Dentro do QEMU ela não sai do computador; para aparelhos de verdade, entra TLS na Etapa 9.
 - O bit "sticky" do `/temp` (cada um apagar só o que é seu), permissões padrão por conta (`umask`), e o nome da conta no prompt do `mare`.
-- PAC e BTI no ARM, e endereços aleatórios (ASLR e KASLR), na Etapa 9.
+- PAC e BTI no ARM. Os endereços aleatórios (ASLR e KASLR) chegaram na Etapa 9 (seção 13.5).
