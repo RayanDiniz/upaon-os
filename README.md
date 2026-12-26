@@ -86,6 +86,7 @@ O número sai na abertura do sistema e do gerenciador de boot. Cada versão ganh
 18. [O Upaon num PC e no VirtualBox](docs/18-pc-e-virtualbox.md): a tela do UEFI, o teclado e o mouse PS/2, o USB (teclado, mouse e toque), os discos SATA e NVMe, a rede Intel PRO/1000, a imagem do Desktop e o passo a passo para testar no VirtualBox.
 19. [Área de trabalho](docs/19-area-de-trabalho.md): as janelas, a barra de tarefas, o menu Início, os atalhos e o app `terminal`.
 20. [Som](docs/20-som.md): o driver do Intel HDA, `/disp/som` e o comando `som`.
+21. [Ilhas e Trilho](docs/21-ilhas-e-trilho.md): o modelo da área de trabalho da Etapa 12b, com as ilhas, o trilho, os tamanhos fixos, o movimento e a acessibilidade.
 
 ## Como compilar e rodar
 
@@ -115,7 +116,7 @@ Entre com o usuário `upaon` e a senha `upaon`. No prompt, experimente `ajuda`, 
 
 ## Próxima meta
 
-Etapa 13, a Edição Móvel: o PinePhone, o primeiro aparelho ARM de verdade. A bateria, a tampa e o brilho do notebook, e mais de um monitor, entram quando houver um notebook para testar. Detalhes nas [etapas](docs/06-etapas.md).
+Etapa 12b, o refinamento do Desktop com o modelo Ilhas e Trilho: janelas lado a lado num trilho, em tamanhos fixos, e áreas de trabalho por assunto ([documento 21](docs/21-ilhas-e-trilho.md)). Depois, a Etapa 13, a Edição Móvel: o PinePhone, o primeiro aparelho ARM de verdade. A bateria, a tampa e o brilho do notebook, e mais de um monitor, entram quando houver um notebook para testar. Detalhes nas [etapas](docs/06-etapas.md).
 
 ## Para estudar
 
