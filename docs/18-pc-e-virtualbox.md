@@ -10,12 +10,14 @@ Intel. A Etapa 11 traz esses drivers em partes:
 | 1 | Tela do UEFI, teclado e mouse PS/2, disco SATA (AHCI), rede Intel PRO/1000 e a imagem `upaon-desktop-x86_64.iso` | Feita em 26/12/2026 |
 | 2 | USB (xHCI) com teclado, mouse e telas de toque USB, discos NVMe e as pontes PCI Express | Feita em 26/12/2026 |
 | 3 | Vários processadores ao mesmo tempo (no x86_64) | Feita em 26/12/2026 |
-| 4 | Instalador: prepara um disco vazio e instala o Upaon nele, para ligar sem a imagem | Próxima |
+| 4 | Instalador: prepara um disco vazio e instala o Upaon nele, para ligar sem a imagem | Feita em 26/12/2026 |
 
 Com a parte 1, a imagem liga no VirtualBox com as configurações deste
 documento e abre a calculadora pelo mouse e pelo teclado. Com a parte 2,
 também pelo tablet USB do VirtualBox, que dispensa prender o mouse na
-janela, e pelos teclados, mouses e telas de toque USB de um PC.
+janela, e pelos teclados, mouses e telas de toque USB de um PC. Com a
+parte 4, o Upaon se instala no disco da máquina e passa a ligar por ele,
+guardando os arquivos entre um boot e outro.
 
 ## 18.1 Os drivers da parte 1
 
@@ -144,6 +146,46 @@ ACPI, até 16.
 O ARM continua com um processador só até o primeiro aparelho ARM de
 verdade (o PinePhone, Etapa 13), onde entram o PSCI e os outros núcleos.
 
+### O instalador (`sistema/instalar`, `libs/libformatar`)
+
+A imagem traz, na partição de boot, o `boot/instalacao.tar`: uma cópia da
+própria partição de boot (o gerenciador de boot, o núcleo, o initrd e as
+assinaturas) e o repositório local de pacotes. Ligando pela imagem, o
+gerenciador de boot entrega esse `tar` ao núcleo junto com o initrd, e ele
+aparece em `/info/instalacao`. Assim o instalador funciona mesmo quando o
+núcleo não lê o lugar de onde a imagem veio (o CD do VirtualBox, um
+pendrive USB).
+
+O núcleo ganhou duas coisas para isso:
+
+- **Partições GPT**: cada partição de um disco vira um disco também, com o
+  número dela (`disco0p1`, `disco0p2`...). O disco de dados pode ser uma
+  partição, achada pelo rótulo `upaon-dados` como antes.
+- **Discos em `/disp`**: `/disp/disco0` e as partições, só para a raiz,
+  para ler e escrever setores inteiros. Escrever num disco com uma
+  partição montada é recusado. Ao fechar um disco inteiro em que se
+  escreveu, o núcleo lê a tabela de partições de novo.
+
+`elevar instalar disco0` mostra o que tem no disco, pede para digitar
+`apagar disco0` e então:
+
+1. grava a tabela de partições GPT, com três partições:
+   - **boot** (256 MiB, FAT32), com o conteúdo da partição de boot da
+     imagem, que o UEFI do computador acha sozinho
+     (`EFI/BOOT/BOOTX64.EFI`);
+   - **upaon-pacotes** (128 MiB, ext2), o repositório local de pacotes;
+   - **upaon-dados** (o resto do disco, ext2), com usuários, configuração
+     e as gerações do sistema;
+2. formata as três (o FAT32 e o ext2 de qualquer tamanho saem da
+   `libformatar`, que o `e2fsck` e o crate `fatfs` conferem nos testes);
+3. copia os pacotes para o `upaon-pacotes`, pelo ext2 do núcleo.
+
+No primeiro boot pelo disco, o `farol` acha o disco de dados vazio e
+instala os pacotes essenciais do repositório, criando a geração 1, como no
+QEMU. Do boot seguinte em diante, o gerenciador de boot liga a geração do
+disco de dados, e o `upa atualizar` cria as próximas. O disco precisa ter
+pelo menos 1 GiB.
+
 ### A imagem do Desktop
 
 O `cargo xtask compilar` gera, além da `upaon-x86_64.iso`, uma cópia com o
@@ -172,8 +214,11 @@ ou AMD.
 4. Marque **Pular instalação desassistida**, se aparecer.
 5. Em **Hardware**: memória de **1024 MB** (512 MB é o mínimo), até
    **4 processadores** e marque **Habilitar EFI**.
-6. Em **Disco rígido**: **Não adicionar um disco rígido virtual**. O Upaon
-   ainda não formata discos sozinho (ver 18.3).
+6. Em **Disco rígido**: **Criar um disco rígido virtual agora**, com
+   **8 GB** ou mais (o mínimo é 1 GB), tipo **VDI**. O Upaon se instala
+   nele (ver "Instalar no disco", abaixo). Para só experimentar pela
+   imagem, sem instalar, escolha **Não adicionar um disco rígido
+   virtual**.
 7. **Finalizar**.
 
 ### Ajustar antes de ligar
@@ -210,15 +255,40 @@ Em **Configurações** da máquina:
 5. **Esc** fecha a calculadora e volta ao terminal. `desligar` desliga a
    máquina.
 
+### Instalar no disco
+
+1. Com a máquina ligada pela imagem, entre com `upaon` e a senha `upaon`.
+2. `instalar` lista os discos. O disco virtual do VirtualBox aparece como
+   `disco0`.
+3. `elevar instalar disco0`, a senha `upaon` e, quando ele pedir, digite
+   `apagar disco0`. Leva menos de um minuto.
+4. `desligar`. Em **Configurações > Armazenamento**, clique na imagem
+   (`upaon-desktop-x86_64.iso`) e, no ícone do disco à direita, escolha
+   **Remover disco da unidade virtual**.
+5. **Iniciar** de novo: o Upaon liga pelo disco. No primeiro boot, ele
+   instala os pacotes e cria a geração 1; os arquivos e as contas ficam
+   guardados entre um boot e outro.
+
+Se, em vez do menu do Upaon, aparecer uma tela de texto chamada **UEFI
+Interactive Shell**, o firmware não tentou o disco: digite `exit`, escolha
+**Boot Manager** e, na lista, o disco (**VBOX HARDDISK**). Em
+**Configurações > Sistema > Placa-mãe > Ordem de boot**, o **Disco rígido**
+precisa estar marcado (vem marcado).
+
 Se algo não funcionar, uma foto da tela do VirtualBox no momento do erro
 já ajuda a achar o problema.
 
 ## 18.3 O que ainda não funciona
 
-- **Guardar arquivos**: sem um disco com o sistema de arquivos ext2 de
-  rótulo `upaon-dados`, o Upaon roda direto da imagem, e os arquivos ficam
-  só na memória até desligar. O driver SATA já lê e escreve, mas o
-  instalador, que prepara um disco vazio, chega na parte 4.
+- **Guardar arquivos sem instalar**: ligado pela imagem, sem disco de
+  dados, os arquivos ficam só na memória até desligar. Instale num disco
+  (18.2) para guardar.
+- **Instalar ao lado de outro sistema**: o instalador usa o disco inteiro
+  e apaga o que houver nele. Dividir o disco com o Windows ou o Linux fica
+  para depois.
+- **Ler o pendrive ou o CD de onde a imagem ligou**: o núcleo ainda não
+  tem drivers de pendrive USB nem de leitor de CD. O instalador não
+  precisa deles (ver o instalador, em 18.1).
 - **Hubs USB, pendrives e outros aparelhos USB**: só teclados, mouses e
   telas de toque ligados direto nas portas do computador. Um monitor
   touchscreen com hub USB embutido ainda não funciona pelo USB.
@@ -234,7 +304,8 @@ imagem DD**, o balenaEtcher ou o `dd`) e ligada num PC com UEFI, com o
 Secure Boot desligado. A tela, o teclado de fábrica de muitos notebooks
 (que costuma ser PS/2) e, desde a parte 2, teclados, mouses e telas de
 toque USB ligados direto nas portas do PC funcionam. Discos SATA e NVMe
-aparecem no `discos`.
+aparecem no `discos`, e o `instalar` instala o Upaon num deles (o disco
+inteiro é apagado). Depois, é só tirar o pendrive.
 
 ## 18.5 Como os testes automáticos conferem
 
@@ -260,6 +331,16 @@ dados num NVMe e o controlador USB `qemu-xhci`:
 - a **2e**, com o teclado e o mouse USB: 7 + 8 com cliques do mouse. O
   mouse fica numa partida própria porque, com os dois ligados, o QEMU manda
   o clique para o tablet.
+
+E mais três para o instalador, com a ISO no leitor de CD e um disco SATA
+vazio de 1 GiB, como no VirtualBox:
+
+- a **2f** liga pela ISO, recusa instalar sem a confirmação e instala no
+  `disco0`;
+- a **2g** liga só pelo disco, sem a ISO: o núcleo acha as três
+  partições, o `farol` instala os pacotes e cria a geração 1;
+- a **2h** liga de novo, e o gerenciador de boot liga a geração 1 do
+  disco. No fim, o `e2fsck` confere as partições de pacotes e de dados.
 
 E o teste do núcleo "USB: lê o descritor do tablet (HID)" confere a leitura
 do descritor de relatório. Desde a parte 3, todas as partidas do x86_64

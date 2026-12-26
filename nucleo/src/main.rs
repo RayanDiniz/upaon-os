@@ -210,6 +210,17 @@ extern "C" fn inicio() -> ! {
         }
         None => logln!("Aviso: o carregador não entregou o initrd; não há programas."),
     }
+    // A imagem de instalação traz um segundo módulo, com o que o
+    // instalador grava no disco (Etapa 11).
+    if let Some(modulo) = MODULOS.get_response().and_then(|r| r.modules().get(1))
+        && modulo.path().to_bytes().ends_with(b"instalacao.tar")
+    {
+        let inicio = no_mapa_direto(modulo.addr() as u64) as *const u8;
+        // SEGURANÇA: como o initrd, na memória de módulos.
+        let dados = unsafe { core::slice::from_raw_parts(inicio, modulo.size() as usize) };
+        arquivos::infofs::INSTALACAO.definir(dados);
+        logln!("Instalação: {} KiB em /info/instalacao", dados.len() >> 10);
+    }
 
     arquivos::iniciar();
 

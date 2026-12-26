@@ -18,6 +18,7 @@ mod memoria_do_programa;
 
 use alloc::string::String;
 use alloc::sync::Arc;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt::Write;
 
@@ -30,6 +31,12 @@ use memoria_do_programa::{conferir, escrever_bytes, ler_bytes, ler_texto};
 
 /// Pedaço de bytes que passa pela pilha do núcleo de cada vez.
 const PEDACO: usize = 512;
+/// Pedaço de `ler` e `escrever` em arquivos e discos.
+const PEDACO_GRANDE: usize = 64 * 1024;
+
+fn nunca_espera(descritor: usize) -> bool {
+    proc::descritor(descritor).is_some_and(|d| d.pegar().nunca_espera())
+}
 
 /// Atende uma chamada de sistema e devolve a resposta para o programa.
 pub fn tratar(numero: usize, argumentos: [u64; 6]) -> isize {
@@ -155,10 +162,22 @@ fn escrever(descritor: usize, endereco: u64, tamanho: usize) -> Resposta {
     proc::descritor(descritor).ok_or(erro::DESCRITOR_INVALIDO)?;
     // Confere o pedido inteiro antes de escrever qualquer parte.
     conferir(endereco, tamanho, false)?;
+    // Arquivos e discos não esperam: vão em pedaços grandes, do heap. O
+    // resto (console, rede, canais) pode esperar, e o pedaço fica na pilha
+    // (ver `arquivos::aberto::ler`).
+    let mut grande = Vec::new();
+    if tamanho > PEDACO && nunca_espera(descritor) {
+        grande = vec![0u8; tamanho.min(PEDACO_GRANDE)];
+    }
+    let mut pequeno = [0u8; PEDACO];
+    let pedaco: &mut [u8] = if grande.is_empty() {
+        &mut pequeno
+    } else {
+        &mut grande
+    };
     let mut feito = 0;
     while feito < tamanho {
-        let n = PEDACO.min(tamanho - feito);
-        let mut pedaco = [0u8; PEDACO];
+        let n = pedaco.len().min(tamanho - feito);
         ler_bytes(endereco + feito as u64, &mut pedaco[..n])?;
         let mut dentro = 0;
         while dentro < n {
@@ -176,6 +195,12 @@ fn escrever(descritor: usize, endereco: u64, tamanho: usize) -> Resposta {
 fn ler(descritor: usize, endereco: u64, tamanho: usize) -> Resposta {
     proc::descritor(descritor).ok_or(erro::DESCRITOR_INVALIDO)?;
     conferir(endereco, tamanho, true)?;
+    if tamanho > PEDACO && nunca_espera(descritor) {
+        let mut pedaco = vec![0u8; tamanho.min(PEDACO_GRANDE)];
+        let lidos = arquivos::aberto::ler(descritor, &mut pedaco)?;
+        escrever_bytes(endereco, &pedaco[..lidos])?;
+        return Ok(lidos as isize);
+    }
     let mut pedaco = [0u8; PEDACO];
     let n = PEDACO.min(tamanho);
     let lidos = arquivos::aberto::ler(descritor, &mut pedaco[..n])?;

@@ -113,4 +113,10 @@ fn registrar_disco(disco: alloc::sync::Arc<dyn crate::hal::armazenamento::Disco>
         "Disco {nome}: {tipo}, {mib} MiB{}",
         if so_leitura { ", só leitura" } else { "" }
     );
+    let prefixo = alloc::format!("{nome}p");
+    for (particao, d) in crate::hal::armazenamento::listar() {
+        if particao.starts_with(&prefixo) {
+            crate::logln!("Disco {particao}: partição, {} MiB", d.setores() / 2048);
+        }
+    }
 }

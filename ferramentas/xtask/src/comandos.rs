@@ -35,6 +35,8 @@ pub fn testar(arqs: &[Arq]) -> Result<(), String> {
         "libupa",
         "--package",
         "upa-assinar",
+        "--package",
+        "libformatar",
     ]))?;
     // O ponte de verdade, que a partida da rede usa para abrir o shell.
     executar(cargo().args(["build", "--quiet", "--package", "ponte"]))?;
@@ -75,6 +77,8 @@ pub fn verificar() -> Result<(), String> {
         "upa-assinar",
         "--package",
         "libupa",
+        "--package",
+        "libformatar",
         "--all-features",
         "--tests",
         "--",

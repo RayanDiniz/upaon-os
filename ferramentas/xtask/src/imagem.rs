@@ -102,7 +102,43 @@ fn particao_efi(
         ("boot/limine/limine.conf", conf_limine.as_bytes().to_vec()),
     ];
     arquivos.extend(boot.iter().map(|(c, d)| (c.as_str(), d.clone())));
+    let instalacao = instalacao(arq, &arquivos)?;
+    arquivos.push(("boot/instalacao.tar", instalacao));
     crate::fat::criar(&arquivos)
+}
+
+/// O `tar` que o instalador grava no disco (Etapa 11): `esp/` com os
+/// arquivos da partição de boot (menos ele mesmo, e com o boot normal como
+/// padrão) e `repositorio/` com o repositório local de pacotes, que o
+/// `farol` do sistema instalado usa no primeiro boot.
+fn instalacao(arq: Arq, esp: &[(&str, Vec<u8>)]) -> Result<Vec<u8>, String> {
+    use crate::tar::Entrada;
+    let mut entradas = Vec::new();
+    for (caminho, dados) in esp {
+        let dados = if *caminho == "boot/arranque.toml" {
+            configuracao("upaon")
+        } else {
+            dados.clone()
+        };
+        entradas.push(Entrada::Arquivo(format!("esp/{caminho}"), dados, 0o644));
+    }
+    let pasta = caminhos::saida().join("pacotes").join(arq.to_string());
+    let mut nomes: Vec<_> = fs::read_dir(&pasta)
+        .map_err(|e| format!("lendo {}: {e}", pasta.display()))?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_file())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    nomes.sort();
+    for nome in nomes {
+        let dados = fs::read(pasta.join(&nome)).map_err(|e| format!("lendo {nome}: {e}"))?;
+        entradas.push(Entrada::Arquivo(
+            format!("repositorio/{arq}/{nome}"),
+            dados,
+            0o644,
+        ));
+    }
+    crate::tar::montar(&entradas)
 }
 
 /// Compila tudo e gera a imagem. Devolve o caminho da `upaon-<arq>.iso`.

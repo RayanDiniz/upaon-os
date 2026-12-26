@@ -65,6 +65,8 @@ pub struct Respostas<'a> {
     pub tela: Option<&'a Tela>,
     /// O initrd: endereço físico e tamanho.
     pub initrd: (u64, u64),
+    /// O `tar` de instalação, quando ligado da imagem (Etapa 11).
+    pub instalacao: Option<(u64, u64)>,
     pub linha_de_comando: &'a str,
     pub rsdp: Option<u64>,
     pub arvore: Option<u64>,
@@ -182,24 +184,33 @@ pub fn responder(nucleo: &Nucleo, r: &Respostas, arena: &mut Arena) -> Option<u6
                 None => continue,
             },
             MODULOS => {
-                let caminho = texto(arena, hhdm, "/boot/initrd.tar");
                 let vazio = texto(arena, hhdm, "");
-                let arquivo = arena.guardar(Arquivo {
-                    revisao: 0,
-                    endereco: alto(hhdm, r.initrd.0),
-                    tamanho: r.initrd.1,
-                    caminho,
-                    texto: vazio,
-                    tipo_midia: 0,
-                    _livre: 0,
-                    tftp_ip: 0,
-                    tftp_porta: 0,
-                    particao: 0,
-                    disco_mbr: 0,
-                    uuids: [0; 48],
-                });
-                let lista = arena.guardar(alto(hhdm, arquivo));
-                arena.guardar([0u64, 1, alto(hhdm, lista)])
+                let mut modulo = |caminho: &str, (endereco, tamanho): (u64, u64)| {
+                    let caminho = texto(arena, hhdm, caminho);
+                    let arquivo = arena.guardar(Arquivo {
+                        revisao: 0,
+                        endereco: alto(hhdm, endereco),
+                        tamanho,
+                        caminho,
+                        texto: vazio,
+                        tipo_midia: 0,
+                        _livre: 0,
+                        tftp_ip: 0,
+                        tftp_porta: 0,
+                        particao: 0,
+                        disco_mbr: 0,
+                        uuids: [0; 48],
+                    });
+                    alto(hhdm, arquivo)
+                };
+                let mut lista = [modulo("/boot/initrd.tar", r.initrd), 0];
+                let mut quantos = 1;
+                if let Some(instalacao) = r.instalacao {
+                    lista[1] = modulo("/boot/instalacao.tar", instalacao);
+                    quantos = 2;
+                }
+                let lista = arena.guardar(lista);
+                arena.guardar([0u64, quantos, alto(hhdm, lista)])
             }
             MAPA_MEMORIA => {
                 let resposta = arena.guardar([0u64, 0, 0]);

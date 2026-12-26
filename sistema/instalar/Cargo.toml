@@ -1,0 +1,15 @@
+[package]
+name = "instalar"
+description = "Instala o Upaon num disco vazio, para ligar sem o pendrive ou a imagem"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "instalar"
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../../libs/libupaon" }
+libformatar = { path = "../../libs/libformatar" }

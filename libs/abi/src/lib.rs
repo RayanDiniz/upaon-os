@@ -359,6 +359,8 @@ pub mod erro {
     pub const TEMPO_ESGOTADO: isize = -20;
     /// O usuário do processo não tem permissão para isso.
     pub const SEM_PERMISSAO: isize = -21;
+    /// Está em uso (um disco com partições montadas, por exemplo).
+    pub const OCUPADO: isize = -22;
 }
 
 /// Descritores que todo processo já tem ao nascer.

@@ -12,3 +12,4 @@ flate2 = "1.1"
 sha2 = "0.11"
 tar = "0.4"
 fatfs = "0.3"
+libformatar = { path = "../../libs/libformatar" }

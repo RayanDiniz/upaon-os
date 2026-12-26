@@ -61,6 +61,21 @@ impl Arquivo {
         crate::escrever_tudo(self.descritor, bytes)
     }
 
+    /// Muda a posição: `de_onde` 0 = do início, 1 = da posição atual,
+    /// 2 = do fim. Devolve a posição nova.
+    pub fn posicionar(&self, deslocamento: i64, de_onde: usize) -> Result<u64, Erro> {
+        // SEGURANÇA: a chamada não mexe na memória do programa.
+        resultado(unsafe {
+            bruto::chamada3(
+                chamada::POSICIONAR,
+                self.descritor,
+                deslocamento as usize,
+                de_onde,
+            )
+        })
+        .map(|p| p as u64)
+    }
+
     /// Lê tudo até o fim.
     pub fn ler_tudo(&self) -> Result<Vec<u8>, Erro> {
         let mut tudo = Vec::new();
