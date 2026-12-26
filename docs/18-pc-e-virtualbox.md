@@ -297,7 +297,16 @@ já ajuda a achar o problema.
 - **Controladoras USB 1.1 e 2.0** do VirtualBox: só a 3.0 (xHCI).
 - **Mudar a resolução** e as **Guest Additions** do VirtualBox: não fazem
   parte da Etapa 11.
-- **Som**: Etapa 12.
+- **Som**: desde a Etapa 12, pelo Intel HD Audio ([documento 20](20-som.md)).
+- **Bateria, tampa e brilho do notebook**: precisam de um leitor do AML do
+  ACPI, que ainda não existe.
+
+O **botão de energia** funciona desde a Etapa 12 (parte 5): no VirtualBox,
+**Máquina > Desligar por ACPI** (ou o botão de desligar do próprio PC)
+desliga o Upaon como o comando `desligar`, guardando o que estava no disco.
+É o botão fixo do ACPI: o núcleo liga o aviso dele nos registros PM1 do
+FADT e olha a cada tique; quando o botão é apertado, o núcleo roda o
+`desligar`. No ARM, o botão vem com o PinePhone (Etapa 13).
 
 ## 18.4 Num pendrive
 

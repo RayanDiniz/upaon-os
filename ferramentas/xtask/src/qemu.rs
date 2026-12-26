@@ -1913,11 +1913,20 @@ fn testar_rede(
         }
     }
 
-    sessao.comando("desligar")?;
+    // Etapa 12: no x86_64, o botão de energia do ACPI (o QEMU aperta pelo
+    // QMP) desliga como o comando `desligar`.
+    if arq == Arq::X86_64 {
+        sessao
+            .qmp()?
+            .executar(r#"{"execute":"system_powerdown"}"#)?;
+        sessao.esperar("Botão de energia: desligando.", limite)?;
+    } else {
+        sessao.comando("desligar")?;
+    }
     sessao.esperar("Desligando", limite)?;
     sessao
         .esperar_fim_do_qemu(Duration::from_secs(20))
-        .map_err(|e| format!("o comando desligar não funcionou: {e}"))
+        .map_err(|e| format!("o Upaon não desligou: {e}"))
 }
 
 /// Se o `e2fsck` do Linux estiver instalado, confere que o disco que o

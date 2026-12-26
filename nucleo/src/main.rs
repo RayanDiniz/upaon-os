@@ -260,6 +260,14 @@ extern "C" fn inicio() -> ! {
             // O farol (processo 1) cuida do resto. O núcleo vira o ocioso.
             proc::nucleo_ocioso();
             loop {
+                // Etapa 12: o botão de energia desliga como o comando
+                // `desligar` (descarrega os discos e desliga pelo ACPI).
+                if drivers::botao_de_energia_apertado() {
+                    logln!("Botão de energia: desligando.");
+                    if let Err(erro) = proc::criar("desligar") {
+                        logln!("Não consegui rodar o desligar ({erro}).");
+                    }
+                }
                 if !proc::ceder() {
                     arq::esperar_interrupcao();
                 }
