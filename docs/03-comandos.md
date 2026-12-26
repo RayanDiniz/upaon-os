@@ -17,6 +17,7 @@ Regra dos nomes: tudo tem nome em português. Os comandos básicos também atend
 | `vitral` | Compositor gráfico: junta as telas dos apps e manda para a tela (existe desde a Etapa 10). Desde a Etapa 12, é a área de trabalho, com janelas e barra de tarefas, e o `farol` a abre no boot com `vitral --sessao`, na tela de entrada. Detalhes no [documento de gráficos e toque](17-graficos-e-toque.md) e no [da área de trabalho](19-area-de-trabalho.md). | 10 |
 | `entrada` | Transforma toque, botões e controle remoto em eventos comuns para os apps (existe desde a Etapa 10; quem roda é o `vitral`). | 10 |
 | `calculadora` | A Calculadora ZinidTech, o primeiro app gráfico, com histórico das contas (existe desde a Etapa 10, como app de teste da `libtela`). | 10 |
+| `som` | A saída de som: `som` mostra o controlador, `som teste` toca um tom e `som tocar` toca um WAV (existe desde a Etapa 12). Detalhes no [documento do som](20-som.md). | 12 |
 | `terminal` | O shell `mare` numa janela da área de trabalho, aberto pelo menu Início (existe desde a Etapa 12). Detalhes no [documento da área de trabalho](19-area-de-trabalho.md). | 12 |
 | `energia` | Bateria, suspensão, brilho e travas de acordado. | 13 |
 

@@ -78,6 +78,8 @@ enum Hardware {
     /// Os do QEMU com uma tela de toque de vários dedos
     /// (`virtio-multitouch-pci`, Etapa 12) no lugar do tablet.
     VariosDedos,
+    /// Os do QEMU, para o `rodar` (com janela): o som não vai para um WAV.
+    Janela,
 }
 
 fn comando(
@@ -176,7 +178,17 @@ fn comando(
         // Etapa 10: a placa de vídeo, o teclado e o toque virtio. O tablet
         // manda a posição absoluta do ponteiro, como uma tela de toque.
         .args(["-device", "virtio-gpu-pci"])
-        .args(["-device", "virtio-keyboard-pci,id=teclado"]);
+        .args(["-device", "virtio-keyboard-pci,id=teclado"])
+        // Etapa 12: o som pelo Intel HDA. Nos testes, gravado num WAV; no
+        // `rodar`, pela saída que `UPAON_SOM` disser (por exemplo, `pa` ou
+        // `pipewire` no Linux, `coreaudio` no macOS), ou mudo.
+        .arg("-audiodev")
+        .arg(match std::env::var("UPAON_SOM") {
+            Ok(saida) if !saida.is_empty() => format!("{saida},id=som"),
+            _ if hardware == Hardware::Janela => "none,id=som".to_string(),
+            _ => format!("wav,id=som,path={}", arquivo_do_som(arq).display()),
+        })
+        .args(["-device", "intel-hda", "-device", "hda-duplex,audiodev=som"]);
     if hardware == Hardware::VariosDedos {
         cmd.args(["-device", "virtio-multitouch-pci,id=toque"]);
     } else {
@@ -187,7 +199,7 @@ fn comando(
 
 /// Abre o Upaon no QEMU com janela. A serial aparece neste terminal.
 pub fn rodar(arq: Arq, iso: &Path, disco: &Path) -> Result<(), String> {
-    let mut cmd = comando(arq, iso, disco, PORTA_PONTE, Hardware::Virtio)?;
+    let mut cmd = comando(arq, iso, disco, PORTA_PONTE, Hardware::Janela)?;
     cmd.args(["-serial", "stdio"]);
     executar(&mut cmd).map_err(|e| format!("{e}\nO QEMU está instalado? {}", arq.dica_instalacao()))
 }
@@ -549,6 +561,7 @@ pub fn testar_boot(
     sessao.esperar_inicio()?;
     testar_shell(&mut sessao)?;
     drop(sessao);
+    conferir_som(arq)?;
 
     println!("==> [{arq}] Partida 2: a nota continua no disco depois de desligar");
     let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
@@ -1277,12 +1290,74 @@ fn testar_usb(sessao: &mut Sessao, mouse: bool) -> Result<(), String> {
         .map_err(|e| format!("o comando desligar não funcionou: {e}"))
 }
 
+/// O WAV em que o QEMU grava o som da máquina.
+fn arquivo_do_som(arq: Arq) -> PathBuf {
+    caminhos::saida().join(format!("som-{arq}.wav"))
+}
+
+/// Confere o WAV que o QEMU gravou na partida 1: o `som teste 1` tem de ter
+/// tocado um lá, perto de 440 Hz, com volume.
+fn conferir_som(arq: Arq) -> Result<(), String> {
+    let caminho = arquivo_do_som(arq);
+    let dados = fs::read(&caminho).map_err(|e| format!("lendo {}: {e}", caminho.display()))?;
+    // O QEMU grava 44,1 kHz, 16 bits e dois canais; o tamanho no cabeçalho
+    // pode não estar certo, então lê tudo depois dos 44 bytes.
+    let taxa = dados
+        .get(24..28)
+        .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+        .filter(|&t| t > 0)
+        .unwrap_or(44_100) as usize;
+    let canais = dados
+        .get(22..24)
+        .map(|b| u16::from_le_bytes([b[0], b[1]]))
+        .filter(|&c| c > 0)
+        .unwrap_or(2) as usize;
+    let amostras: Vec<i16> = dados
+        .get(44..)
+        .unwrap_or(&[])
+        .chunks_exact(2 * canais)
+        .map(|q| i16::from_le_bytes([q[0], q[1]]))
+        .collect();
+    // O trecho com som: amostras acima de um limite.
+    let fortes: Vec<usize> = amostras
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a.unsigned_abs() > 2000)
+        .map(|(i, _)| i)
+        .collect();
+    let (Some(&inicio), Some(&fim)) = (fortes.first(), fortes.last()) else {
+        return Err(format!(
+            "o som não saiu: o WAV do QEMU ({} amostras) só tem silêncio",
+            amostras.len()
+        ));
+    };
+    let trecho = &amostras[inicio..=fim];
+    let segundos = trecho.len() as f64 / taxa as f64;
+    let subidas = trecho.windows(2).filter(|p| p[0] < 0 && p[1] >= 0).count();
+    let frequencia = subidas as f64 / segundos;
+    println!("==> [{arq}] Som: {segundos:.2} s, perto de {frequencia:.0} Hz, no WAV do QEMU");
+    if !(0.8..=1.6).contains(&segundos) || !(420.0..=460.0).contains(&frequencia) {
+        return Err(format!(
+            "o som devia ser um lá de 1 s (440 Hz) e foi {segundos:.2} s perto de {frequencia:.0} Hz"
+        ));
+    }
+    Ok(())
+}
+
 fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {
     let limite = Duration::from_secs(30);
     entrar(sessao, USUARIO, SENHA)?;
 
     sessao.comando("diz \"Upaon\" 'em' Rust")?;
     sessao.esperar("Upaon em Rust", limite)?;
+
+    // Etapa 12: o som. O QEMU grava num WAV o que sai do controlador HDA, e
+    // `conferir_som` olha o arquivo depois que a máquina desliga.
+    sessao.comando("som")?;
+    sessao.esperar("Intel HDA", limite)?;
+    sessao.comando("som teste 1")?;
+    sessao.esperar("som: tocando 440 Hz por 1 s", limite)?;
+    sessao.esperar("som: fim", limite)?;
 
     sessao.comando("lista /sistema/atual/bin")?;
     sessao.esperar_linha("o farol na lista", limite, |l| l.trim() == "farol")?;

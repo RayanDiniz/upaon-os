@@ -27,6 +27,7 @@ members = [
     "sistema/provas",
     "sistema/vitral",
     "sistema/entrada",
+    "sistema/som",
     "apps/calculadora",
     "apps/terminal",
     "ferramentas/xtask",

@@ -1499,6 +1499,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "som"
+version = "0.11.0"
+dependencies = [
+ "libupaon",
+]
+
+[[package]]
 name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
