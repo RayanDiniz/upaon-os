@@ -1,0 +1,9 @@
+# Receita do pacote nucleo: o núcleo e o initrd de cada geração, com a
+# assinatura que o gerenciador de boot confere (boot/nucleo.sig e a lista
+# de chaves). O xtask monta os arquivos (ver arquivos_de_boot em
+# ferramentas/xtask/src/pacotes.rs).
+nome = "nucleo"
+versao = "0.1.0"
+descricao = "Núcleo do Upaon e o initrd, ligados pelo gerenciador de boot"
+essencial = true
+programa = "nucleo"

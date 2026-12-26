@@ -28,6 +28,7 @@ const RAIZ: &[&str] = &[
     "memoria",
     "montagens",
     "nucleo",
+    "partida",
     "processos",
     "rede",
     "tempo",
@@ -111,6 +112,8 @@ fn achar(relativo: &str) -> Result<Coisa, isize> {
             }
             arquivo(texto)
         }
+        // A linha de comando do boot (o `farol` confirma o boot com ela).
+        ["partida"] => arquivo(format!("{}\n", crate::linha_de_comando())),
         ["montagens"] => {
             let mut texto = String::new();
             for m in super::montagens() {

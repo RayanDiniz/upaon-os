@@ -93,6 +93,18 @@ pub fn verificar() -> Result<(), String> {
             cmd.args(["--package", pacote]);
         }
         executar(cmd.args(["--", "-D", "warnings"]))?;
+
+        println!("==> [{arq}] Clippy do gerenciador de boot");
+        executar(cargo().args([
+            "clippy",
+            "--target",
+            arq.alvo_uefi(),
+            "--package",
+            "arranque",
+            "--",
+            "-D",
+            "warnings",
+        ]))?;
     }
     Ok(())
 }

@@ -12,8 +12,15 @@
 //!     ├── geracoes/  → <n>/bin/... com ligações para /pacotes
 //!     ├── atual/     → onde a geração em uso é ligada
 //!     ├── inicial/   → onde aparecem os programas do initrd
+//!     ├── partida-ok → o id do último boot que chegou ao farol
 //!     └── upa/       → estado do upa (o último índice visto)
 //! ```
+//!
+//! O gerenciador de boot (Etapa 9) passa na linha de comando do núcleo o id
+//! do boot e a geração que ligou (`partida=<id> geracao=<n>`, lidos em
+//! `/info/partida`). O farol passa a usar essa geração, se for outra (a em
+//! uso não ligou três vezes, ou alguém escolheu outra no menu), e grava o
+//! id em `partida-ok`, para o gerenciador saber que o boot deu certo.
 //!
 //! Sem geração instalada, o farol pede ao `upa` do initrd para instalar os
 //! pacotes essenciais do repositório local (`/repositorio`). Sem disco ou sem
@@ -80,6 +87,65 @@ pub fn preparar() -> bool {
         }
     }
     true
+}
+
+/// O que o gerenciador de boot passou: o id do boot e a geração que ligou.
+fn partida() -> (Option<String>, Option<u32>) {
+    let texto = arquivos::ler_arquivo("/info/partida")
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .unwrap_or_default();
+    let valor = |chave: &str| {
+        texto
+            .split_whitespace()
+            .find_map(|o| o.strip_prefix(chave).map(String::from))
+    };
+    (
+        valor("partida="),
+        valor("geracao=").and_then(|n| n.parse().ok()),
+    )
+}
+
+/// Se o gerenciador de boot ligou outra geração que a em uso, passa a usar
+/// a que ligou (o núcleo e os programas ficam da mesma geração).
+pub fn seguir_o_boot() {
+    let (_, Some(ligada)) = partida() else {
+        return;
+    };
+    let em_uso = geracao_atual();
+    if em_uso == Some(ligada) || arquivos::info(&format!("/sistema/geracoes/{ligada}/bin")).is_err()
+    {
+        return;
+    }
+    let novo = "/sistema/geracao.nova";
+    let gravado = Arquivo::criar(novo)
+        .and_then(|a| a.escrever(format!("{ligada}\n").as_bytes()))
+        .and_then(|_| arquivos::renomear(novo, "/sistema/geracao"));
+    match gravado {
+        Ok(()) => anotar(&format!(
+            "sistema: o gerenciador de boot ligou a geração {ligada} (em uso era a {}); passei a usar a {ligada}",
+            em_uso.map_or(String::from("nenhuma"), |n| format!("{n}"))
+        )),
+        Err(e) => anotar(&format!(
+            "sistema: não troquei para a geração {ligada}: {e}"
+        )),
+    }
+}
+
+/// Grava o id deste boot em `/sistema/partida-ok`: o boot chegou ao farol.
+pub fn confirmar_boot() {
+    let (Some(id), _) = partida() else {
+        return;
+    };
+    let novo = "/sistema/partida-ok.nova";
+    let gravado = Arquivo::criar(novo)
+        .and_then(|a| a.escrever(format!("{id}\n").as_bytes()))
+        .and_then(|_| arquivos::renomear(novo, "/sistema/partida-ok"));
+    if let Err(e) = gravado {
+        anotar(&format!(
+            "sistema: não confirmei o boot para o gerenciador de boot: {e}"
+        ));
+    }
 }
 
 /// Liga a geração em uso em `/sistema/atual`. Sem geração, pede ao `upa`

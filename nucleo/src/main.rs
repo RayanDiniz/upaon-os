@@ -102,6 +102,15 @@ static _INICIO_PEDIDOS: RequestsStartMarker = RequestsStartMarker::new();
 #[unsafe(link_section = ".pedidos_limine_fim")]
 static _FIM_PEDIDOS: RequestsEndMarker = RequestsEndMarker::new();
 
+/// A linha de comando que o gerenciador de boot passou (por exemplo,
+/// `partida=<id> geracao=3`, ou `monitor`). O `farol` lê em `/info/partida`.
+pub fn linha_de_comando() -> &'static str {
+    LINHA_DE_COMANDO
+        .get_response()
+        .and_then(|r| r.cmdline().to_str().ok())
+        .unwrap_or("")
+}
+
 /// O que o carregador entregou e a arquitetura usa para ler o hardware.
 pub struct Inicio {
     pub deslocamento_hhdm: u64,
@@ -222,10 +231,9 @@ extern "C" fn inicio() -> ! {
     logln!("Proteções do núcleo: {}", arq::ligar_protecoes().join(", "));
     logln!("Upaon iniciado");
 
-    let pediu_monitor = LINHA_DE_COMANDO
-        .get_response()
-        .and_then(|r| r.cmdline().to_str().ok())
-        .is_some_and(|linha| linha.split_whitespace().any(|o| o == "monitor"));
+    let pediu_monitor = linha_de_comando()
+        .split_whitespace()
+        .any(|o| o == "monitor");
     if pediu_monitor {
         logln!("Monitor do núcleo, como pedido no menu de boot.");
         monitor::rodar();

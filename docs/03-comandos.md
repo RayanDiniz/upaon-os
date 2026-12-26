@@ -197,4 +197,4 @@ Antes do shell, o próprio núcleo mostrava um prompt `upaon>` com poucos comand
 | `rodar <programa>...` | Roda os programas ao mesmo tempo e espera todos terminarem; Ctrl+C encerra |
 | `processos` | Lista os processos e o estado de cada um |
 
-Desde a Etapa 4 quem abre o prompt é o `mare`. O monitor só aparece na segunda entrada do menu de boot, "Upaon (monitor de testes)", ou se o sistema não achar o `farol`. Os testes automáticos do núcleo usam essa entrada.
+Desde a Etapa 4 quem abre o prompt é o `mare`. O monitor só aparece na entrada "Monitor do núcleo (testes)" do menu de boot, ou se o sistema não achar o `farol`. Os testes automáticos do núcleo usam essa entrada.

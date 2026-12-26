@@ -51,8 +51,10 @@ pub const PORTA_PONTE: u16 = 5555;
 const PORTA_CAIS: u16 = 5555;
 
 /// Monta o comando do QEMU, com a imagem de boot, o disco de dados e a
-/// placa de rede. As variáveis do UEFI são copiadas, porque o firmware
-/// escreve nelas.
+/// placa de rede. As variáveis do UEFI são copiadas do firmware uma vez
+/// por execução do `xtask` (e no `rodar`, só se ainda não existem): entre
+/// uma partida e outra elas continuam, como num aparelho de verdade, porque
+/// o gerenciador de boot conta nelas as tentativas de boot.
 ///
 /// A rede é a "user" do QEMU: o Upaon fica em 10.0.2.15 (pelo DHCP), o
 /// computador aparece como 10.0.2.2 e o DNS do QEMU é 10.0.2.3. A porta
@@ -60,8 +62,14 @@ const PORTA_CAIS: u16 = 5555;
 fn comando(arq: Arq, iso: &Path, disco: &Path, porta_ponte: u16) -> Result<Command, String> {
     let (codigo, vars_original) = achar_firmware(arq)?;
     let vars = caminhos::saida().join(format!("uefi-vars-{arq}.fd"));
-    fs::copy(&vars_original, &vars)
-        .map_err(|e| format!("copiando {}: {e}", vars_original.display()))?;
+    static COPIADAS: std::sync::Mutex<Vec<Arq>> = std::sync::Mutex::new(Vec::new());
+    let mut copiadas = COPIADAS.lock().unwrap();
+    if !copiadas.contains(&arq) || !vars.exists() {
+        fs::copy(&vars_original, &vars)
+            .map_err(|e| format!("copiando {}: {e}", vars_original.display()))?;
+        copiadas.push(arq);
+    }
+    drop(copiadas);
 
     let mut cmd = Command::new(arq.qemu());
     cmd.args(arq.argumentos_maquina())
@@ -440,6 +448,10 @@ pub fn testar_boot(
     testar_rede(&mut sessao, arq, porta, ponte)?;
     drop(sessao);
 
+    if crate::certificados::tem_openssl() {
+        testar_volta_sozinha(arq, iso, disco, porta)?;
+    }
+
     println!("==> [{arq}] Partida 4: monitor do núcleo e testes do núcleo");
     let mut sessao = Sessao::abrir(arq, iso_monitor, disco, porta)?;
     sessao.esperar_inicio()?;
@@ -676,7 +688,7 @@ fn testar_pacotes(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar("recusei exemplo-adulterado-0.1.0", limite)?;
     sessao.comando("upa geracoes")?;
     sessao.esperar_linha("a geração 2 ainda em uso", limite, |l| {
-        l.starts_with("*   2  12 pacotes")
+        l.starts_with("*   2  13 pacotes")
     })?;
     sessao.comando("upa verificar")?;
     sessao.esperar("Tudo certo: os arquivos da geração 2", limite)?;
@@ -888,9 +900,61 @@ fn testar_atualizar(sessao: &mut Sessao, arq: Arq, limite: Duration) -> Result<(
     sessao.esperar("Olá do modo usuário!", limite)?;
     elevar(sessao, "upa atualizar", false)?;
     sessao.esperar("Tudo em dia: nenhum pacote tem versão nova.", limite)?;
+    drop(repo);
+    // Para o teste da volta sozinha (partidas 3b e 3c): uma geração com um
+    // núcleo que trava na entrada, assinado direitinho.
+    let quebrado = servidor_https("servidor", Some(&crate::pacotes::pasta_quebrada(arq)))?;
+    elevar(
+        sessao,
+        &format!("upa repositorio https://10.0.2.2:{}", quebrado.porta),
+        false,
+    )?;
+    sessao.esperar("Conferido: índice", limite)?;
+    elevar(sessao, "upa atualizar --sim", false)?;
+    let quebrada = crate::pacotes::VERSAO_QUEBRADA;
+    sessao.esperar(&format!("nucleo 0.1.0 → {quebrada}"), limite)?;
+    sessao.esperar("Pronto: geração 5 em uso.", Duration::from_secs(120))?;
+    drop(quebrado);
     // De volta ao repositório local, para as próximas partidas.
     elevar(sessao, "upa repositorio /repositorio/{arquitetura}", false)?;
     sessao.esperar("Repositório: /repositorio/", limite)?;
+    Ok(())
+}
+
+/// As partidas 3b e 3c: a geração 5 (instalada na partida 3) tem um núcleo
+/// que trava na entrada. O gerenciador de boot tenta três vezes; na quarta,
+/// volta sozinho para a geração 4, e o `farol` passa a usar a 4.
+fn testar_volta_sozinha(arq: Arq, iso: &Path, disco: &Path, porta: u16) -> Result<(), String> {
+    // As mensagens do gerenciador de boot passam pelo console do UEFI, que
+    // no ARM troca as letras acentuadas por "?": o teste olha só o resto.
+    let ligando =
+        |n: u32| move |l: &str| l.contains("ligando a ger") && l.contains(&format!(" {n} ("));
+    for vez in 1..=3 {
+        println!("==> [{arq}] Partida 3b: o núcleo da geração 5 não liga ({vez} de 3)");
+        let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
+        sessao.esperar_linha("o boot da geração 5", TEMPO_LIMITE, ligando(5))?;
+        if sessao
+            .esperar(SINAL_INICIADO, Duration::from_secs(8))
+            .is_ok()
+        {
+            return Err("o núcleo quebrado da geração 5 chegou a ligar".into());
+        }
+        drop(sessao);
+    }
+    println!("==> [{arq}] Partida 3c: o gerenciador de boot volta sozinho para a geração 4");
+    let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
+    sessao.esperar_linha("o aviso da volta", TEMPO_LIMITE, |l| {
+        l.contains(" 5 n") && l.contains("3 vezes seguidas")
+    })?;
+    sessao.esperar_linha("o boot da geração 4", TEMPO_LIMITE, ligando(4))?;
+    sessao.esperar_inicio()?;
+    let limite = Duration::from_secs(30);
+    entrar(&mut sessao, USUARIO, SENHA)?;
+    sessao.comando("diario -s farol")?;
+    sessao.esperar("passei a usar a 4", limite)?;
+    sessao.comando("upa geracoes")?;
+    sessao.esperar_linha("a geração 4 em uso", limite, |l| l.starts_with("*   4"))?;
+    drop(sessao);
     Ok(())
 }
 

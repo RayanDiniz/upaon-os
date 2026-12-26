@@ -1,9 +1,14 @@
-//! Compila o núcleo e os programas e monta a imagem de boot
-//! `upaon-<arq>.iso` (UEFI), com o núcleo e o initrd.
+//! Compila o núcleo, os programas e o gerenciador de boot e monta a imagem
+//! de boot `upaon-<arq>.iso` (UEFI).
 //!
-//! Monta também `upaon-<arq>-monitor.iso`, igual, mas que já inicia na
-//! segunda entrada do menu (o monitor do núcleo, sem o farol). Os testes
-//! automáticos usam essa para os testes do núcleo e a tela de erro.
+//! A imagem tem uma partição EFI (FAT) com o gerenciador de boot do Upaon
+//! (`boot/arranque`) como `EFI/BOOT/BOOTX64.EFI` (ou `BOOTAA64.EFI`), o
+//! núcleo, o initrd, a configuração (`boot/arranque.toml`) e o Limine de
+//! reserva (`EFI/UPAON/LIMINE.EFI`, com o `boot/limine/limine.conf`).
+//!
+//! Monta também `upaon-<arq>-monitor.iso`, igual, mas que já inicia no
+//! monitor do núcleo (sem o farol). Os testes automáticos usam essa para
+//! os testes do núcleo e a tela de erro.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,6 +31,12 @@ pub fn compilar_nucleo(arq: Arq, release: bool) -> Result<PathBuf, String> {
     if release {
         cmd.arg("--release");
     }
+    // Sem as informações de depuração: o núcleo vai para a partição de boot
+    // e para o pacote `nucleo` de cada geração.
+    for perfil in ["DEV", "RELEASE"] {
+        cmd.env(format!("CARGO_PROFILE_{perfil}_DEBUG"), "0");
+        cmd.env(format!("CARGO_PROFILE_{perfil}_STRIP"), "debuginfo");
+    }
     executar(&mut cmd)?;
     let perfil = if release { "release" } else { "debug" };
     Ok(caminhos::raiz()
@@ -35,11 +46,70 @@ pub fn compilar_nucleo(arq: Arq, release: bool) -> Result<PathBuf, String> {
         .join("nucleo"))
 }
 
+/// Compila o gerenciador de boot e devolve o caminho do `.efi`.
+pub fn compilar_arranque(arq: Arq, release: bool) -> Result<PathBuf, String> {
+    let mut cmd = cargo();
+    cmd.args([
+        "build",
+        "--package",
+        "arranque",
+        "--target",
+        arq.alvo_uefi(),
+    ]);
+    if release {
+        cmd.arg("--release");
+    }
+    cmd.env("UPAON_CHAVE_RAIZ", crate::pacotes::chave_raiz_publica()?);
+    executar(&mut cmd)?;
+    let perfil = if release { "release" } else { "debug" };
+    Ok(caminhos::raiz()
+        .join("target")
+        .join(arq.alvo_uefi())
+        .join(perfil)
+        .join("arranque.efi"))
+}
+
+/// A configuração do gerenciador de boot (`boot/arranque.toml`).
+fn configuracao(padrao: &str) -> Vec<u8> {
+    format!(
+        "# Gerenciador de boot do Upaon (ver docs/16-gerenciador-de-boot.md).\n\
+         # Segundos com o menu na tela antes de ligar a entrada padrão.\n\
+         espera = 3\n\
+         # upaon (o sistema), monitor (o prompt do núcleo, para testes) ou limine.\n\
+         padrao = \"{padrao}\"\n"
+    )
+    .into_bytes()
+}
+
+/// A partição EFI da imagem.
+fn particao_efi(
+    arq: Arq,
+    arranque: &Path,
+    boot: &[(String, Vec<u8>)],
+    limine: &Path,
+    padrao: &str,
+    conf_limine: &str,
+) -> Result<Vec<u8>, String> {
+    let ler = |p: &Path| fs::read(p).map_err(|e| format!("lendo {}: {e}", p.display()));
+    let efi = format!("EFI/BOOT/{}", arq.efi_limine());
+    let mut arquivos: Vec<(&str, Vec<u8>)> = vec![
+        (efi.as_str(), ler(arranque)?),
+        ("EFI/UPAON/LIMINE.EFI", ler(&limine.join(arq.efi_limine()))?),
+        ("boot/arranque.toml", configuracao(padrao)),
+        ("boot/limine/limine.conf", conf_limine.as_bytes().to_vec()),
+    ];
+    arquivos.extend(boot.iter().map(|(c, d)| (c.as_str(), d.clone())));
+    crate::fat::criar(&arquivos)
+}
+
 /// Compila tudo e gera a imagem. Devolve o caminho da `upaon-<arq>.iso`.
 pub fn gerar(arq: Arq, release: bool) -> Result<PathBuf, String> {
-    let nucleo = compilar_nucleo(arq, release)?;
-    let initrd = programas::gerar_initrd(arq, release)?;
-    crate::pacotes::empacotar_compilados(arq, &programas::pasta_compilados(arq, release))?;
+    compilar_nucleo(arq, release)?;
+    let arranque = compilar_arranque(arq, release)?;
+    programas::gerar_initrd(arq, release)?;
+    let compilados = programas::pasta_compilados(arq, release);
+    crate::pacotes::empacotar_compilados(arq, &compilados)?;
+    let boot = crate::pacotes::arquivos_de_boot(arq, &compilados)?;
     let limine = limine::preparar()?;
 
     let saida = caminhos::saida();
@@ -48,36 +118,23 @@ pub fn gerar(arq: Arq, release: bool) -> Result<PathBuf, String> {
         fs::remove_dir_all(&raiz_iso)
             .map_err(|e| format!("limpando {}: {e}", raiz_iso.display()))?;
     }
-
-    copiar(&nucleo, &raiz_iso.join("boot/nucleo.elf"))?;
-    copiar(&initrd, &raiz_iso.join("boot/initrd.tar"))?;
-    copiar(
-        &caminhos::raiz().join("imagem/limine.conf"),
-        &raiz_iso.join("boot/limine/limine.conf"),
-    )?;
-    copiar(
-        &limine.join("limine-uefi-cd.bin"),
-        &raiz_iso.join("boot/limine/limine-uefi-cd.bin"),
-    )?;
+    let conf = fs::read_to_string(caminhos::raiz().join("imagem/limine.conf"))
+        .map_err(|e| format!("lendo imagem/limine.conf: {e}"))?;
     copiar(
         &limine.join("LICENSE"),
         &raiz_iso.join("boot/limine/LICENSE-limine"),
     )?;
-    copiar(
-        &limine.join(arq.efi_limine()),
-        &raiz_iso.join("EFI/BOOT").join(arq.efi_limine()),
-    )?;
 
+    let gravar_efi = |padrao: &str, conf_limine: &str| -> Result<(), String> {
+        let efi = particao_efi(arq, &arranque, &boot, &limine, padrao, conf_limine)?;
+        fs::write(raiz_iso.join("boot/efi.img"), efi)
+            .map_err(|e| format!("gravando a partição EFI: {e}"))
+    };
+    gravar_efi("upaon", &conf)?;
     let iso = saida.join(format!("upaon-{arq}.iso"));
     montar_iso(&raiz_iso, &iso)?;
 
-    let conf = fs::read_to_string(caminhos::raiz().join("imagem/limine.conf"))
-        .map_err(|e| format!("lendo imagem/limine.conf: {e}"))?;
-    fs::write(
-        raiz_iso.join("boot/limine/limine.conf"),
-        format!("default_entry: 2\n{conf}"),
-    )
-    .map_err(|e| format!("gravando o limine.conf do monitor: {e}"))?;
+    gravar_efi("monitor", &format!("default_entry: 2\n{conf}"))?;
     montar_iso(&raiz_iso, &iso_monitor(arq))?;
     Ok(iso)
 }
@@ -93,7 +150,7 @@ fn montar_iso(raiz_iso: &Path, iso: &Path) -> Result<(), String> {
         Command::new("xorriso")
             .args(["-as", "mkisofs", "-quiet", "-R", "-r", "-J", "-hfsplus"])
             .args(["-apm-block-size", "2048"])
-            .args(["--efi-boot", "boot/limine/limine-uefi-cd.bin"])
+            .args(["--efi-boot", "boot/efi.img"])
             .args([
                 "-efi-boot-part",
                 "--efi-boot-image",
@@ -144,4 +201,4 @@ fn gravar_disco_novo(caminho: &Path) -> Result<(), String> {
 }
 
 /// Tamanho do disco de dados do QEMU.
-const TAMANHO_DISCO_MIB: usize = 32;
+const TAMANHO_DISCO_MIB: usize = 64;

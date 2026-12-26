@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "nucleo",
+    "boot/arranque",
     "libs/abi",
     "libs/libupaon",
     "libs/libcontas",

@@ -39,6 +39,101 @@ pub fn chave_raiz_publica() -> Result<String, String> {
     Ok(libupa::hex(&upa_assinar::publica(&raiz)))
 }
 
+/// As chaves que assinam: a de publicação (secreta) e a lista de chaves
+/// assinada pela raiz. As de desenvolvimento, ou as de verdade quando o
+/// `cargo xtask publicar` roda.
+pub struct Chaves {
+    pub publicacao: [u8; 32],
+    pub lista: String,
+    pub lista_sig: String,
+}
+
+pub fn chaves() -> Result<Chaves, String> {
+    if crate::publicar::publicando() {
+        let (lista, lista_sig) = crate::publicar::lista_de_chaves()?;
+        return Ok(Chaves {
+            publicacao: crate::publicar::chave_publicacao()?,
+            lista,
+            lista_sig,
+        });
+    }
+    let raiz = upa_assinar::ler_ou_criar(&pasta_chaves().join("raiz.chave"))?;
+    let publicacao = upa_assinar::ler_ou_criar(&pasta_chaves().join("publicacao.chave"))?;
+    let lista = assinatura::texto_chaves(&[Chave {
+        nome: "publicacao-desenvolvimento".into(),
+        publica: upa_assinar::publica(&publicacao),
+    }]);
+    let lista_sig = upa_assinar::assinar(&raiz, lista.as_bytes());
+    Ok(Chaves {
+        publicacao,
+        lista,
+        lista_sig,
+    })
+}
+
+/// Os arquivos de boot (núcleo, initrd e as assinaturas que o gerenciador
+/// de boot confere), como ficam em `boot/` na partição EFI e no pacote
+/// `nucleo`.
+pub fn arquivos_de_boot(arq: Arq, compilados: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let ler = |p: &Path| fs::read(p).map_err(|e| format!("lendo {}: {e}", p.display()));
+    let nucleo = ler(&compilados.join("nucleo"))?;
+    let initrd = ler(&caminhos::saida().join(format!("initrd-{arq}.tar")))?;
+    assinar_boot(nucleo, initrd)
+}
+
+/// Os arquivos de boot de um núcleo e um initrd, com a assinatura.
+fn assinar_boot(nucleo: Vec<u8>, initrd: Vec<u8>) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let c = chaves()?;
+    let mensagem = format!(
+        "upaon-nucleo\n{}\n{}\n",
+        libupa::sha256(&nucleo),
+        libupa::sha256(&initrd)
+    );
+    let assinatura = upa_assinar::assinar(&c.publicacao, mensagem.as_bytes());
+    Ok(vec![
+        ("boot/nucleo.elf".into(), nucleo),
+        ("boot/initrd.tar".into(), initrd),
+        ("boot/nucleo.sig".into(), assinatura.into_bytes()),
+        ("boot/chaves.toml".into(), c.lista.into_bytes()),
+        ("boot/chaves.sig".into(), c.lista_sig.into_bytes()),
+    ])
+}
+
+/// Troca a primeira instrução do núcleo por um laço sem fim (`jmp $` no
+/// x86_64, `b .` no ARM) e assina de novo: um núcleo que o gerenciador de
+/// boot aceita e que nunca chega ao `farol`.
+fn quebrar_nucleo(arq: Arq, boot: &mut Vec<(String, Vec<u8>)>) -> Result<(), String> {
+    let mut nucleo = boot[0].1.clone();
+    let u64_em = |d: &[u8], em: usize| u64::from_le_bytes(d[em..em + 8].try_into().unwrap());
+    let entrada = u64_em(&nucleo, 24);
+    let (tabela, tamanho, quantas) = (
+        u64_em(&nucleo, 32) as usize,
+        u16::from_le_bytes([nucleo[54], nucleo[55]]) as usize,
+        u16::from_le_bytes([nucleo[56], nucleo[57]]) as usize,
+    );
+    let deslocamento = (0..quantas)
+        .map(|i| tabela + i * tamanho)
+        .find_map(|em| {
+            let tipo = u32::from_le_bytes(nucleo[em..em + 4].try_into().unwrap());
+            let (no_arquivo, virtual_, tam) = (
+                u64_em(&nucleo, em + 8),
+                u64_em(&nucleo, em + 16),
+                u64_em(&nucleo, em + 32),
+            );
+            (tipo == 1 && (virtual_..virtual_ + tam).contains(&entrada))
+                .then(|| (no_arquivo + entrada - virtual_) as usize)
+        })
+        .ok_or("não achei a entrada do núcleo")?;
+    let laco: &[u8] = match arq {
+        Arq::X86_64 => &[0xEB, 0xFE],
+        Arq::Aarch64 => &[0x00, 0x00, 0x00, 0x14],
+    };
+    nucleo[deslocamento..deslocamento + laco.len()].copy_from_slice(laco);
+    let initrd = boot[1].1.clone();
+    *boot = assinar_boot(nucleo, initrd)?;
+    Ok(())
+}
+
 /// Uma receita de `pacotes/receitas/<nome>.toml`.
 struct Receita {
     nome: String,
@@ -48,6 +143,9 @@ struct Receita {
     programa: String,
     comandos_do_base: bool,
     adulterado: bool,
+    /// Só no repositório do teste da volta sozinha: o núcleo trava na
+    /// entrada (ver `quebrar_nucleo`).
+    quebrado: bool,
     dependencias: Vec<(String, libupa::versao::Requisito)>,
 }
 
@@ -87,6 +185,7 @@ fn ler_receita(caminho: &Path) -> Result<Receita, String> {
         programa: campo("programa")?,
         comandos_do_base: logico("comandos_do_base"),
         adulterado: logico("adulterado"),
+        quebrado: false,
         nome,
         dependencias,
     })
@@ -106,7 +205,7 @@ fn receitas() -> Result<Vec<Receita>, String> {
         .map(|c| ler_receita(c))
         .collect::<Result<_, _>>()?;
     for r in &lidas {
-        if !programas::PROGRAMAS.contains(&r.programa.as_str()) {
+        if r.programa != "nucleo" && !programas::PROGRAMAS.contains(&r.programa.as_str()) {
             return Err(format!(
                 "a receita {} usa o programa {}, que o xtask não compila",
                 r.nome, r.programa
@@ -118,6 +217,33 @@ fn receitas() -> Result<Vec<Receita>, String> {
 
 /// O manifesto e os arquivos de uma receita.
 fn montar(receita: &Receita, arq: Arq, programas_compilados: &Path) -> Result<Vec<u8>, String> {
+    let manifesto = |arquivos| Manifesto {
+        nome: receita.nome.clone(),
+        versao: receita.versao,
+        arquitetura: arq.to_string(),
+        descricao: receita.descricao.clone(),
+        essencial: receita.essencial,
+        dependencias: receita.dependencias.clone(),
+        arquivos,
+    };
+    // O pacote do núcleo leva os arquivos de boot (ver `arquivos_de_boot`).
+    if receita.programa == "nucleo" {
+        let mut boot = arquivos_de_boot(arq, programas_compilados)?;
+        if receita.quebrado {
+            quebrar_nucleo(arq, &mut boot)?;
+        }
+        let lista = boot
+            .iter()
+            .map(|(caminho, _)| Arquivo {
+                caminho: caminho.clone(),
+                conteudo: Conteudo::Dados {
+                    sha256: String::new(),
+                    modo: 0o644,
+                },
+            })
+            .collect();
+        return libupa::pacote::montar(&manifesto(lista), &boot);
+    }
     let caminho = programas_compilados.join(&receita.programa);
     let dados = fs::read(&caminho).map_err(|e| format!("lendo {}: {e}", caminho.display()))?;
     let principal = format!("bin/{}", receita.programa);
@@ -136,23 +262,15 @@ fn montar(receita: &Receita, arq: Arq, programas_compilados: &Path) -> Result<Ve
             });
         }
     }
-    let manifesto = Manifesto {
-        nome: receita.nome.clone(),
-        versao: receita.versao,
-        arquitetura: arq.to_string(),
-        descricao: receita.descricao.clone(),
-        essencial: receita.essencial,
-        dependencias: receita.dependencias.clone(),
-        arquivos,
-    };
-    libupa::pacote::montar(&manifesto, &[(principal, dados)])
+    libupa::pacote::montar(&manifesto(arquivos), &[(principal, dados)])
 }
 
 /// Compila os programas e monta os pacotes, o índice assinado e o disco do
 /// repositório da arquitetura. Devolve o caminho do disco.
 pub fn empacotar(arq: Arq, release: bool) -> Result<PathBuf, String> {
-    let compilados = programas::compilar(arq, release)?;
-    empacotar_compilados(arq, &compilados)
+    crate::imagem::compilar_nucleo(arq, release)?;
+    programas::gerar_initrd(arq, release)?;
+    empacotar_compilados(arq, &programas::pasta_compilados(arq, release))
 }
 
 /// O mesmo que [`empacotar`], com os programas já compilados. Também monta
@@ -187,6 +305,15 @@ pub fn empacotar_compilados(arq: Arq, compilados: &Path) -> Result<PathBuf, Stri
             r.versao = VERSAO_ATUALIZADA;
         }
     })?;
+    publicar(arq, compilados, &pasta_quebrada(arq), versao + 2, |r| {
+        if r.nome == "ola" {
+            r.versao = VERSAO_ATUALIZADA;
+        }
+        if r.nome == "nucleo" {
+            r.versao = VERSAO_QUEBRADA;
+            r.quebrado = true;
+        }
+    })?;
     println!(
         "Pacotes de {arq}: {quantos} pacotes, {} KiB, em {}",
         total.div_ceil(1024),
@@ -201,6 +328,21 @@ pub const VERSAO_ATUALIZADA: Versao = Versao {
     menor: 2,
     correcao: 0,
 };
+
+/// A versão do núcleo quebrado do teste da volta sozinha.
+pub const VERSAO_QUEBRADA: Versao = Versao {
+    maior: 0,
+    menor: 9,
+    correcao: 0,
+};
+
+/// O repositório do teste da volta sozinha: o atualizado, mais um núcleo
+/// 0.9.0 que trava na entrada.
+pub fn pasta_quebrada(arq: Arq) -> PathBuf {
+    caminhos::saida()
+        .join("pacotes")
+        .join(format!("{arq}-quebrado"))
+}
 
 /// O repositório atualizado do teste do `upa atualizar`.
 pub fn pasta_atualizada(arq: Arq) -> PathBuf {
@@ -223,22 +365,16 @@ fn publicar(
     versao: u64,
     ajustar: impl Fn(&mut Receita),
 ) -> Result<Publicado, String> {
-    let raiz = upa_assinar::ler_ou_criar(&pasta_chaves().join("raiz.chave"))?;
-    let publicacao = upa_assinar::ler_ou_criar(&pasta_chaves().join("publicacao.chave"))?;
-    let chaves = assinatura::texto_chaves(&[Chave {
-        nome: "publicacao-desenvolvimento".into(),
-        publica: upa_assinar::publica(&publicacao),
-    }]);
-    let chaves_sig = upa_assinar::assinar(&raiz, chaves.as_bytes());
+    let c = chaves()?;
     montar_repositorio(
         arq,
         compilados,
         pasta,
         versao,
         ajustar,
-        &publicacao,
-        &chaves,
-        &chaves_sig,
+        &c.publicacao,
+        &c.lista,
+        &c.lista_sig,
     )
 }
 
