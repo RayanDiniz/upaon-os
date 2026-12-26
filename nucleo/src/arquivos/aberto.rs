@@ -21,6 +21,9 @@ pub enum Aberto {
     Console,
     /// Lê sempre o fim e aceita qualquer escrita.
     Nulo,
+    /// A saída de som (`/disp/som`, Etapa 12): amostras de 16 bits, dois
+    /// canais, 48 kHz. Escrever com o anel cheio espera.
+    Som,
     /// Arquivo da `ramfs`.
     Ram {
         conteudo: Conteudo,
@@ -147,6 +150,7 @@ impl Aberto {
                 None => Tentativa::Esperar(Evento::Entrada),
             },
             Aberto::Nulo => Tentativa::Feito(0),
+            Aberto::Som => Tentativa::Erro(erro::DESCRITOR_INVALIDO),
             Aberto::Ram {
                 conteudo,
                 posicao,
@@ -209,6 +213,11 @@ impl Aberto {
                 Tentativa::Feito(bytes.len())
             }
             Aberto::Nulo => Tentativa::Feito(bytes.len()),
+            Aberto::Som => match crate::drivers::hda::escrever(bytes) {
+                Ok(Some(n)) => Tentativa::Feito(n),
+                Ok(None) => Tentativa::Esperar(Evento::Som),
+                Err(e) => Tentativa::Erro(e),
+            },
             Aberto::Ram {
                 conteudo,
                 posicao,

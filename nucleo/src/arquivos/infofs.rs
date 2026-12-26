@@ -73,8 +73,14 @@ fn achar(relativo: &str) -> Result<Coisa, isize> {
             if INSTALACAO.pegar().is_some() {
                 nomes.push((tipo::ARQUIVO, "instalacao".to_string()));
             }
+            if crate::drivers::hda::existe() {
+                nomes.push((tipo::ARQUIVO, "som".to_string()));
+            }
             Ok(Coisa::Pasta(nomes))
         }
+        ["som"] => crate::drivers::hda::descricao()
+            .map(|d| Coisa::Arquivo(format!("{d}\n48000 Hz, 16 bits, 2 canais\n").into_bytes()))
+            .ok_or(erro::NAO_ENCONTRADO),
         ["instalacao"] => INSTALACAO
             .pegar()
             .map(|d| Coisa::Estatico(d))
@@ -226,6 +232,9 @@ pub fn listar_disp(relativo: &str) -> Result<Vec<(u8, String)>, isize> {
         .iter()
         .map(|n| (tipo::DISPOSITIVO, n.to_string()))
         .collect();
+    if crate::drivers::hda::existe() {
+        nomes.push((tipo::DISPOSITIVO, "som".to_string()));
+    }
     for (nome, _) in crate::hal::armazenamento::listar() {
         nomes.push((tipo::DISPOSITIVO, nome));
     }
@@ -236,7 +245,7 @@ pub fn info_disp(relativo: &str) -> Result<(u8, u64), isize> {
     let nome = relativo.trim_matches('/');
     if nome.is_empty() {
         Ok((tipo::PASTA, 0))
-    } else if DISPOSITIVOS.contains(&nome) {
+    } else if DISPOSITIVOS.contains(&nome) || (nome == "som" && crate::drivers::hda::existe()) {
         Ok((tipo::DISPOSITIVO, 0))
     } else if let Some(disco) = crate::hal::armazenamento::achar(nome) {
         Ok((

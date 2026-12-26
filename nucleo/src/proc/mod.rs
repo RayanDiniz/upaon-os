@@ -100,6 +100,8 @@ pub enum Evento {
     /// Chegou um evento do toque, do mouse ou do teclado para o dono dos
     /// eventos (o serviço `entrada`).
     Eventos,
+    /// O anel do som ganhou espaço (Etapa 12).
+    Som,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -239,7 +239,7 @@ Em **Configurações** da máquina:
 - **USB**: marque **Habilitar controladora USB** e escolha **Controladora
   USB 3.0 (xHCI)**. O tablet USB precisa dela; as controladoras 1.1 e 2.0
   o Upaon ainda não conhece.
-- **Áudio**: pode ficar como está; o Upaon ainda não usa.
+- **Áudio**: marque **Habilitar áudio** e, em **Controlador de áudio**, escolha **Intel HD Audio** (o Upaon não conhece o ICH AC97). No Upaon, `som teste` toca um tom.
 
 ### Ligar
 

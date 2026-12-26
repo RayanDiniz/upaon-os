@@ -674,6 +674,7 @@ fn abrir_sem_conferir(absoluto: &str, modo: usize) -> Result<Descritor, isize> {
         Montagem::Disp => match relativo.trim_matches('/') {
             "console" => Aberto::Console,
             "nulo" => Aberto::Nulo,
+            "som" if crate::drivers::hda::existe() => Aberto::Som,
             "" => Aberto::Pasta,
             nome => abrir_disco(nome, modo)?,
         },

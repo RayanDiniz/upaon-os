@@ -39,6 +39,7 @@ pub const PROGRAMAS: &[&str] = &[
     "calculadora",
     "terminal",
     "instalar",
+    "som",
 ];
 
 /// Programas da raiz com a marca de rodar como dono (`COMO_DONO`): o núcleo

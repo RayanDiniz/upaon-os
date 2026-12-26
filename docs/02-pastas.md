@@ -44,6 +44,7 @@ upaon-os/
 │   ├── editar/              # editor de texto
 │   ├── vitral/              # compositor e área de trabalho: janelas, barra de tarefas, menu
 │   ├── entrada/             # toque, botões e controle remoto viram eventos comuns
+│   ├── som/                 # o comando som: a saída de som, um tom de teste e WAV
 │   ├── energia/             # bateria, suspensão e brilho
 │   └── arquipelago/         # integração entre aparelhos do mesmo usuário
 ├── apps/                    # apps gráficos feitos com a libtela (a calculadora e o terminal)
