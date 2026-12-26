@@ -82,7 +82,7 @@ O Upaon não segue a árvore do Linux (`/usr`, `/etc`, `/var`). A ideia é que c
 │       └── 7/
 │           ├── bin/         # links para os programas dos pacotes instalados
 │           ├── lib/
-│           └── dados/       # arquivos compartilhados (fontes, ajuda dos comandos)
+│           └── dados/       # arquivos compartilhados (fontes/, ajuda dos comandos)
 ├── pacotes/                 # cada pacote instalado, numa pasta por versão
 │   ├── mare/1.2.0/
 │   ├── base/0.4.1/

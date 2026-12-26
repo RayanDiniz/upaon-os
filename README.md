@@ -87,6 +87,7 @@ O número sai na abertura do sistema e do gerenciador de boot. Cada versão ganh
 19. [Área de trabalho](docs/19-area-de-trabalho.md): as janelas, a barra de tarefas, o menu Início, os atalhos e o app `terminal`.
 20. [Som](docs/20-som.md): o driver do Intel HDA, `/disp/som` e o comando `som`.
 21. [Ilhas e Trilho](docs/21-ilhas-e-trilho.md): o modelo da área de trabalho da Etapa 12b, com as ilhas, o trilho, os tamanhos fixos, o movimento e a acessibilidade.
+22. [Fontes](docs/22-fontes.md): o pacote de fontes abertas (Inter, Noto e JetBrains Mono), a `font8x8` de emergência e as condições da licença OFL num sistema fechado.
 
 ## Como compilar e rodar
 
