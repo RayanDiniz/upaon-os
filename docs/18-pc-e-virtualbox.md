@@ -8,12 +8,14 @@ Intel. A Etapa 11 traz esses drivers em partes:
 | Parte | O que entra | Situação |
 |---|---|---|
 | 1 | Tela do UEFI, teclado e mouse PS/2, disco SATA (AHCI), rede Intel PRO/1000 e a imagem `upaon-desktop-x86_64.iso` | Feita em 26/12/2026 |
-| 2 | USB (xHCI) com teclado, mouse e telas de toque USB, e discos NVMe | Próxima |
-| 3 | Vários processadores ao mesmo tempo | Depois da 2 |
+| 2 | USB (xHCI) com teclado, mouse e telas de toque USB, discos NVMe e as pontes PCI Express | Feita em 26/12/2026 |
+| 3 | Vários processadores ao mesmo tempo | Próxima |
 | 4 | Instalador: prepara um disco vazio e instala o Upaon nele, para ligar sem a imagem | Depois da 3 |
 
 Com a parte 1, a imagem liga no VirtualBox com as configurações deste
-documento e abre a calculadora pelo mouse e pelo teclado.
+documento e abre a calculadora pelo mouse e pelo teclado. Com a parte 2,
+também pelo tablet USB do VirtualBox, que dispensa prender o mouse na
+janela, e pelos teclados, mouses e telas de toque USB de um PC.
 
 ## 18.1 Os drivers da parte 1
 
@@ -66,6 +68,57 @@ para mandar, cada um com 32 pedaços de 2 KiB. A pilha de rede do núcleo
 fala com ela pela mesma interface do virtio-net, então o DHCP, o DNS, o
 `ping`, o HTTPS e o `ponte shell` funcionam igual.
 
+### Pontes PCI Express
+
+Num PC, o NVMe, o USB e a placa de rede costumam ficar atrás de portas PCI
+Express, que são pontes para outros barramentos. O Upaon agora segue cada
+ponte (o número do barramento de trás, que o firmware já distribuiu) e
+procura os dispositivos de todos os barramentos, não só do 0.
+
+### Discos NVMe (`nucleo/src/drivers/nvme.rs`)
+
+Os SSDs de hoje. O controlador conversa por filas na memória: o Upaon
+escreve um comando de 64 bytes na fila de envio, toca a campainha (um
+registro) e espera a resposta de 16 bytes na fila de respostas. O par de
+filas de administração identifica o disco e cria o par de leitura e
+escrita. Como nos outros discos, um comando de cada vez, em pedaços de até
+64 KiB (a lista de páginas, PRP, aponta as 16 páginas do espaço de troca).
+Por enquanto só setores de 512 bytes, o caso do QEMU, do VirtualBox e da
+maioria dos SSDs.
+
+### USB (`nucleo/src/drivers/xhci.rs`)
+
+O controlador xHCI, o USB de todo PC de hoje. Ele também conversa por
+anéis na memória, feitos de blocos de 16 bytes (TRB): o de comandos, o de
+eventos (as respostas) e um para cada ponto de transferência de cada
+dispositivo. Ao ligar, o Upaon pede o controlador ao firmware (que pode
+estar usando o teclado USB no menu dele), reinicia o controlador e, para
+cada porta com algo ligado:
+
+1. reinicia a porta (USB 2 e 1; o USB 3 já vem ligado);
+2. pede um lugar (slot) ao controlador e dá um endereço ao dispositivo;
+3. lê os descritores e procura uma interface HID (teclado, mouse, tela de
+   toque);
+4. liga o ponto de interrupção de entrada e deixa 8 relatórios pedidos.
+
+A cada tique do relógio, o Upaon lê o anel de eventos, entrega cada
+relatório ao `hid.rs` e pede outro. Por enquanto, só dispositivos ligados
+direto nas portas do controlador (sem hubs USB) e só HID.
+
+### Teclados, mouses e telas de toque USB (`nucleo/src/drivers/hid.rs`)
+
+- **Teclado**: no protocolo de boot, cada relatório traz os modificadores
+  e até 6 teclas apertadas. Comparando com o relatório anterior, sai cada
+  tecla apertada e solta, com o mesmo código do `evdev` do PS/2 e do
+  virtio. O teclado USB serve no console e nos apps.
+- **Mouse**: no protocolo de boot, botões e quanto andou, como o PS/2.
+- **Tela de toque e tablet**: cada aparelho tem o próprio formato de
+  relatório, descrito no descritor de relatório. O Upaon lê esse descritor
+  e acha onde ficam o x e o y (posições absolutas), com os valores mínimo
+  e máximo, e o botão ou o toque na tela. Cada relatório vira `ABSOLUTO`,
+  de 0 a 32767, como o virtio-tablet. É o caso do tablet USB do QEMU e do
+  VirtualBox e dos monitores touchscreen.
+
 ### A imagem do Desktop
 
 O `cargo xtask compilar` gera, além da `upaon-x86_64.iso`, uma cópia com o
@@ -103,14 +156,20 @@ ou AMD.
 Em **Configurações** da máquina:
 
 - **Sistema > Placa-mãe**: em **Dispositivo de apontamento**, escolha
-  **Mouse PS/2**. Deixe **Habilitar EFI** marcado e, se aparecer,
+  **Tablet USB**: a seta segue o mouse do seu computador, sem prender o
+  mouse na janela. O **Mouse PS/2** também funciona, mas aí é preciso
+  clicar na janela para entregar o mouse ao Upaon. Deixe **Habilitar EFI**
+  marcado e, se aparecer,
   **Habilitar Secure Boot** desmarcado (o gerenciador de boot do Upaon é
   assinado com a chave do Upaon, não com a da Microsoft).
 - **Tela**: a controladora **VMSVGA**, que já vem escolhida, serve.
 - **Rede**: o **Adaptador 1** em **NAT**, com o tipo **Intel PRO/1000 MT
   Desktop**, que já vem escolhido. A **Rede Paravirtualizada (virtio-net)**
   também funciona.
-- **Áudio** e **USB**: podem ficar como estão; o Upaon ainda não usa.
+- **USB**: marque **Habilitar controladora USB** e escolha **Controladora
+  USB 3.0 (xHCI)**. O tablet USB precisa dela; as controladoras 1.1 e 2.0
+  o Upaon ainda não conhece.
+- **Áudio**: pode ficar como está; o Upaon ainda não usa.
 
 ### Ligar
 
@@ -119,9 +178,10 @@ Em **Configurações** da máquina:
 2. Entre com o usuário `upaon` e a senha `upaon`.
 3. Para abrir a calculadora: `elevar vitral calculadora` e a senha
    `upaon` de novo.
-4. Clique dentro da janela para o VirtualBox entregar o mouse ao Upaon. A
-   seta aparece no meio da tela. A tecla **Host** (o Ctrl da direita, no
-   Windows) solta o mouse de volta para o seu computador.
+4. Com o tablet USB, a seta aparece onde o mouse estiver. Com o mouse
+   PS/2, clique dentro da janela para o VirtualBox entregar o mouse ao
+   Upaon (a seta aparece no meio da tela), e a tecla **Host** (o Ctrl da
+   direita, no Windows) solta o mouse de volta para o seu computador.
 5. **Esc** fecha a calculadora e volta ao terminal. `desligar` desliga a
    máquina.
 
@@ -134,8 +194,10 @@ já ajuda a achar o problema.
   rótulo `upaon-dados`, o Upaon roda direto da imagem, e os arquivos ficam
   só na memória até desligar. O driver SATA já lê e escreve, mas o
   instalador, que prepara um disco vazio, chega na parte 4.
-- **Mouse USB e tablet USB** do VirtualBox: parte 2. Por isso o mouse é o
-  PS/2, e é preciso clicar na janela para entregar o mouse.
+- **Hubs USB, pendrives e outros aparelhos USB**: só teclados, mouses e
+  telas de toque ligados direto nas portas do computador. Um monitor
+  touchscreen com hub USB embutido ainda não funciona pelo USB.
+- **Controladoras USB 1.1 e 2.0** do VirtualBox: só a 3.0 (xHCI).
 - **Vários processadores**: parte 3. Com mais de um, o Upaon usa só o
   primeiro.
 - **Mudar a resolução** e as **Guest Additions** do VirtualBox: não fazem
@@ -146,9 +208,10 @@ já ajuda a achar o problema.
 
 A mesma imagem pode ser gravada num pendrive (com o Rufus no **modo de
 imagem DD**, o balenaEtcher ou o `dd`) e ligada num PC com UEFI, com o
-Secure Boot desligado. Com a parte 1, a tela e o teclado de fábrica de
-muitos notebooks já funcionam. Teclado, mouse e telas de toque USB chegam
-com a parte 2.
+Secure Boot desligado. A tela, o teclado de fábrica de muitos notebooks
+(que costuma ser PS/2) e, desde a parte 2, teclados, mouses e telas de
+toque USB ligados direto nas portas do PC funcionam. Discos SATA e NVMe
+aparecem no `discos`.
 
 ## 18.5 Como os testes automáticos conferem
 
@@ -164,3 +227,16 @@ que:
 3. a rede pega endereço pelo DHCP e responde ao `ping`;
 4. a calculadora faz 7 + 8 com cliques do mouse, a seta aparece na tela, e
    9 × 3 sai pelo teclado PS/2.
+
+E mais duas, sem o controlador PS/2 (`-machine i8042=off`), com o disco de
+dados num NVMe e o controlador USB `qemu-xhci`:
+
+- a **2d**, com o teclado e o tablet USB: entra no console digitando pelo
+  teclado USB, lê a nota pelo NVMe, toca 7 + 8 no tablet e faz 9 × 3 pelo
+  teclado;
+- a **2e**, com o teclado e o mouse USB: 7 + 8 com cliques do mouse. O
+  mouse fica numa partida própria porque, com os dois ligados, o QEMU manda
+  o clique para o tablet.
+
+E o teste do núcleo "USB: lê o descritor do tablet (HID)" confere a leitura
+do descritor de relatório.

@@ -68,6 +68,13 @@ enum Hardware {
     /// UEFI deixa pronta, o disco SATA (AHCI), a placa Intel PRO/1000 e o
     /// teclado e o mouse PS/2.
     Pc,
+    /// Um PC de hoje (Etapa 11, parte 2): o disco NVMe e o USB (xHCI) com
+    /// teclado e tablet (como o VirtualBox com o tablet USB), sem o
+    /// controlador PS/2.
+    Usb,
+    /// O mesmo, com teclado e mouse USB. O QEMU manda o clique para o tablet
+    /// quando os dois estão ligados, então o mouse fica numa partida própria.
+    UsbMouse,
 }
 
 fn comando(
@@ -115,6 +122,20 @@ fn comando(
                 "user,id=rede,hostfwd=tcp:127.0.0.1:{porta_ponte}-:{PORTA_CAIS}"
             ))
             .args(["-device", "e1000,netdev=rede,romfile="]);
+        return Ok(cmd);
+    }
+    if matches!(hardware, Hardware::Usb | Hardware::UsbMouse) {
+        let ponteiro = if hardware == Hardware::Usb {
+            "usb-tablet,bus=usb.0"
+        } else {
+            "usb-mouse,bus=usb.0"
+        };
+        cmd.args(["-machine", "i8042=off", "-vga", "std"])
+            .args(["-device", "qemu-xhci,id=usb"])
+            .args(["-device", "usb-kbd,bus=usb.0"])
+            .args(["-device", ponteiro])
+            .args(["-device", "nvme,serial=upaon,drive=dados"])
+            .args(["-nic", "none"]);
         return Ok(cmd);
     }
     // O disco de dados (ext2), num virtio-blk nas duas arquiteturas.
@@ -510,6 +531,16 @@ pub fn testar_boot(
         let mut sessao = Sessao::abrir_com(arq, iso, disco, porta, Hardware::Pc)?;
         testar_pc(&mut sessao)?;
         drop(sessao);
+
+        println!("==> [{arq}] Partida 2d: o disco NVMe e o teclado e o tablet USB");
+        let mut sessao = Sessao::abrir_com(arq, iso, disco, porta, Hardware::Usb)?;
+        testar_usb(&mut sessao, false)?;
+        drop(sessao);
+
+        println!("==> [{arq}] Partida 2e: o mouse USB");
+        let mut sessao = Sessao::abrir_com(arq, iso, disco, porta, Hardware::UsbMouse)?;
+        testar_usb(&mut sessao, true)?;
+        drop(sessao);
     }
 
     println!("==> [{arq}] Partida 3: a rede e o ponte shell");
@@ -731,6 +762,106 @@ fn testar_pc(sessao: &mut Sessao) -> Result<(), String> {
     c.confere(seta.0 as usize + 1, seta.1 as usize + 3, 0xffffff)
         .map_err(|e| format!("a seta do mouse não apareceu: {e}"))?;
     // O teclado PS/2: 9 × 3 Enter.
+    for codigo in ["9", "kp_multiply", "3", "ret"] {
+        qmp.tecla(codigo)?;
+    }
+    sessao.esperar_linha("a conta 9×3 = 27", limite, |l| {
+        l.starts_with("calculadora: 9") && l.ends_with("3 = 27")
+    })?;
+    qmp.tecla("esc")?;
+    sessao.esperar("vitral: fim", limite)?;
+    sessao.comando("desligar")?;
+    sessao.esperar("Desligando", limite)?;
+    sessao
+        .esperar_fim_do_qemu(Duration::from_secs(20))
+        .map_err(|e| format!("o comando desligar não funcionou: {e}"))
+}
+
+/// As partidas 2d e 2e: o disco NVMe e o USB, sem o PS/2. O teclado USB
+/// também serve para entrar no console; na calculadora, o tablet toca (ou,
+/// com `mouse`, o mouse clica) e o teclado faz as contas.
+fn testar_usb(sessao: &mut Sessao, mouse: bool) -> Result<(), String> {
+    let limite = Duration::from_secs(30);
+    // A ordem depende do barramento PCI: junta o que aparecer até o início.
+    let mut faltam = vec![
+        "Disco disco0: NVMe",
+        "Entrada: teclado USB",
+        if mouse {
+            "Entrada: mouse USB"
+        } else {
+            "Entrada: tela de toque ou tablet USB"
+        },
+    ];
+    while !faltam.is_empty() {
+        let linha =
+            sessao.esperar_linha("os dispositivos USB e o disco NVMe", TEMPO_LIMITE, |l| {
+                faltam.iter().any(|f| l.contains(f)) || l.contains(SINAL_INICIADO)
+            })?;
+        if linha.contains(SINAL_INICIADO) {
+            return Err(format!("o Upaon iniciou sem achar: {}", faltam.join(", ")));
+        }
+        faltam.retain(|f| !linha.contains(f));
+    }
+    sessao.esperar_inicio()?;
+    let mut qmp = sessao.qmp()?;
+    // Entra pelo teclado USB, sem a serial.
+    sessao.esperar("Conta de teste", limite)?;
+    std::thread::sleep(Duration::from_millis(300));
+    for texto in [USUARIO, SENHA] {
+        for c in texto.chars() {
+            qmp.tecla(&c.to_string())?;
+        }
+        qmp.tecla("ret")?;
+    }
+    sessao.esperar("Olá, upaon.", limite)?;
+    sessao.esperar("mare: o shell do Upaon", limite)?;
+    std::thread::sleep(Duration::from_millis(300));
+    sessao.comando("mostra /usuarios/upaon/programas/nota.txt")?;
+    sessao.esperar_linha("a nota pelo disco NVMe", limite, |l| {
+        l.trim() == "Ola do disco!"
+    })?;
+
+    elevar(sessao, "vitral calculadora", true)?;
+    let tela = sessao.esperar_linha("o tamanho da tela do vitral", limite, |l| {
+        l.starts_with("vitral: tela ")
+    })?;
+    let (largura, altura) = tela
+        .trim_start_matches("vitral: tela ")
+        .split_once('x')
+        .and_then(|(l, a)| Some((l.trim().parse::<i32>().ok()?, a.trim().parse::<i32>().ok()?)))
+        .ok_or("o vitral não disse o tamanho da tela")?;
+    let pronta = sessao.esperar_linha("a lista das teclas da calculadora", limite, |l| {
+        l.starts_with("calculadora: pronta; teclas:")
+    })?;
+    sessao.esperar("vitral: calculadora pronto", limite)?;
+    let tecla = |nome: &str| -> Result<(i32, i32), String> {
+        pronta
+            .split_whitespace()
+            .find_map(|campo| {
+                let (n, posicao) = campo.split_once('=')?;
+                let (x, y) = posicao.split_once(',')?;
+                (n == nome).then(|| Some((x.parse().ok()?, y.parse::<i32>().ok()? + 32)))?
+            })
+            .ok_or(format!("a calculadora não disse onde fica a tecla {nome}"))
+    };
+    let botoes = ["7", "mais", "8", "igual"];
+    if mouse {
+        // A seta começa no meio da tela.
+        let mut seta = (largura / 2, altura / 2);
+        for nome in botoes {
+            let (x, y) = tecla(nome)?;
+            qmp.mover(x - seta.0, y - seta.1)?;
+            seta = (x, y);
+            qmp.clicar()?;
+        }
+    } else {
+        for nome in botoes {
+            let (x, y) = tecla(nome)?;
+            qmp.tocar(x, y, largura, altura)?;
+        }
+    }
+    sessao.esperar("calculadora: 7+8 = 15", limite)?;
+    // O teclado USB: 9 × 3 Enter, e Esc fecha.
     for codigo in ["9", "kp_multiply", "3", "ret"] {
         qmp.tecla(codigo)?;
     }
