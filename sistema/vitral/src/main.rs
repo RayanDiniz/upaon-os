@@ -14,6 +14,9 @@
 //!   título e muda de tamanho pelo canto de baixo à direita, com o mouse ou
 //!   com o dedo; dois toques na barra de título maximizam.
 //!
+//! Com dois dedos numa tela de toque, a pinça muda o tamanho da janela que
+//! está entre os dedos, a partir do meio dela.
+//!
 //! Atalhos: a tecla do sistema (ou Ctrl+Esc) abre o menu, Alt+Tab passa
 //! para a próxima janela e Alt+F4 fecha a janela em foco. O resto das
 //! teclas vai para a janela em foco, e o toque vai para a janela tocada.
@@ -194,6 +197,14 @@ enum Arraste {
         nova: Retangulo,
         dx: i32,
         dy: i32,
+    },
+    /// Dois dedos na janela: a área do começo, a distância do começo entre
+    /// os dedos e a moldura nova (só o contorno, até os dedos saírem).
+    Pinca {
+        id: u32,
+        inicio: Retangulo,
+        distancia: u32,
+        nova: Retangulo,
     },
 }
 
@@ -560,7 +571,9 @@ impl Vitral {
                 self.desenhar_janela(&mut vista, i, r, ox, oy);
             }
         }
-        if let Toque::Arraste(Arraste::Redimensionar { nova, .. }) = self.toque {
+        if let Toque::Arraste(Arraste::Redimensionar { nova, .. } | Arraste::Pinca { nova, .. }) =
+            self.toque
+        {
             self.desenhar_contorno(&mut vista, nova, ox, oy);
         }
         if self.tela_de_entrada.is_none() && cruzar(self.barra(), r).is_some() {
@@ -1166,6 +1179,12 @@ impl Vitral {
                 modificadores,
             } => self.tecla(tecla, apertada, modificadores),
             Mensagem::Ponteiro { x, y } => self.seta = Some((x, y)),
+            Mensagem::Pinca {
+                fase,
+                x,
+                y,
+                distancia,
+            } => self.pinca(fase, x, y, distancia),
             Mensagem::Tique if self.tela_de_entrada.is_some() => {
                 if let Some(tela) = &mut self.tela_de_entrada {
                     let pedido = tela.tique();
@@ -1366,12 +1385,89 @@ impl Vitral {
         match core::mem::replace(&mut self.toque, Toque::Nenhum) {
             Toque::App(id) => self.repassar_toque(id, Fase::Fim, x, y),
             Toque::Arraste(Arraste::Mover { id, .. }) => self.anunciar(id, "movida para"),
-            Toque::Arraste(Arraste::Redimensionar { id, nova, .. }) => {
+            Toque::Arraste(
+                Arraste::Redimensionar { id, nova, .. } | Arraste::Pinca { id, nova, .. },
+            ) => {
                 self.recompor(nova);
                 self.mudar_area(id, area_de(nova));
                 self.anunciar(id, "redimensionada para");
             }
             _ => {}
+        }
+    }
+
+    /// A pinça: dois dedos mudam o tamanho da janela entre eles, a partir
+    /// do meio dela. Um toque de um dedo que já tinha começado é cancelado
+    /// (o app recebe o fim fora da janela, onde nada acontece).
+    fn pinca(&mut self, fase: Fase, x: i32, y: i32, distancia: u32) {
+        if self.tela_de_entrada.is_some() {
+            return;
+        }
+        match fase {
+            Fase::Comeco => {
+                if let Toque::App(id) = self.toque {
+                    self.repassar_toque(id, Fase::Fim, -10_000, -10_000);
+                }
+                if let Toque::Arraste(_) = self.toque {
+                    self.terminar_toque(x, y);
+                }
+                self.toque = Toque::Ignorado;
+                let Some(id) = self.janela_em(x, y) else {
+                    return;
+                };
+                self.focar(id);
+                let Some(app) = self.app(id) else { return };
+                if app.antes.is_some() || distancia < 8 {
+                    return;
+                }
+                eimprimirln!("vitral: pinça em {}", app.programa);
+                self.toque = Toque::Arraste(Arraste::Pinca {
+                    id,
+                    inicio: app.area,
+                    distancia,
+                    nova: app.moldura(),
+                });
+            }
+            Fase::Movendo => {
+                let Toque::Arraste(Arraste::Pinca {
+                    id,
+                    inicio,
+                    distancia: d0,
+                    nova,
+                }) = self.toque
+                else {
+                    return;
+                };
+                let trabalho = self.area_de_trabalho();
+                let escala = |n: i32| (n as i64 * distancia as i64 / d0.max(1) as i64) as i32;
+                let largura = escala(inicio.largura)
+                    .clamp(MENOR_JANELA.0, (trabalho.largura - 2).max(MENOR_JANELA.0));
+                let altura = escala(inicio.altura).clamp(
+                    MENOR_JANELA.1,
+                    (trabalho.altura - ALTURA_TITULO - 2).max(MENOR_JANELA.1),
+                );
+                let (cx, cy) = inicio.centro();
+                let area_x = (cx - largura / 2).clamp(1, (trabalho.largura - largura - 1).max(1));
+                let area_y = (cy - altura / 2).clamp(
+                    ALTURA_TITULO + 1,
+                    (trabalho.altura - altura - 1).max(ALTURA_TITULO + 1),
+                );
+                let novo = moldura_de(Retangulo::novo(area_x, area_y, largura, altura));
+                self.toque = Toque::Arraste(Arraste::Pinca {
+                    id,
+                    inicio,
+                    distancia: d0,
+                    nova: novo,
+                });
+                self.recompor(juntar(nova, novo));
+            }
+            Fase::Fim => {
+                if let Toque::Arraste(Arraste::Pinca { .. }) = self.toque {
+                    self.terminar_toque(x, y);
+                } else {
+                    self.toque = Toque::Nenhum;
+                }
+            }
         }
     }
 

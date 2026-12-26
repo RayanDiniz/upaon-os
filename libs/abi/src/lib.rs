@@ -255,6 +255,12 @@ pub mod evento {
     /// O botão do toque ou do mouse (`BTN_LEFT` e `BTN_TOUCH`).
     pub const BOTAO_ESQUERDO: u16 = 0x110;
     pub const BOTAO_TOQUE: u16 = 0x14a;
+    /// O toque com vários dedos (Etapa 12): qual dedo os próximos eventos
+    /// descrevem, o número do dedo (-1 = saiu) e a posição dele.
+    pub const DEDO: u16 = 0x2f;
+    pub const DEDO_X: u16 = 0x35;
+    pub const DEDO_Y: u16 = 0x36;
+    pub const DEDO_NUMERO: u16 = 0x39;
     /// O núcleo leva toda posição para de 0 a este valor.
     pub const MAXIMO_ABSOLUTO: i32 = 32767;
 }

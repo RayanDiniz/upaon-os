@@ -10,6 +10,7 @@
 //! |---|---|
 //! | `Toque`, `Tecla`, `Tique` | `entrada` para o `vitral`, e o `vitral` repassa ao app da janela em foco |
 //! | `Ponteiro` | `entrada` para o `vitral`: o mouse andou, desenhe a seta aqui |
+//! | `Pinca` | `entrada` para o `vitral`: dois dedos na tela (o meio entre eles e a distância) |
 //! | `Janela` | `vitral` para o app: a memória da janela e o tamanho (de novo a cada vez que a janela muda de tamanho) |
 //! | `Quadro` | app para o `vitral`: mostre este retângulo da janela |
 //! | `Pronto` | app para o `vitral`: a janela já tem o primeiro desenho |
@@ -78,6 +79,15 @@ pub enum Mensagem {
     Ponteiro {
         x: i32,
         y: i32,
+    },
+    /// Dois dedos na tela (Etapa 12): o ponto entre eles e a distância, em
+    /// pontos. Se um toque de um dedo já tinha começado, o `vitral` o
+    /// cancela.
+    Pinca {
+        fase: Fase,
+        x: i32,
+        y: i32,
+        distancia: u32,
     },
     Janela {
         id: u32,
@@ -186,6 +196,18 @@ impl Mensagem {
                 por(8, y as u32);
                 b[0] = 4;
             }
+            Mensagem::Pinca {
+                fase,
+                x,
+                y,
+                distancia,
+            } => {
+                por(4, x as u32);
+                por(8, y as u32);
+                por(12, distancia);
+                b[0] = 5;
+                b[1] = fase as u8;
+            }
             Mensagem::Janela {
                 id,
                 largura,
@@ -250,6 +272,16 @@ impl Mensagem {
             4 => Mensagem::Ponteiro {
                 x: palavra(b, 4) as i32,
                 y: palavra(b, 8) as i32,
+            },
+            5 => Mensagem::Pinca {
+                fase: match b[1] {
+                    0 => Fase::Comeco,
+                    1 => Fase::Movendo,
+                    _ => Fase::Fim,
+                },
+                x: palavra(b, 4) as i32,
+                y: palavra(b, 8) as i32,
+                distancia: palavra(b, 12),
             },
             10 => Mensagem::Janela {
                 id: palavra(b, 4),
