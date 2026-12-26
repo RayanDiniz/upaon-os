@@ -127,3 +127,31 @@ dependencias = { libterminal = ">=0.3, <0.4" }
 ```
 
 `cargo xtask empacotar editar` gera o `.upa` localmente, igual ao que o GitHub Actions gera.
+
+## 4.7 Falhas de segurança nas bibliotecas dos apps
+
+Um app do Upaon leva dentro, já compiladas, as bibliotecas que usa (as dependências do Cargo, com a versão presa no `Cargo.lock`). Por isso, uma correção numa biblioteca só chega ao aparelho quando o app é compilado de novo. Em vez de só bloquear o app, o que travaria o trabalho de alguém por causa de uma falha pequena, o Upaon trata isso em quatro camadas (decidido em 26/12/2026):
+
+1. **A lista do que vai dentro.** Cada `.upa` traz no `MANIFESTO.toml` a lista das bibliotecas e versões com que foi compilado, tirada do `Cargo.lock` pelo `xtask`. Ela entra no hash do pacote, que o índice assinado cobre, então ninguém consegue trocá-la sem quebrar a assinatura.
+
+   ```toml
+   [bibliotecas]
+   rustls = "0.23.31"
+   ed25519-dalek = "2.2.0"
+   ```
+
+2. **A lista de falhas conhecidas.** O repositório publica `falhas.toml`, assinado pela chave de publicação como o índice, com as versões que têm falha de segurança, a gravidade (leve, grave ou crítica) e se a falha já está sendo explorada. A base é o banco do RustSec, o mesmo do `cargo audit`, mais as falhas achadas nas bibliotecas da própria ZinidTech.
+
+3. **A conferência no `upa atualizar`.** O `upa` cruza as bibliotecas de cada app instalado com a lista de falhas e age de acordo com a gravidade:
+
+   | Gravidade | O que acontece até o app ser atualizado |
+   |---|---|
+   | Leve | Um aviso no `upa atualizar` e nas configurações do app |
+   | Grave | O app perde as permissões que a falha alcança, como a internet ou o acesso aos arquivos da pessoa, e ela é avisada |
+   | Crítica e já explorada | O app fica bloqueado, e a pessoa vê o motivo |
+
+   Quando sai uma versão corrigida, o `upa atualizar` instala e o app volta ao normal sozinho.
+
+4. **A recompilação automática.** Nos apps da ZinidTech, quando uma biblioteca recebe correção, o GitHub Actions recompila e publica uma versão nova de cada app que a usa. Assim a correção chega rápido, e o bloqueio quase nunca precisa acontecer.
+
+Por baixo de tudo, cada app roda com permissões limitadas ([seção 5.4](05-seguranca.md#54-apps)), então mesmo uma falha que ainda não foi corrigida tem pouco alcance. Entra na [Etapa 15](06-etapas.md#etapa-15--apps-de-terceiros), junto com as permissões dos apps e a loja.

@@ -251,7 +251,12 @@ Este é o caminho dos apps próprios do Upaon. O outro caminho, rodar programas 
 - SDK para criar apps do Upaon, com modelo de app e manifesto de permissões.
 - Pedido e retirada de permissões pela interface.
 - Loja de apps como interface gráfica do `upa`.
-- **Marco:** um app feito fora do repositório principal é publicado, instalado pela loja no QEMU, pede permissão de rede e funciona só depois do sim.
+- Falhas nas bibliotecas dos apps ([seção 4.7](04-pacotes.md#47-falhas-de-segurança-nas-bibliotecas-dos-apps)):
+  - cada `.upa` declara as bibliotecas e versões com que foi compilado;
+  - o repositório publica `falhas.toml`, assinado, a partir do RustSec;
+  - o `upa atualizar` cruza as duas listas e age pela gravidade: aviso, perda das permissões que a falha alcança, ou bloqueio só numa falha crítica já explorada;
+  - o GitHub Actions recompila e publica os apps da ZinidTech quando uma biblioteca é corrigida.
+- **Marco:** um app feito fora do repositório principal é publicado, instalado pela loja no QEMU, pede permissão de rede e funciona só depois do sim. Quando o repositório marca uma biblioteca desse app como grave, o `upa atualizar` tira dele a internet e avisa; a versão recompilada devolve a internet.
 
 ## Etapa 16 — Edição Upaon Tablet
 
@@ -302,6 +307,8 @@ O Desktop é a edição mais completa (seção 7.1 das [plataformas](07-platafor
 Mini PC x86_64 na TV, TV box Amlogic, Wi-Fi e Bluetooth nos aparelhos reais, câmera, chamadas pelo modem do celular, GPUs NVIDIA e Adreno. Cada um é um projeto do tamanho de várias etapas.
 
 ## Decisões em aberto
+
+(Decidido em 26/12/2026: falhas de segurança nas bibliotecas dos apps são tratadas em camadas, com a lista do que vai dentro de cada pacote, a lista assinada de falhas conhecidas, a conferência no `upa atualizar` pela gravidade e a recompilação automática dos apps da ZinidTech. Bloquear o app fica só para falha crítica já explorada. Entra na Etapa 15.)
 
 (Decidido em 25/12/2026: os comandos básicos têm nome em português, e os nomes do Unix ficam como atalhos, para tutoriais e hábitos de quem vem do Linux continuarem servindo.)
 

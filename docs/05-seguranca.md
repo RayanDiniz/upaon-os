@@ -51,6 +51,7 @@ Resumo do que está no [documento de pacotes](04-pacotes.md):
 - Pacotes sem scripts de instalação, só ações declaradas.
 - Instalação atômica por gerações, com `upa voltar`.
 - `upa verificar` acha arquivos do sistema que foram alterados.
+- Falhas nas bibliotecas dos apps: cada `.upa` declara as bibliotecas que leva, o repositório publica a lista assinada de versões com falha, e o `upa atualizar` avisa, tira permissões ou, só numa falha crítica já explorada, bloqueia o app. Os apps da ZinidTech são recompilados sozinhos quando uma biblioteca é corrigida ([seção 4.7](04-pacotes.md#47-falhas-de-segurança-nas-bibliotecas-dos-apps), Etapa 15).
 
 Desde a Etapa 8, quase tudo isso existe com o repositório local: a cadeia de assinaturas, a recusa de índice mais antigo, os pacotes sem scripts, as gerações, o `upa voltar` e o `upa verificar`. Faltam as chaves de verdade fora do computador, o aviso de índice vencido (precisa de um relógio) e as ações declaradas ([documento de pacotes e gerações](14-pacotes-e-geracoes.md)).
 
