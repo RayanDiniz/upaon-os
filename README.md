@@ -20,9 +20,11 @@ O Upaon já liga numa tela de entrada e abre uma área de trabalho com janelas, 
 2. **Criar a máquina:** **Máquina > Nova**, com a ISO escolhida. Tipo **Other**, versão **Other/Unknown (64-bit)**. Use 1024 MB de memória e até 4 processadores, marque **Habilitar EFI** e crie um disco rígido virtual de 8 GB ou mais (o mínimo é 1 GB).
 3. **Ajustar antes de ligar:**
    - Em **Sistema**, escolha **Tablet USB** como dispositivo de apontamento e deixe o Secure Boot desmarcado.
+   - Em **Armazenamento**, o tipo **Other** cria a máquina com a controladora **IDE**, e o Upaon não enxerga disco nela. Adicione uma controladora **SATA (AHCI)** e passe para ela o disco e o leitor de CD com a ISO (arraste cada um para a controladora SATA). Depois remova a IDE vazia.
+   - Em **Tela**, escolha a controladora **VMSVGA**.
+   - Em **Rede**, deixe o adaptador em **NAT** e escolha o tipo **Intel PRO/1000 MT Desktop** (a PCnet-FAST III o Upaon não conhece).
    - Em **USB**, escolha a **Controladora USB 3.0 (xHCI)**.
    - Em **Áudio**, escolha o controlador **Intel HD Audio**.
-   - Tela e rede podem ficar como vêm.
 4. **Ligar:** na tela de entrada, use o usuário `upaon` e a senha `upaon`. O botão **Upaon.** da barra de baixo abre o menu, com a Calculadora e o Terminal; as janelas se movem pela barra de título e mudam de tamanho pelo canto. No Terminal, experimente `ajuda`, `procs`, `rede` e `ping 10.0.2.2`. **Desligar**, no menu, desliga a máquina.
 
 5. **Instalar no disco:** no Terminal, rode `elevar instalar disco0`, digite a senha `upaon` e, quando ele pedir, `apagar disco0`. Depois, **Desligar**, tire a ISO da máquina em **Configurações > Armazenamento** e ligue de novo: o Upaon liga pelo disco e guarda os arquivos entre um boot e outro.

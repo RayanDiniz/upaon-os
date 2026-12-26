@@ -20,6 +20,7 @@ mod assinatura;
 mod elf;
 mod estado;
 mod ext2;
+mod instalacao;
 mod limine;
 mod paginas;
 mod pular;
@@ -552,8 +553,17 @@ fn arrancar() -> Result<(), String> {
 
     // Ligando da imagem, o que o instalador grava no disco vai junto, se a
     // imagem tiver (Etapa 11). Sem ele, o sistema liga igual.
+    // A imagem traz a lista do que vai no `tar` (ver `instalacao.rs`); uma
+    // imagem antiga traz o `tar` pronto.
     let instalacao = match origem {
-        Origem::Imagem => ler("\\boot\\instalacao.tar").ok(),
+        Origem::Imagem => match instalacao::montar(ler) {
+            Some(Ok(tar)) => Some(tar),
+            Some(Err(e)) => {
+                dizer!("Upaon: não montei a instalação ({e}); ligando sem ela");
+                None
+            }
+            None => ler("\\boot\\instalacao.tar").ok(),
+        },
         Origem::Geracao(_) => None,
     };
     let instalacao = match instalacao {
