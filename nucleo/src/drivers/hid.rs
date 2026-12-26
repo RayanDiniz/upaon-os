@@ -102,19 +102,21 @@ fn teclado(anterior: &mut [u8; 8], dados: &[u8]) {
     }
     let codigo = |uso: u8| TECLAS.get(uso as usize).copied().filter(|&c| c != 0);
     for &uso in &anterior[2..] {
-        if uso > 1 && !atual[2..].contains(&uso) {
-            if let Some(c) = codigo(uso) {
-                chegou(evento::TECLA, c as u16, 0);
-                mudou = true;
-            }
+        if uso > 1
+            && !atual[2..].contains(&uso)
+            && let Some(c) = codigo(uso)
+        {
+            chegou(evento::TECLA, c as u16, 0);
+            mudou = true;
         }
     }
     for &uso in &atual[2..] {
-        if uso > 1 && !anterior[2..].contains(&uso) {
-            if let Some(c) = codigo(uso) {
-                chegou(evento::TECLA, c as u16, 1);
-                mudou = true;
-            }
+        if uso > 1
+            && !anterior[2..].contains(&uso)
+            && let Some(c) = codigo(uso)
+        {
+            chegou(evento::TECLA, c as u16, 1);
+            mudou = true;
         }
     }
     *anterior = atual;

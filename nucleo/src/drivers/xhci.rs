@@ -392,10 +392,10 @@ impl Xhci {
     /// Espera um evento do `tipo` (ignora os outros, como os de porta).
     fn esperar_evento(&mut self, tipo: u32) -> Result<Evento, &'static str> {
         for _ in 0..20_000_000u64 {
-            if let Some(e) = self.proximo_evento() {
-                if e.tipo() == tipo {
-                    return Ok(e);
-                }
+            if let Some(e) = self.proximo_evento()
+                && e.tipo() == tipo
+            {
+                return Ok(e);
             }
             core::hint::spin_loop();
         }
@@ -463,7 +463,7 @@ impl Xhci {
             write_volatile(s, velocidade << 20 | 1 << 27);
             write_volatile(s.add(1), (porta as u32) << 16);
             let p = self.contexto(entrada, 1, 1);
-            write_volatile(p.add(1), 3 << 1 | 4 << 3 | (pacote as u32) << 16);
+            write_volatile(p.add(1), 3 << 1 | 4 << 3 | pacote << 16);
             write_volatile(p.add(2), controle.fisico as u32 | 1);
             write_volatile(p.add(3), (controle.fisico >> 32) as u32);
             write_volatile(p.add(4), 8);
@@ -551,14 +551,13 @@ impl Xhci {
         )?;
 
         let boot = interface.subclasse == 1 && matches!(interface.protocolo, 1 | 2);
+        // Sem o protocolo de boot, o tipo sai do descritor de relatório.
         let mut tipo = if boot && interface.protocolo == 1 {
             hid::Tipo::teclado()
-        } else if boot {
-            hid::Tipo::mouse()
         } else {
-            hid::Tipo::mouse() // trocado abaixo, se o descritor tiver x e y absolutos
+            hid::Tipo::mouse()
         };
-        let (indice, numero) = (interface.numero as u16, interface.numero);
+        let indice = interface.numero as u16;
         if boot {
             // SET_PROTOCOL(boot) e SET_IDLE(0): relatórios de formato fixo,
             // só quando algo muda.
@@ -609,7 +608,6 @@ impl Xhci {
                 None => return Ok(None),
             }
         }
-        let _ = numero;
 
         // Liga o ponto de interrupção de entrada (DCI = 2 x número + 1).
         let ponto = (interface.ponto & 0xF) * 2 + 1;
@@ -776,12 +774,14 @@ fn achar_hid(bytes: &[u8]) -> Option<Interface> {
             }
             // Ponto: de entrada (bit 7) e de interrupção (3).
             5 if tamanho >= 7 => {
-                if let Some(a) = achada.as_mut() {
-                    if a.ponto == 0 && d[2] & 0x80 != 0 && d[3] & 3 == 3 {
-                        a.ponto = d[2];
-                        a.tamanho_pacote = d[4] as u16 | (d[5] as u16) << 8;
-                        a.intervalo = d[6];
-                    }
+                if let Some(a) = achada.as_mut()
+                    && a.ponto == 0
+                    && d[2] & 0x80 != 0
+                    && d[3] & 3 == 3
+                {
+                    a.ponto = d[2];
+                    a.tamanho_pacote = d[4] as u16 | (d[5] as u16) << 8;
+                    a.intervalo = d[6];
                 }
             }
             _ => {}
