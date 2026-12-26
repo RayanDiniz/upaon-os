@@ -86,10 +86,10 @@ Os comandos de rede estão no `base`, com atalhos dos nomes do Unix.
 | `rede desliga rede0` | | Tira o endereço |
 | `ping [-c vezes] <endereço ou nome>` | | Testa se outra máquina responde (4 vezes, sem `-c`) |
 | `dns <nome>` | `nslookup` | Descobre o IPv4 de um nome |
-| `baixar <http://...> [arquivo]` | `wget` | Baixa um arquivo por HTTP. Sem o nome do arquivo, usa o fim do caminho. Segue até 4 redirecionamentos |
+| `baixar <http(s)://...> [arquivo]` | `wget` | Baixa um arquivo por HTTP ou HTTPS. Sem o nome do arquivo, usa o fim do caminho. Segue até 4 redirecionamentos |
 | `conexoes` | `netstat` | Conexões TCP e portas em escuta |
 
-O `baixar` fala HTTP/1.0. O HTTPS precisa de TLS e de certificados, e chega com a Etapa 9.
+O `baixar` fala HTTP/1.0, e HTTPS com TLS 1.3 desde a Etapa 9 ([documento de HTTPS e atualização](15-https-e-atualizacao.md)).
 
 ## 12.7 O `ponte shell` e o `cais`
 
@@ -118,7 +118,7 @@ O `cargo xtask testar` ganhou a partida 3, da rede: `rede dhcp rede0` precisa da
 
 - Interrupções das placas virtio (rede e disco). Hoje a rede é conferida a cada tique.
 - IPv6, UDP para os programas, várias placas e várias interfaces.
-- HTTPS (TLS e certificados), na Etapa 9, e a `muralha` (firewall), depois dela.
+- A `muralha` (firewall), depois da Etapa 9.
 - Criptografia no `ponte shell` (Etapa 9); `ponte enviar`, `receber`, `instalar` e `diario`.
 - O `editar` e o Ctrl+C pelo `ponte`, que precisam de um terminal virtual (pty).
 - Wi-Fi e a Ethernet dos aparelhos reais.

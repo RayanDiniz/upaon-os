@@ -99,7 +99,9 @@ fn comando(arq: Arq, iso: &Path, disco: &Path, porta_ponte: u16) -> Result<Comma
         .arg(format!(
             "user,id=rede,hostfwd=tcp:127.0.0.1:{porta_ponte}-:{PORTA_CAIS}"
         ))
-        .args(["-device", "virtio-net-pci,netdev=rede,romfile="]);
+        .args(["-device", "virtio-net-pci,netdev=rede,romfile="])
+        // A fonte de entropia do computador, para o sorteio do núcleo.
+        .args(["-device", "virtio-rng-pci"]);
     Ok(cmd)
 }
 
@@ -416,7 +418,7 @@ pub fn testar_boot(
     println!("==> [{arq}] Partida 3: a rede e o ponte shell");
     let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
     sessao.esperar_inicio()?;
-    testar_rede(&mut sessao, porta, ponte)?;
+    testar_rede(&mut sessao, arq, porta, ponte)?;
     drop(sessao);
 
     println!("==> [{arq}] Partida 4: monitor do núcleo e testes do núcleo");
@@ -747,8 +749,139 @@ fn servidor_http() -> Result<u16, String> {
     Ok(porta)
 }
 
+/// Um servidor HTTPS de teste (o `openssl s_server`), que entrega os
+/// arquivos de `target/upaon/tls/www/`. Para quando sai de cena.
+struct ServidorHttps {
+    processo: std::process::Child,
+    porta: u16,
+}
+
+impl Drop for ServidorHttps {
+    fn drop(&mut self) {
+        let _ = self.processo.kill();
+        let _ = self.processo.wait();
+    }
+}
+
+/// Abre o servidor HTTPS com o certificado `nome` (`servidor`, assinado pela
+/// autoridade de teste, ou `estranho`, que ninguém assinou), entregando os
+/// arquivos de `www` (ou só o `teste.txt`).
+fn servidor_https(nome: &str, www: Option<&Path>) -> Result<ServidorHttps, String> {
+    let pasta = crate::certificados::preparar()?;
+    let www = match www {
+        Some(w) => w.to_path_buf(),
+        None => {
+            let www = pasta.join("www");
+            std::fs::create_dir_all(&www).map_err(|e| e.to_string())?;
+            std::fs::write(www.join("teste.txt"), format!("{TEXTO_HTTP}\n"))
+                .map_err(|e| e.to_string())?;
+            www
+        }
+    };
+    let porta = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|s| s.local_addr())
+        .map_err(|e| format!("não achei uma porta livre: {e}"))?
+        .port();
+    let processo = Command::new("openssl")
+        .args(["s_server", "-quiet", "-WWW", "-tls1_3", "-accept"])
+        .arg(format!("127.0.0.1:{porta}"))
+        .arg("-cert")
+        .arg(pasta.join(format!("{nome}.pem")))
+        .arg("-key")
+        .arg(pasta.join(format!("{nome}.chave")))
+        .current_dir(&www)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("não consegui abrir o openssl s_server: {e}"))?;
+    let servidor = ServidorHttps { processo, porta };
+    for _ in 0..50 {
+        if std::net::TcpStream::connect(("127.0.0.1", porta)).is_ok() {
+            return Ok(servidor);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err("o servidor HTTPS do teste não abriu".into())
+}
+
+/// O `baixar` por HTTPS: com o certificado da autoridade que a imagem de
+/// desenvolvimento confia, baixa; com um que ninguém assinou, recusa.
+fn testar_https(sessao: &mut Sessao, limite: Duration) -> Result<(), String> {
+    if !crate::certificados::tem_openssl() {
+        eprintln!("Aviso: sem o openssl no computador, pulei o teste do HTTPS");
+        return Ok(());
+    }
+    let bom = servidor_https("servidor", None)?;
+    sessao.comando(&format!(
+        "baixar https://10.0.2.2:{}/teste.txt /temp/seguro.txt",
+        bom.porta
+    ))?;
+    sessao.esperar(
+        &format!(
+            "Baixado: /temp/seguro.txt ({} bytes, por HTTPS)",
+            TEXTO_HTTP.len() + 1
+        ),
+        limite,
+    )?;
+    sessao.comando("mostra /temp/seguro.txt")?;
+    sessao.esperar_linha("o arquivo baixado por HTTPS", limite, |l| {
+        l.trim() == TEXTO_HTTP
+    })?;
+    drop(bom);
+    let estranho = servidor_https("estranho", None)?;
+    sessao.comando(&format!(
+        "baixar https://10.0.2.2:{}/teste.txt /temp/estranho.txt",
+        estranho.porta
+    ))?;
+    sessao.esperar(
+        "baixar: o certificado de 10.0.2.2 não é de uma autoridade confiável",
+        limite,
+    )?;
+    Ok(())
+}
+
+/// O `upa atualizar` por HTTPS: o repositório atualizado (o `ola` em 0.2.0
+/// e um índice mais novo) servido pelo computador entra numa geração nova.
+fn testar_atualizar(sessao: &mut Sessao, arq: Arq, limite: Duration) -> Result<(), String> {
+    if !crate::certificados::tem_openssl() {
+        return Ok(());
+    }
+    let pasta = crate::pacotes::pasta_atualizada(arq);
+    let repo = servidor_https("servidor", Some(&pasta))?;
+    elevar(
+        sessao,
+        &format!("upa repositorio https://10.0.2.2:{}", repo.porta),
+        false,
+    )?;
+    sessao.esperar("Conferido: índice", limite)?;
+    sessao.comando("upa atualizar")?;
+    sessao.esperar("upa: só a raiz muda o sistema", limite)?;
+    elevar(sessao, "upa atualizar --sim", false)?;
+    let nova = crate::pacotes::VERSAO_ATUALIZADA;
+    sessao.esperar(&format!("ola 0.1.0 → {nova}"), limite)?;
+    sessao.esperar("Pronto: geração 4 em uso.", Duration::from_secs(120))?;
+    sessao.comando("upa lista")?;
+    sessao.esperar_linha("o ola atualizado", limite, |l| {
+        l.trim_start().starts_with("ola ") && l.contains(&nova.to_string())
+    })?;
+    sessao.comando("ola")?;
+    sessao.esperar("Olá do modo usuário!", limite)?;
+    elevar(sessao, "upa atualizar", false)?;
+    sessao.esperar("Tudo em dia: nenhum pacote tem versão nova.", limite)?;
+    // De volta ao repositório local, para as próximas partidas.
+    elevar(sessao, "upa repositorio /repositorio/{arquitetura}", false)?;
+    sessao.esperar("Repositório: /repositorio/", limite)?;
+    Ok(())
+}
+
 /// A partida 3: a rede, com a rede "user" do QEMU.
-fn testar_rede(sessao: &mut Sessao, porta_ponte: u16, ponte: &Path) -> Result<(), String> {
+fn testar_rede(
+    sessao: &mut Sessao,
+    arq: Arq,
+    porta_ponte: u16,
+    ponte: &Path,
+) -> Result<(), String> {
     let limite = Duration::from_secs(30);
     entrar(sessao, USUARIO, SENHA)?;
     // O farol pede o endereço no boot; o DHCP do QEMU responde rápido, mas
@@ -779,6 +912,8 @@ fn testar_rede(sessao: &mut Sessao, porta_ponte: u16, ponte: &Path) -> Result<()
     )?;
     sessao.comando(&format!("baixar http://10.0.2.2:{http}/nada"))?;
     sessao.esperar("o servidor respondeu 404", limite)?;
+    testar_https(sessao, limite)?;
+    testar_atualizar(sessao, arq, limite)?;
     sessao.comando("conexoes")?;
     sessao.esperar_linha("o cais escutando", limite, |l| {
         l.contains("*:5555") && l.contains("escutando")

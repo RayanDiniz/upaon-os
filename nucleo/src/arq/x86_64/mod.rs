@@ -159,6 +159,63 @@ pub fn contador_ciclos() -> u64 {
     unsafe { core::arch::x86_64::_rdtsc() }
 }
 
+/// Os segundos desde 1/1/1970 (UTC) no relógio do PC (o RTC do CMOS),
+/// que o firmware deixa em UTC no QEMU.
+pub fn relogio() -> Option<u64> {
+    use porta::{escrever_u8, ler_u8};
+    let ler = |registro: u8| {
+        // SEGURANÇA: as portas 0x70 e 0x71 são as do CMOS; só leitura de
+        // registros do relógio (o bit 7 de 0x70 mantém a NMI ligada).
+        unsafe {
+            escrever_u8(0x70, registro);
+            ler_u8(0x71)
+        }
+    };
+    // Espera o relógio não estar no meio de uma atualização, e lê duas
+    // vezes até dar igual.
+    let ler_tudo = || {
+        let mut espera = 0;
+        while ler(0x0a) & 0x80 != 0 {
+            espera += 1;
+            if espera > 1_000_000 {
+                break;
+            }
+        }
+        [
+            ler(0x00),
+            ler(0x02),
+            ler(0x04),
+            ler(0x07),
+            ler(0x08),
+            ler(0x09),
+            ler(0x32),
+        ]
+    };
+    let mut valores = ler_tudo();
+    loop {
+        let de_novo = ler_tudo();
+        if de_novo == valores {
+            break;
+        }
+        valores = de_novo;
+    }
+    let estado_b = ler(0x0b);
+    let bcd = estado_b & 0x04 == 0;
+    let num = |v: u8| if bcd { (v & 0x0f) + (v >> 4) * 10 } else { v } as u64;
+    let [s, m, h, dia, mes, ano, seculo] = valores;
+    let mut hora = num(h & 0x7f);
+    if estado_b & 0x02 == 0 && h & 0x80 != 0 {
+        // Relógio de 12 horas, depois do meio-dia.
+        hora = (hora % 12) + 12;
+    }
+    let seculo = match num(seculo) {
+        19..=21 => num(seculo),
+        _ => 20,
+    };
+    let ano = seculo * 100 + num(ano);
+    crate::tempo::segundos_desde_1970(ano, num(mes), num(dia), hora, num(m), num(s))
+}
+
 /// Espera a próxima interrupção.
 pub fn esperar_interrupcao() {
     // SEGURANÇA: `hlt` só espera a próxima interrupção.

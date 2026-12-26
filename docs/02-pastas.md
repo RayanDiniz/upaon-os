@@ -25,6 +25,7 @@ upaon-os/
 │   ├── libupaon/            # chamadas de sistema e base para os programas
 │   ├── libupa/              # formato dos pacotes .upa, assinaturas e dependências
 │   ├── libcontas/           # contas, grupos, senhas (Argon2) e o elevar.toml
+│   ├── libhttp/             # HTTP e HTTPS (TLS 1.3 do rustls) para o baixar e o upa
 │   ├── libupa/              # leitura, conferência e instalação de pacotes .upa
 │   ├── libterminal/         # cores, edição de linha e tabelas no terminal
 │   ├── libtela/             # botões, listas, texto e animações para apps gráficos

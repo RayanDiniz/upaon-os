@@ -152,30 +152,88 @@ pub fn empacotar(arq: Arq, release: bool) -> Result<PathBuf, String> {
     empacotar_compilados(arq, &compilados)
 }
 
-/// O mesmo que [`empacotar`], com os programas já compilados.
+/// O mesmo que [`empacotar`], com os programas já compilados. Também monta
+/// `target/upaon/pacotes/<arq>-atualizado/`: o mesmo repositório com o
+/// `ola` na versão 0.2.0 e um índice mais novo, que o teste serve por
+/// HTTPS para o `upa atualizar`.
 pub fn empacotar_compilados(arq: Arq, compilados: &Path) -> Result<PathBuf, String> {
-    let raiz = upa_assinar::ler_ou_criar(&pasta_chaves().join("raiz.chave"))?;
-    let publicacao = upa_assinar::ler_ou_criar(&pasta_chaves().join("publicacao.chave"))?;
-
-    let pasta = caminhos::saida().join("pacotes").join(arq.to_string());
-    if pasta.exists() {
-        fs::remove_dir_all(&pasta).map_err(|e| format!("limpando {}: {e}", pasta.display()))?;
-    }
-    fs::create_dir_all(&pasta).map_err(|e| format!("criando {}: {e}", pasta.display()))?;
-
     // O número do índice cresce a cada vez (os segundos desde 1970), para o
     // `upa` aceitar o repositório novo e recusar um mais velho.
     let versao = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|e| e.to_string())?
         .as_secs();
+    let saida = caminhos::saida().join("pacotes");
+    let (total, quantos, no_disco) = publicar(
+        arq,
+        compilados,
+        &saida.join(arq.to_string()),
+        versao,
+        |_| {},
+    )?;
+    let mib = (total * 2 / (1024 * 1024) + 4).clamp(8, 128);
+    let disco = repositorio(arq);
+    let no_disco: Vec<(String, Vec<u8>)> = no_disco
+        .into_iter()
+        .map(|(nome, dados)| (format!("{arq}/{nome}"), dados))
+        .collect();
+    fs::write(&disco, ext2::criar_com(mib, ROTULO, &no_disco)?)
+        .map_err(|e| format!("gravando {}: {e}", disco.display()))?;
+    publicar(arq, compilados, &pasta_atualizada(arq), versao + 1, |r| {
+        if r.nome == "ola" {
+            r.versao = VERSAO_ATUALIZADA;
+        }
+    })?;
+    println!(
+        "Pacotes de {arq}: {quantos} pacotes, {} KiB, em {}",
+        total.div_ceil(1024),
+        saida.join(arq.to_string()).display()
+    );
+    Ok(disco)
+}
+
+/// A versão do `ola` no repositório atualizado do teste.
+pub const VERSAO_ATUALIZADA: Versao = Versao {
+    maior: 0,
+    menor: 2,
+    correcao: 0,
+};
+
+/// O repositório atualizado do teste do `upa atualizar`.
+pub fn pasta_atualizada(arq: Arq) -> PathBuf {
+    caminhos::saida()
+        .join("pacotes")
+        .join(format!("{arq}-atualizado"))
+}
+
+/// Um repositório publicado: total de bytes, quantos pacotes e os arquivos
+/// (nome, conteúdo).
+type Publicado = (usize, usize, Vec<(String, Vec<u8>)>);
+
+/// Monta os pacotes das receitas (depois de `ajustar` cada uma), o índice
+/// número `versao` e as assinaturas, em `pasta`. Devolve o total de bytes,
+/// quantos pacotes e os arquivos (nome, conteúdo).
+fn publicar(
+    arq: Arq,
+    compilados: &Path,
+    pasta: &Path,
+    versao: u64,
+    ajustar: impl Fn(&mut Receita),
+) -> Result<Publicado, String> {
+    let raiz = upa_assinar::ler_ou_criar(&pasta_chaves().join("raiz.chave"))?;
+    let publicacao = upa_assinar::ler_ou_criar(&pasta_chaves().join("publicacao.chave"))?;
+    if pasta.exists() {
+        fs::remove_dir_all(pasta).map_err(|e| format!("limpando {}: {e}", pasta.display()))?;
+    }
+    fs::create_dir_all(pasta).map_err(|e| format!("criando {}: {e}", pasta.display()))?;
     let mut indice = Indice {
         versao,
         arquitetura: arq.to_string(),
         pacotes: Vec::new(),
     };
-    let mut arquivos_do_disco = Vec::new();
-    for receita in receitas()? {
+    let mut arquivos = Vec::new();
+    for mut receita in receitas()? {
+        ajustar(&mut receita);
         let mut upa = montar(&receita, arq, compilados)?;
         let arquivo = format!("{}-{}-{arq}.upa", receita.nome, receita.versao);
         indice.pacotes.push(Entrada {
@@ -193,43 +251,30 @@ pub fn empacotar_compilados(arq: Arq, compilados: &Path) -> Result<PathBuf, Stri
             let meio = upa.len() / 2;
             upa[meio] ^= 0x55;
         }
-        arquivos_do_disco.push((arquivo, upa));
+        arquivos.push((arquivo, upa));
     }
     let chaves = assinatura::texto_chaves(&[Chave {
         nome: "publicacao-desenvolvimento".into(),
         publica: upa_assinar::publica(&publicacao),
     }]);
     let indice_texto = indice.texto();
-    arquivos_do_disco.push(("chaves.toml".into(), chaves.clone().into_bytes()));
-    arquivos_do_disco.push((
+    arquivos.push(("chaves.toml".into(), chaves.clone().into_bytes()));
+    arquivos.push((
         "chaves.sig".into(),
         upa_assinar::assinar(&raiz, chaves.as_bytes()).into_bytes(),
     ));
-    arquivos_do_disco.push((
+    arquivos.push((
         "indice.sig".into(),
         upa_assinar::assinar(&publicacao, indice_texto.as_bytes()).into_bytes(),
     ));
-    arquivos_do_disco.push(("indice.toml".into(), indice_texto.into_bytes()));
-
+    arquivos.push(("indice.toml".into(), indice_texto.into_bytes()));
     let mut total = 0;
-    let mut no_disco = Vec::new();
-    for (nome, dados) in arquivos_do_disco {
-        let caminho = pasta.join(&nome);
-        fs::write(&caminho, &dados).map_err(|e| format!("gravando {}: {e}", caminho.display()))?;
+    for (nome, dados) in &arquivos {
+        let caminho = pasta.join(nome);
+        fs::write(&caminho, dados).map_err(|e| format!("gravando {}: {e}", caminho.display()))?;
         total += dados.len();
-        no_disco.push((format!("{arq}/{nome}"), dados));
     }
-    let mib = (total * 2 / (1024 * 1024) + 4).clamp(8, 128);
-    let disco = repositorio(arq);
-    fs::write(&disco, ext2::criar_com(mib, ROTULO, &no_disco)?)
-        .map_err(|e| format!("gravando {}: {e}", disco.display()))?;
-    println!(
-        "Pacotes de {arq}: {} pacotes, {} KiB, em {}",
-        indice.pacotes.len(),
-        total.div_ceil(1024),
-        pasta.display()
-    );
-    Ok(disco)
+    Ok((total, indice.pacotes.len(), arquivos))
 }
 
 /// O disco do repositório local da arquitetura.

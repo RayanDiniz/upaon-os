@@ -3,10 +3,11 @@ xtask = "run --quiet --package xtask --"
 ponte = "run --quiet --package ponte --"
 
 # O núcleo é carregado num endereço fixo (ver nucleo/linker-x86_64.ld).
-# O Ed25519 do `upa` usa a versão sem SIMD da curva (os alvos do Upaon
-# compilam sem SSE nem NEON).
+# A criptografia do `upa` e do TLS usa as versões sem SIMD (os alvos do
+# Upaon compilam sem SSE nem NEON): a curva do Ed25519, o AES, o GHASH
+# (polyval), o ChaCha20 e o Poly1305.
 [target.x86_64-unknown-none]
-rustflags = ["-C", "relocation-model=static", "--cfg", "curve25519_dalek_backend=\"serial\""]
+rustflags = ["-C", "relocation-model=static", "--cfg", "curve25519_dalek_backend=\"serial\"", "--cfg", "aes_force_soft", "--cfg", "polyval_force_soft", "--cfg", "chacha20_force_soft", "--cfg", "poly1305_force_soft"]
 
 [target.aarch64-unknown-none-softfloat]
-rustflags = ["-C", "relocation-model=static", "--cfg", "curve25519_dalek_backend=\"serial\""]
+rustflags = ["-C", "relocation-model=static", "--cfg", "curve25519_dalek_backend=\"serial\"", "--cfg", "aes_force_soft", "--cfg", "polyval_force_soft", "--cfg", "chacha20_force_soft", "--cfg", "poly1305_force_soft"]

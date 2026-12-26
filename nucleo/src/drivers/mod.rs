@@ -1,10 +1,12 @@
 //! Drivers dentro do núcleo. Por enquanto: o barramento PCI, o disco
-//! virtio do QEMU (Etapa 5) e a placa de rede virtio (Etapa 6).
+//! virtio do QEMU (Etapa 5), a placa de rede virtio (Etapa 6) e a fonte de
+//! entropia virtio (Etapa 9).
 
 pub mod pci;
 mod virtio;
 mod virtio_blk;
 mod virtio_net;
+pub mod virtio_rng;
 
 /// Procura os dispositivos e liga os que o Upaon conhece.
 pub fn iniciar() {
@@ -26,6 +28,15 @@ pub fn iniciar() {
                     }
                 }
                 Err(e) => crate::logln!("Aviso: o disco virtio em {funcao} não ligou: {e}"),
+            }
+        }
+        if virtio_rng::reconhece(&funcao) {
+            match virtio_rng::ligar(&funcao) {
+                Ok(fonte) => {
+                    crate::sorteio::usar_fonte(fonte);
+                    crate::logln!("Entropia: virtio-rng");
+                }
+                Err(e) => crate::logln!("Aviso: a fonte de entropia em {funcao} não ligou: {e}"),
             }
         }
         if virtio_net::reconhece(&funcao) {

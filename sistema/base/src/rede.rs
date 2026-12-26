@@ -12,10 +12,6 @@ use libupaon::{Erro, dormir, eimprimirln, imprimirln, tempo};
 const ESPERA_DHCP_MS: u64 = 10_000;
 /// Quanto cada ping espera a resposta.
 const ESPERA_PING_MS: u64 = 2_000;
-/// Quantos redirecionamentos o `baixar` segue.
-const MAXIMO_REDIRECIONAMENTOS: usize = 4;
-/// O maior cabeçalho de resposta HTTP que o `baixar` aceita.
-const MAIOR_CABECALHO: usize = 16 * 1024;
 
 pub fn rede(args: &[&str]) -> i32 {
     match args {
@@ -248,123 +244,6 @@ pub fn conexoes(_args: &[&str]) -> i32 {
     0
 }
 
-/// Um endereço `http://servidor[:porta]/caminho`.
-struct Url {
-    servidor: String,
-    porta: u16,
-    caminho: String,
-}
-
-fn ler_url(texto: &str) -> Result<Url, String> {
-    if texto.starts_with("https://") {
-        return Err("o HTTPS chega na Etapa 9; por enquanto, só http://".into());
-    }
-    let resto = texto
-        .strip_prefix("http://")
-        .ok_or_else(|| format!("endereço inválido: {texto} (comece com http://)"))?;
-    let (servidor_porta, caminho) = match resto.find('/') {
-        Some(i) => (&resto[..i], &resto[i..]),
-        None => (resto, "/"),
-    };
-    let (servidor, porta) = match servidor_porta.rsplit_once(':') {
-        Some((servidor, porta)) => (
-            servidor,
-            porta
-                .parse()
-                .ok()
-                .filter(|p| *p > 0)
-                .ok_or_else(|| format!("porta inválida: {porta}"))?,
-        ),
-        None => (servidor_porta, 80),
-    };
-    if servidor.is_empty() {
-        return Err(format!("endereço sem servidor: {texto}"));
-    }
-    Ok(Url {
-        servidor: servidor.into(),
-        porta,
-        caminho: caminho.into(),
-    })
-}
-
-/// A resposta de um servidor HTTP, até o fim do cabeçalho.
-struct Resposta {
-    codigo: u32,
-    frase: String,
-    tamanho: Option<u64>,
-    local: Option<String>,
-    /// O começo do corpo, que veio junto com o cabeçalho.
-    resto: Vec<u8>,
-}
-
-fn pedir(url: &Url) -> Result<(Arquivo, Resposta), String> {
-    let ip = resolver("baixar", &url.servidor).ok_or_else(String::new)?;
-    let conexao = rede::conectar(ip, url.porta).map_err(|e| match e {
-        Erro::Recusado => format!("{}:{} recusou a conexão", url.servidor, url.porta),
-        Erro::TempoEsgotado => format!("{}:{} não respondeu", url.servidor, url.porta),
-        e => format!("{}: {e}", url.servidor),
-    })?;
-    let pedido = format!(
-        "GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: Upaon-baixar\r\nAccept: */*\r\nConnection: close\r\n\r\n",
-        url.caminho, url.servidor
-    );
-    conexao
-        .escrever(pedido.as_bytes())
-        .map_err(|e| format!("não consegui mandar o pedido: {e}"))?;
-    let mut recebido = Vec::new();
-    let mut espaco = [0u8; 2048];
-    let fim = loop {
-        if let Some(i) = recebido.windows(4).position(|j| j == b"\r\n\r\n") {
-            break i;
-        }
-        if recebido.len() > MAIOR_CABECALHO {
-            return Err("o cabeçalho da resposta é grande demais".into());
-        }
-        let n = conexao
-            .ler(&mut espaco)
-            .map_err(|e| format!("a conexão caiu: {e}"))?;
-        if n == 0 {
-            return Err("o servidor fechou a conexão sem responder".into());
-        }
-        recebido.extend_from_slice(&espaco[..n]);
-    };
-    let cabecalho = String::from_utf8_lossy(&recebido[..fim]).into_owned();
-    let mut linhas = cabecalho.split("\r\n");
-    let primeira = linhas.next().unwrap_or("");
-    let mut partes = primeira.splitn(3, ' ');
-    let versao = partes.next().unwrap_or("");
-    let codigo: u32 = partes
-        .next()
-        .and_then(|c| c.parse().ok())
-        .filter(|_| versao.starts_with("HTTP/"))
-        .ok_or_else(|| "a resposta não é HTTP".to_string())?;
-    let frase = partes.next().unwrap_or("").to_string();
-    let mut tamanho = None;
-    let mut local = None;
-    for linha in linhas {
-        let Some((nome, valor)) = linha.split_once(':') else {
-            continue;
-        };
-        let valor = valor.trim();
-        if nome.eq_ignore_ascii_case("content-length") {
-            tamanho = valor.parse().ok();
-        } else if nome.eq_ignore_ascii_case("location") {
-            local = Some(valor.to_string());
-        }
-    }
-    let resto = recebido[fim + 4..].to_vec();
-    Ok((
-        conexao,
-        Resposta {
-            codigo,
-            frase,
-            tamanho,
-            local,
-            resto,
-        },
-    ))
-}
-
 /// O nome do arquivo quando não se dá um: o fim do caminho.
 fn nome_do_caminho(caminho: &str) -> String {
     let caminho = caminho.split(['?', '#']).next().unwrap_or("");
@@ -379,61 +258,26 @@ pub fn baixar(args: &[&str]) -> i32 {
         [endereco] => (*endereco, None),
         [endereco, destino] => (*endereco, Some(*destino)),
         _ => {
-            eimprimirln!("Uso: baixar <http://...> [arquivo]");
+            eimprimirln!("Uso: baixar <http://... ou https://...> [arquivo]");
             return 1;
         }
     };
-    let mut url = match ler_url(endereco) {
+    let url = match libhttp::Url::ler(endereco) {
         Ok(url) => url,
         Err(e) => {
             eimprimirln!("baixar: {e}");
             return 1;
         }
     };
-    let mut redirecionamentos = 0;
-    let (conexao, resposta) = loop {
-        let (conexao, resposta) = match pedir(&url) {
-            Ok(par) => par,
-            Err(e) => {
-                if !e.is_empty() {
-                    eimprimirln!("baixar: {e}");
-                }
-                return 1;
-            }
-        };
-        let redireciona = matches!(resposta.codigo, 301 | 302 | 303 | 307 | 308);
-        if !redireciona {
-            break (conexao, resposta);
-        }
-        let Some(local) = resposta.local else {
-            eimprimirln!("baixar: o servidor mandou ir para outro lugar sem dizer onde");
-            return 1;
-        };
-        redirecionamentos += 1;
-        if redirecionamentos > MAXIMO_REDIRECIONAMENTOS {
-            eimprimirln!("baixar: redirecionamentos demais");
+    let aberto = libhttp::abrir(&url, "Upaon-baixar", |nova| {
+        imprimirln!("Indo para {nova}");
+    });
+    let (url, mut conexao, resposta) = match aberto {
+        Ok(trio) => trio,
+        Err(e) => {
+            eimprimirln!("baixar: {e}");
             return 1;
         }
-        url = if local.starts_with('/') {
-            Url {
-                caminho: local,
-                ..url
-            }
-        } else {
-            match ler_url(&local) {
-                Ok(nova) => nova,
-                Err(e) => {
-                    eimprimirln!("baixar: o servidor mandou para {local}: {e}");
-                    return 1;
-                }
-            }
-        };
-        imprimirln!(
-            "Indo para http://{}:{}{}",
-            url.servidor,
-            url.porta,
-            url.caminho
-        );
     };
     if resposta.codigo != 200 {
         eimprimirln!(
@@ -464,7 +308,7 @@ pub fn baixar(args: &[&str]) -> i32 {
             Ok(0) => break,
             Ok(n) => n,
             Err(e) => {
-                eimprimirln!("baixar: a conexão caiu: {e}");
+                eimprimirln!("baixar: {e}");
                 return 1;
             }
         };
@@ -480,6 +324,7 @@ pub fn baixar(args: &[&str]) -> i32 {
         eimprimirln!("baixar: a conexão caiu com {total} de {esperado} bytes");
         return 1;
     }
-    imprimirln!("Baixado: {destino} ({total} bytes)");
+    let seguro = if url.seguro { ", por HTTPS" } else { "" };
+    imprimirln!("Baixado: {destino} ({total} bytes{seguro})");
     0
 }

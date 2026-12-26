@@ -2,6 +2,7 @@
 
 mod arq;
 mod caminhos;
+mod certificados;
 mod comandos;
 mod ext2;
 mod imagem;

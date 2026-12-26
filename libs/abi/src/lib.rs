@@ -149,15 +149,18 @@ pub mod chamada {
     /// `mudar_dono(caminho, tamanho, uid, gid)`: muda o dono e o grupo
     /// (`chown`). Só a raiz. `u32::MAX` deixa como está.
     pub const MUDAR_DONO: usize = 38;
-    /// `aleatorio(endereco, tamanho)`: enche o espaço com bytes
-    /// imprevisíveis o bastante para o sal de uma senha. Ainda não servem
-    /// para chaves de criptografia.
+    /// `aleatorio(endereco, tamanho)`: enche o espaço (até 256 bytes) com
+    /// bytes sorteados. Desde a Etapa 9, vêm de um ChaCha20 semeado pela
+    /// fonte de entropia do aparelho (virtio-rng) e servem para chaves.
     pub const ALEATORIO: usize = 39;
     /// `ligar(de, tamanho_de, para, tamanho_para)`: cria `para` como outro
     /// nome do arquivo `de` (o `ln` sem `-s`). Os dois no mesmo disco; quem
     /// pede precisa ser o dono de `de` (ou a raiz) e poder criar na pasta
     /// de `para`. É assim que o `upa` monta as gerações sem copiar.
     pub const LIGAR: usize = 40;
+    /// `relogio()`: os segundos desde 1/1/1970 (UTC), do relógio do
+    /// aparelho; 0 se ele não tem relógio.
+    pub const RELOGIO: usize = 41;
 }
 
 /// Bits das permissões de um arquivo (`InfoArquivo::modo`), como no Unix:

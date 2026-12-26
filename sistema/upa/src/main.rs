@@ -1,7 +1,7 @@
 //! `upa`: o gerenciador de pacotes do Upaon.
 //!
-//! Instala e remove pacotes `.upa` de um repositório (por enquanto, o
-//! repositório local em `/repositorio`) montando **gerações**: cada
+//! Instala, atualiza e remove pacotes `.upa` de um repositório (o local em
+//! `/repositorio` ou um na internet, por HTTPS) montando **gerações**: cada
 //! mudança cria `/sistema/geracoes/<n>/` com ligações para os arquivos dos
 //! pacotes em `/pacotes/<nome>/<versão>/`, e só no fim troca a geração em
 //! uso, de uma vez. `upa voltar` volta para a anterior.
@@ -36,12 +36,15 @@ Uso: upa <comando>
   lista                    os pacotes da geração em uso
   disponiveis              os pacotes do repositório
   instalar <pacote>...     instala (ou atualiza) pacotes
+  atualizar                atualiza todos os pacotes que têm versão nova
   remover <pacote>...      remove pacotes
   geracoes                 as gerações do sistema
   voltar [geração]         volta para a geração anterior (ou a escolhida)
   verificar                confere os arquivos instalados
+  repositorio [origem]     mostra ou troca o repositório (https://... ou /pasta)
 
-Instalar, remover e voltar precisam da raiz: elevar upa instalar editar.
+Instalar, atualizar, remover, voltar e trocar o repositório precisam da
+raiz: elevar upa instalar editar.
 Com -s (ou --sim), o upa não pergunta antes de mudar o sistema.";
 
 /// Onde o `upa` anota o que fez.
@@ -62,6 +65,12 @@ fn principal() -> i32 {
         ["instalar", pacotes @ ..] if !pacotes.is_empty() || essenciais => {
             instalar(pacotes, essenciais, sim)
         }
+        ["atualizar"] => atualizar(sim),
+        ["repositorio"] => {
+            imprimirln!("Repositório: {}", repositorio::origem());
+            Ok(())
+        }
+        ["repositorio", origem] => trocar_repositorio(origem),
         ["remover", pacotes @ ..] if !pacotes.is_empty() => remover(pacotes, sim),
         ["geracoes"] => geracoes(),
         ["voltar"] => voltar(None),
@@ -157,6 +166,63 @@ fn instalar(pedidos: &[&str], essenciais: bool, sim: bool) -> R {
     }
     let novo = libupa::resolver::instalar(&repo.indice, &instalados, &nomes)?;
     mudar(&repo, atual, &instalados, novo, sim, "instalar")
+}
+
+fn atualizar(sim: bool) -> R {
+    precisa_de_raiz("atualizar")?;
+    let repo = repositorio::abrir()?;
+    imprimirln!(
+        "Repositório: {} (índice {})",
+        repo.origem,
+        repo.indice.versao
+    );
+    let atual = geracao::atual().ok_or("nenhuma geração instalada")?;
+    let instalados = geracao::pacotes(atual)?;
+    // Só os que têm versão maior no repositório (um repositório com versões
+    // mais velhas não faz o sistema voltar).
+    let nomes: Vec<String> = instalados
+        .iter()
+        .filter(|(nome, versao)| {
+            repo.indice
+                .versoes(nome)
+                .first()
+                .is_some_and(|e| e.versao > **versao)
+        })
+        .map(|(nome, _)| nome.clone())
+        .collect();
+    if nomes.is_empty() {
+        repo.lembrar_versao();
+        imprimirln!("Tudo em dia: nenhum pacote tem versão nova.");
+        return Ok(());
+    }
+    let novo = libupa::resolver::instalar(&repo.indice, &instalados, &nomes)?;
+    mudar(&repo, Some(atual), &instalados, novo, sim, "atualizar")
+}
+
+fn trocar_repositorio(texto: &str) -> R {
+    precisa_de_raiz("repositorio")?;
+    let origem = if texto.starts_with("https://") || texto.starts_with("http://") {
+        libhttp::Url::ler(texto)?;
+        repositorio::Origem::Endereco(String::from(texto.trim_end_matches('/')))
+    } else if texto.starts_with('/') {
+        repositorio::Origem::Pasta(String::from(texto.trim_end_matches('/')))
+    } else {
+        return Err(alloc::format!(
+            "origem inválida: {texto} (use https://... ou uma pasta como /repositorio/{{arquitetura}})"
+        ));
+    };
+    repositorio::configurar(&origem)?;
+    anotar(&alloc::format!("repositorio: {origem}"));
+    imprimirln!("Repositório: {}", repositorio::origem());
+    match repositorio::abrir() {
+        Ok(repo) => imprimirln!(
+            "Conferido: índice {} com {} pacotes, assinado.",
+            repo.indice.versao,
+            repo.indice.pacotes.len()
+        ),
+        Err(e) => eimprimirln!("Aviso: {e}"),
+    }
+    Ok(())
 }
 
 fn remover(pedidos: &[&str], sim: bool) -> R {

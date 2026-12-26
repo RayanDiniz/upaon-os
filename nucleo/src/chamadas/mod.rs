@@ -117,6 +117,7 @@ pub fn tratar(numero: usize, argumentos: [u64; 6]) -> isize {
             .map(|_| 0),
         chamada::ALEATORIO => aleatorio(a, b as usize),
         chamada::LIGAR => ligar(a, b as usize, c, d as usize),
+        chamada::RELOGIO => Ok(crate::tempo::agora() as isize),
         _ => Err(erro::CHAMADA_DESCONHECIDA),
     };
     resposta.unwrap_or_else(|codigo| codigo)
@@ -628,22 +629,11 @@ fn trocar_usuario(uid: u64, gid: u64, grupos: u64, quantos: usize) -> Resposta {
 /// repete. Basta para o sal das senhas; chaves de criptografia vão
 /// precisar de uma fonte de verdade (Etapa 9).
 fn aleatorio(destino: u64, tamanho: usize) -> Resposta {
-    use core::sync::atomic::{AtomicU64, Ordering};
-    static ESTADO: AtomicU64 = AtomicU64::new(0x5550_414f_4e00_0001);
     if tamanho > 256 {
         return Err(erro::ARGUMENTO_INVALIDO);
     }
     let mut bytes = [0u8; 256];
-    for pedaco in bytes[..tamanho].chunks_mut(8) {
-        let mistura = arq::contador_ciclos().rotate_left(17) ^ tempo::tiques().wrapping_mul(31);
-        let mut z = ESTADO
-            .fetch_add(0x9e37_79b9_7f4a_7c15, Ordering::Relaxed)
-            .wrapping_add(mistura);
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^= z >> 31;
-        pedaco.copy_from_slice(&z.to_le_bytes()[..pedaco.len()]);
-    }
+    crate::sorteio::encher(&mut bytes[..tamanho]);
     escrever_bytes(destino, &bytes[..tamanho])?;
     Ok(tamanho as isize)
 }

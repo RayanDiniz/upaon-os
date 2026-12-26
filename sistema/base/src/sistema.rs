@@ -24,6 +24,20 @@ pub fn mem(_args: &[&str]) -> i32 {
     mostrar_arquivo("mem", "/info/memoria")
 }
 
+pub fn data(_args: &[&str]) -> i32 {
+    match libupaon::relogio() {
+        Some(s) => {
+            let (a, m, d, h, mi, se) = libupaon::data(s);
+            libupaon::imprimirln!("{a:04}-{m:02}-{d:02} {h:02}:{mi:02}:{se:02} UTC");
+            0
+        }
+        None => {
+            libupaon::eimprimirln!("data: o aparelho não tem relógio");
+            1
+        }
+    }
+}
+
 pub fn ligado(_args: &[&str]) -> i32 {
     let segundos = tempo() / 1000;
     imprimirln!(

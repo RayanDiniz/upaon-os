@@ -64,6 +64,7 @@ A resposta é zero ou mais quando dá certo e negativa quando dá erro. No x86_6
 | 29 a 34 | rede | Ver a seção 12.5. |
 | 35 a 39 | usuários | Ver a seção 13.3. |
 | 40 | `ligar` | Ver a seção 14.2. |
+| 41 | `relogio()` | Segundos desde 1970 (UTC), do relógio do aparelho. Ver a seção 15.1. |
 
 | Erro | Código | Quando |
 |---|---|---|

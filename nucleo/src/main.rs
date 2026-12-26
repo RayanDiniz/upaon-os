@@ -28,6 +28,7 @@ mod memoria;
 mod monitor;
 mod proc;
 mod rede;
+mod sorteio;
 mod tela;
 mod tempo;
 mod testes;
@@ -197,7 +198,20 @@ extern "C" fn inicio() -> ! {
     arquivos::iniciar();
 
     arq::iniciar_dispositivos();
+    tempo::ler_relogio();
+    match tempo::agora() {
+        0 => logln!("Aviso: o aparelho não tem relógio; a data fica desconhecida."),
+        s => {
+            let (a, m, d, h, mi, se) = tempo::data(s);
+            logln!("Relógio: {a:04}-{m:02}-{d:02} {h:02}:{mi:02}:{se:02} UTC");
+        }
+    }
     drivers::iniciar();
+    if !sorteio::iniciar() {
+        logln!(
+            "Aviso: sem fonte de entropia (virtio-rng); o sorteio não serve para chaves nem para o TLS."
+        );
+    }
     proc::iniciar();
     arq::ligar_interrupcoes();
     logln!("Proteções do núcleo: {}", arq::ligar_protecoes().join(", "));
