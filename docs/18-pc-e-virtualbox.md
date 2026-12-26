@@ -246,14 +246,16 @@ Em **Configurações** da máquina:
 1. **Iniciar**. Aparece o menu do gerenciador de boot, com a marca da
    ZinidTech, e o Upaon liga sozinho em **Upaon, da imagem de boot**.
 2. Entre com o usuário `upaon` e a senha `upaon`.
-3. Para abrir a calculadora: `elevar vitral calculadora` e a senha
-   `upaon` de novo.
+3. Para abrir a área de trabalho com a calculadora: `elevar vitral
+   calculadora` e a senha `upaon` de novo.
 4. Com o tablet USB, a seta aparece onde o mouse estiver. Com o mouse
    PS/2, clique dentro da janela para o VirtualBox entregar o mouse ao
    Upaon (a seta aparece no meio da tela), e a tecla **Host** (o Ctrl da
    direita, no Windows) solta o mouse de volta para o seu computador.
-5. **Esc** fecha a calculadora e volta ao terminal. `desligar` desliga a
-   máquina.
+5. O botão **Upaon.** da barra de baixo abre o menu, com o Terminal.
+   As janelas se movem pela barra de título e mudam de tamanho pelo
+   canto (detalhes no [documento 19](19-area-de-trabalho.md)). **Sair**,
+   no menu, volta ao terminal. `desligar` desliga a máquina.
 
 ### Instalar no disco
 

@@ -1,0 +1,6 @@
+# Receita do pacote terminal: o shell mare numa janela da área de trabalho.
+nome = "terminal"
+versao = "0.1.0"
+descricao = "Terminal da área de trabalho, com o shell mare"
+essencial = true
+programa = "terminal"

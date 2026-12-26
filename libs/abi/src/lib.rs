@@ -185,6 +185,11 @@ pub mod chamada {
     /// ser o dono, o convidado ou a raiz). Devolve o endereço. É como o
     /// `vitral` e os apps dividem a imagem de cada janela.
     pub const COMPARTILHAR: usize = 45;
+    /// `desmapear(endereco)`: tira do processo um mapa de `compartilhar`
+    /// (ou da tela) que começa em `endereco`. A memória compartilhada volta
+    /// para a memória livre quando ninguém mais a usa. Etapa 12: as janelas
+    /// que mudam de tamanho trocam de memória.
+    pub const DESMAPEAR: usize = 46;
 }
 
 /// O que `abrir_tela` escreve.

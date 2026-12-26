@@ -573,6 +573,29 @@ pub fn mapear_emprestadas(
     Some(inicio)
 }
 
+/// Tira do processo atual o mapa emprestado que começa em `inicio` (sem
+/// liberar as páginas; a memória compartilhada volta para a memória livre
+/// quando ninguém mais a usa).
+pub fn desmapear_emprestada(inicio: u64) -> bool {
+    let mut ag = AGENDADOR.pegar();
+    let atual = ag.aqui();
+    let Some(processo) = ag.processos.get_mut(&atual) else {
+        return false;
+    };
+    let Some(i) = processo.emprestadas.iter().position(|e| e.inicio == inicio) else {
+        return false;
+    };
+    let emprestada = processo.emprestadas.remove(i);
+    if let Some(espaco) = processo.espaco.as_mut() {
+        for j in 0..emprestada.paginas as u64 {
+            espaco.desmapear(inicio + j * TAMANHO_PAGINA);
+        }
+    }
+    drop(ag);
+    drop(emprestada);
+    true
+}
+
 // ---- Descritores e pasta atual ----
 
 /// O descritor `numero` do processo atual.

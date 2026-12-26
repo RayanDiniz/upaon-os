@@ -6,6 +6,10 @@
 //! essa memória e avisa o `vitral`. Assim o `vitral` nunca copia para a
 //! tela um desenho pela metade. As mensagens
 //! do app para quem o acompanha vão pelos erros (descritor 2).
+//!
+//! Na área de trabalho (Etapa 12), a janela muda de tamanho: o `vitral`
+//! manda outra mensagem `Janela`, com outra memória, e o app recebe
+//! [`Evento::Redimensionar`] para desenhar tudo de novo no tamanho novo.
 
 use libupaon::abi::descritor;
 
@@ -15,18 +19,22 @@ use crate::desenho::{Retangulo, Superficie};
 use crate::protocolo::{Fase, Leitor, Mensagem, Tecla};
 
 /// O que chega para o app.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Evento {
     /// Um toque (ou clique), nas coordenadas da janela.
-    Toque {
-        fase: Fase,
-        x: i32,
-        y: i32,
-    },
+    Toque { fase: Fase, x: i32, y: i32 },
     Tecla {
         tecla: Tecla,
         apertada: bool,
+        /// Os bits de [`crate::modificador`].
+        modificadores: u8,
     },
+    /// A janela mudou de tamanho: a superfície já é a nova, e o app desenha
+    /// tudo de novo e chama `mostrar_tudo`.
+    Redimensionar { largura: i32, altura: i32 },
+    /// Bytes de um ajudante do app (`Mensagem::Texto`); vazio quando a
+    /// fonte acabou.
+    Texto(Vec<u8>),
     /// A pessoa pediu para fechar o app.
     Fechar,
 }
@@ -39,6 +47,30 @@ pub struct Janela {
     /// A memória que o `vitral` lê.
     compartilhada: *mut u32,
     leitor: Leitor,
+}
+
+/// Mapeia a memória `nome` da janela e cria a cópia onde o app desenha.
+fn mapear(
+    largura: u32,
+    altura: u32,
+    nome: &[u8; 16],
+) -> Result<(Superficie, Vec<u32>, *mut u32), &'static str> {
+    let fim = nome.iter().position(|&b| b == 0).unwrap_or(nome.len());
+    let nome = core::str::from_utf8(&nome[..fim]).map_err(|_| "nome de janela inválido")?;
+    let bytes = largura as usize * altura as usize * 4;
+    let pontos = libupaon::tela::compartilhar(nome, bytes, None)
+        .map_err(|_| "não consegui mapear a memória da janela")?;
+    let mut copia = alloc::vec![0u32; largura as usize * altura as usize];
+    // SEGURANÇA: a cópia tem largura x altura pontos e fica com a janela.
+    let superficie = unsafe {
+        Superficie::nova(
+            copia.as_mut_ptr(),
+            largura as i32,
+            altura as i32,
+            largura as i32,
+        )
+    };
+    Ok((superficie, copia, pontos as *mut u32))
 }
 
 impl Janela {
@@ -56,26 +88,12 @@ impl Janela {
                 "este app precisa ser aberto pelo vitral (por exemplo: elevar vitral calculadora)",
             );
         };
-        let fim = nome.iter().position(|&b| b == 0).unwrap_or(nome.len());
-        let nome = core::str::from_utf8(&nome[..fim]).map_err(|_| "nome de janela inválido")?;
-        let bytes = largura as usize * altura as usize * 4;
-        let pontos = libupaon::tela::compartilhar(nome, bytes, None)
-            .map_err(|_| "não consegui mapear a memória da janela")?;
-        let mut copia = alloc::vec![0u32; largura as usize * altura as usize];
-        // SEGURANÇA: a cópia tem largura x altura pontos e fica com a janela.
-        let superficie = unsafe {
-            Superficie::nova(
-                copia.as_mut_ptr(),
-                largura as i32,
-                altura as i32,
-                largura as i32,
-            )
-        };
+        let (superficie, copia, compartilhada) = mapear(largura, altura, &nome)?;
         Ok(Janela {
             id,
             superficie,
             _pontos: copia,
-            compartilhada: pontos as *mut u32,
+            compartilhada,
             leitor,
         })
     }
@@ -139,10 +157,45 @@ impl Janela {
         loop {
             match self.leitor.proxima()? {
                 Mensagem::Toque { fase, x, y } => return Some(Evento::Toque { fase, x, y }),
-                Mensagem::Tecla { tecla, apertada } => {
-                    return Some(Evento::Tecla { tecla, apertada });
+                Mensagem::Tecla {
+                    tecla,
+                    apertada,
+                    modificadores,
+                } => {
+                    return Some(Evento::Tecla {
+                        tecla,
+                        apertada,
+                        modificadores,
+                    });
                 }
                 Mensagem::Fechar => return Some(Evento::Fechar),
+                Mensagem::Texto { tamanho, bytes } => {
+                    let n = if tamanho == crate::protocolo::TEXTO_FIM {
+                        0
+                    } else {
+                        (tamanho as usize).min(bytes.len())
+                    };
+                    return Some(Evento::Texto(bytes[..n].to_vec()));
+                }
+                Mensagem::Janela {
+                    id,
+                    largura,
+                    altura,
+                    nome,
+                } if id == self.id => {
+                    let Ok((superficie, copia, compartilhada)) = mapear(largura, altura, &nome)
+                    else {
+                        continue;
+                    };
+                    let antiga = core::mem::replace(&mut self.compartilhada, compartilhada);
+                    let _ = libupaon::tela::desmapear(antiga as *mut u8);
+                    self.superficie = superficie;
+                    self._pontos = copia;
+                    return Some(Evento::Redimensionar {
+                        largura: largura as i32,
+                        altura: altura as i32,
+                    });
+                }
                 _ => {}
             }
         }

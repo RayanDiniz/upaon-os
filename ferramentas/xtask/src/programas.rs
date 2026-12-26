@@ -37,6 +37,7 @@ pub const PROGRAMAS: &[&str] = &[
     "vitral",
     "entrada",
     "calculadora",
+    "terminal",
     "instalar",
 ];
 

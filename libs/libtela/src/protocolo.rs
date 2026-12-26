@@ -8,13 +8,14 @@
 //!
 //! | Mensagem | De quem para quem |
 //! |---|---|
-//! | `Toque`, `Tecla`, `Tique` | `entrada` para o `vitral`, e o `vitral` repassa ao app da frente |
+//! | `Toque`, `Tecla`, `Tique` | `entrada` para o `vitral`, e o `vitral` repassa ao app da janela em foco |
 //! | `Ponteiro` | `entrada` para o `vitral`: o mouse andou, desenhe a seta aqui |
-//! | `Janela` | `vitral` para o app: a memória da janela e o tamanho |
+//! | `Janela` | `vitral` para o app: a memória da janela e o tamanho (de novo a cada vez que a janela muda de tamanho) |
 //! | `Quadro` | app para o `vitral`: mostre este retângulo da janela |
 //! | `Pronto` | app para o `vitral`: a janela já tem o primeiro desenho |
 //! | `Fechar` | `vitral` para o app: a pessoa pediu para fechar |
 //! | `Saiu` | app para o `vitral`: o app terminou |
+//! | `Texto` | de um ajudante do app para o próprio app: bytes de fora (a saída do shell, no `terminal`) |
 
 pub const TAMANHO: usize = 32;
 
@@ -44,6 +45,19 @@ pub enum Tecla {
     Excluir,
     Inicio,
     Fim,
+    Tab,
+    /// A tecla do sistema (a do logotipo, entre o Ctrl e o Alt).
+    Sistema,
+    /// F1 a F12.
+    F(u8),
+}
+
+/// As teclas que modificam outra, apertadas junto (`Tecla.modificadores`).
+pub mod modificador {
+    pub const CTRL: u8 = 1;
+    pub const ALT: u8 = 2;
+    pub const SHIFT: u8 = 4;
+    pub const SISTEMA: u8 = 8;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +70,8 @@ pub enum Mensagem {
     Tecla {
         tecla: Tecla,
         apertada: bool,
+        /// Os bits de [`modificador`].
+        modificadores: u8,
     },
     Tique,
     /// O mouse andou: a posição da seta na tela. O clique vem como `Toque`.
@@ -83,7 +99,18 @@ pub enum Mensagem {
     Saiu {
         id: u32,
     },
+    /// Até [`TEXTO_MAXIMO`] bytes; `tamanho` [`TEXTO_FIM`] diz que a fonte
+    /// acabou.
+    Texto {
+        tamanho: u8,
+        bytes: [u8; TEXTO_MAXIMO],
+    },
 }
+
+/// Quantos bytes cabem numa mensagem `Texto`.
+pub const TEXTO_MAXIMO: usize = 28;
+/// O `tamanho` de uma mensagem `Texto` que avisa o fim.
+pub const TEXTO_FIM: u8 = 0xFF;
 
 fn palavra(b: &[u8; TAMANHO], em: usize) -> u32 {
     u32::from_le_bytes(b[em..em + 4].try_into().unwrap())
@@ -103,6 +130,9 @@ impl Tecla {
             Tecla::Excluir => (8, 0),
             Tecla::Inicio => (9, 0),
             Tecla::Fim => (10, 0),
+            Tecla::Tab => (11, 0),
+            Tecla::Sistema => (12, 0),
+            Tecla::F(n) => (13, n as u32),
         }
     }
 
@@ -119,6 +149,9 @@ impl Tecla {
             8 => Tecla::Excluir,
             9 => Tecla::Inicio,
             10 => Tecla::Fim,
+            11 => Tecla::Tab,
+            12 => Tecla::Sistema,
+            13 => Tecla::F(c as u8),
             _ => return None,
         })
     }
@@ -135,12 +168,17 @@ impl Mensagem {
                 b[0] = 1;
                 b[1] = fase as u8;
             }
-            Mensagem::Tecla { tecla, apertada } => {
+            Mensagem::Tecla {
+                tecla,
+                apertada,
+                modificadores,
+            } => {
                 let (codigo, c) = tecla.codigo();
                 por(4, c);
                 b[0] = 2;
                 b[1] = codigo;
                 b[2] = apertada as u8;
+                b[3] = modificadores;
             }
             Mensagem::Tique => b[0] = 3,
             Mensagem::Ponteiro { x, y } => {
@@ -183,6 +221,11 @@ impl Mensagem {
                 por(4, id);
                 b[0] = 15;
             }
+            Mensagem::Texto { tamanho, bytes } => {
+                b[0] = 20;
+                b[1] = tamanho;
+                b[4..32].copy_from_slice(&bytes);
+            }
         }
         b
     }
@@ -201,6 +244,7 @@ impl Mensagem {
             2 => Mensagem::Tecla {
                 tecla: Tecla::de_codigo(b[1], palavra(b, 4))?,
                 apertada: b[2] != 0,
+                modificadores: b[3],
             },
             3 => Mensagem::Tique,
             4 => Mensagem::Ponteiro {
@@ -223,6 +267,10 @@ impl Mensagem {
             12 => Mensagem::Fechar,
             13 => Mensagem::Pronto { id: palavra(b, 4) },
             15 => Mensagem::Saiu { id: palavra(b, 4) },
+            20 => Mensagem::Texto {
+                tamanho: b[1],
+                bytes: b[4..32].try_into().unwrap(),
+            },
             _ => return None,
         })
     }

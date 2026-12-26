@@ -11,8 +11,10 @@
 //!   começa no meio da tela: cada movimento vira `Ponteiro`, para o
 //!   `vitral` desenhar a seta, e o botão esquerdo vira `Toque` onde a seta
 //!   está;
-//! - as teclas viram `Tecla`: setas, Enter (OK), Esc (Voltar), Backspace e
-//!   os caracteres do mapa americano (o ABNT2 vem depois);
+//! - as teclas viram `Tecla`: setas, Enter (OK), Esc (Voltar), Backspace,
+//!   Tab, F1 a F12, a tecla do sistema e os caracteres do mapa americano (o
+//!   ABNT2 vem depois), com o Ctrl, o Alt, o Shift e a tecla do sistema que
+//!   estiverem apertados junto (para os atalhos da área de trabalho);
 //! - a cada segundo sem eventos, `Tique`, para o relógio do `vitral`.
 //!
 //! Um app não precisa saber se a seta veio do teclado ou, depois, de um
@@ -21,7 +23,7 @@
 #![no_std]
 #![no_main]
 
-use libtela::{Fase, Mensagem, Tecla};
+use libtela::{Fase, Mensagem, Tecla, modificador};
 use libupaon::abi::{EventoBruto, evento};
 use libupaon::eimprimirln;
 
@@ -46,7 +48,7 @@ fn principal() -> i32 {
         mudou_posicao: false,
         mudou_ponteiro: false,
         mudou_botao: false,
-        shift: false,
+        modificadores: 0,
     };
     let mut eventos = [EventoBruto::default(); 64];
     loop {
@@ -81,7 +83,8 @@ struct Estado {
     /// O mouse relativo andou desde a última sincronia.
     mudou_ponteiro: bool,
     mudou_botao: bool,
-    shift: bool,
+    /// Os bits de `libtela::modificador` apertados agora.
+    modificadores: u8,
 }
 
 impl Estado {
@@ -159,11 +162,31 @@ impl Estado {
     }
 
     fn tecla(&mut self, codigo: u16, valor: i32) -> Result<(), libupaon::Erro> {
-        if matches!(codigo, 42 | 54) {
-            self.shift = valor != 0;
-            return Ok(());
+        let bit = match codigo {
+            42 | 54 => modificador::SHIFT,
+            29 | 97 => modificador::CTRL,
+            56 | 100 => modificador::ALT,
+            125 | 126 => modificador::SISTEMA,
+            _ => 0,
+        };
+        if bit != 0 {
+            if valor != 0 {
+                self.modificadores |= bit;
+            } else {
+                self.modificadores &= !bit;
+            }
+            // A tecla do sistema sozinha também vale (abre o menu).
+            if bit != modificador::SISTEMA {
+                return Ok(());
+            }
         }
+        let shift = self.modificadores & modificador::SHIFT != 0;
         let tecla = match codigo {
+            15 => Tecla::Tab,
+            125 | 126 => Tecla::Sistema,
+            59..=68 => Tecla::F((codigo - 58) as u8),
+            87 => Tecla::F(11),
+            88 => Tecla::F(12),
             103 => Tecla::Cima,
             108 => Tecla::Baixo,
             105 => Tecla::Esquerda,
@@ -178,7 +201,7 @@ impl Estado {
             78 => Tecla::Caractere('+'),
             74 => Tecla::Caractere('-'),
             98 => Tecla::Caractere('/'),
-            _ => match caractere(codigo, self.shift) {
+            _ => match caractere(codigo, shift) {
                 Some(c) => Tecla::Caractere(c),
                 None => return Ok(()),
             },
@@ -186,6 +209,7 @@ impl Estado {
         Mensagem::Tecla {
             tecla,
             apertada: valor != 0,
+            modificadores: self.modificadores,
         }
         .enviar(SAIDA)
     }

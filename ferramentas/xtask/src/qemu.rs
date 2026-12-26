@@ -730,10 +730,104 @@ fn elevar(sessao: &mut Sessao, comando: &str, pede_senha: bool) -> Result<(), St
     Ok(())
 }
 
-/// A partida 2b (Etapa 10): o `vitral` pega a tela e abre a calculadora.
-/// O teste toca nas teclas (o tablet do QEMU), usa as setas e o Enter,
-/// confere as contas que a calculadora escreve e as cores da tela numa
-/// captura, fecha com Esc e confere que o console voltou para a tela.
+/// O tamanho da tela, da linha `vitral: tela 1280x800`.
+fn tamanho_da_tela(sessao: &mut Sessao, limite: Duration) -> Result<(i32, i32), String> {
+    let tela = sessao.esperar_linha("o tamanho da tela do vitral", limite, |l| {
+        l.starts_with("vitral: tela ")
+    })?;
+    tela.trim_start_matches("vitral: tela ")
+        .split_once('x')
+        .and_then(|(l, a)| Some((l.trim().parse::<i32>().ok()?, a.trim().parse::<i32>().ok()?)))
+        .ok_or("o vitral não disse o tamanho da tela".to_string())
+}
+
+/// Onde está a janela de `programa`, da linha `vitral: <programa> <verbo>
+/// 40,54 440x640` (a área do app, sem a barra de título).
+fn janela_do_vitral(
+    sessao: &mut Sessao,
+    programa: &str,
+    verbo: &str,
+    limite: Duration,
+) -> Result<(i32, i32, i32, i32), String> {
+    let prefixo = format!("vitral: {programa} {verbo} ");
+    let linha = sessao.esperar_linha(&format!("\"{prefixo}\""), limite, |l| {
+        l.starts_with(&prefixo)
+    })?;
+    let numeros: Vec<i32> = linha[prefixo.len()..]
+        .split([',', ' ', 'x'])
+        .filter_map(|n| n.trim().parse().ok())
+        .collect();
+    match numeros.as_slice() {
+        [x, y, l, a] => Ok((*x, *y, *l, *a)),
+        _ => Err(format!("não entendi a janela em \"{linha}\"")),
+    }
+}
+
+/// As teclas da calculadora, da linha `calculadora: pronta; teclas: 7=x,y
+/// ...`, já com a posição da janela na tela.
+struct Teclas {
+    linha: String,
+    origem: (i32, i32),
+}
+
+impl Teclas {
+    fn esperar(sessao: &mut Sessao, origem: (i32, i32), limite: Duration) -> Result<Self, String> {
+        let linha = sessao.esperar_linha("a lista das teclas da calculadora", limite, |l| {
+            l.starts_with("calculadora: pronta; teclas:")
+        })?;
+        Ok(Teclas { linha, origem })
+    }
+
+    fn tecla(&self, nome: &str) -> Result<(i32, i32), String> {
+        self.linha
+            .split_whitespace()
+            .find_map(|campo| {
+                let (n, posicao) = campo.split_once('=')?;
+                let (x, y) = posicao.split_once(',')?;
+                let (x, y) = (x.parse::<i32>().ok()?, y.parse::<i32>().ok()?);
+                (n == nome).then_some((x + self.origem.0, y + self.origem.1))
+            })
+            .ok_or(format!("a calculadora não disse onde fica a tecla {nome}"))
+    }
+}
+
+/// O que `abrir_calculadora` devolve: o tamanho da tela, as teclas e a
+/// janela (x, y, largura, altura).
+type Calculadora = ((i32, i32), Teclas, (i32, i32, i32, i32));
+
+/// Abre a área de trabalho com a calculadora: o tamanho da tela e as
+/// teclas.
+fn abrir_calculadora(sessao: &mut Sessao, limite: Duration) -> Result<Calculadora, String> {
+    elevar(sessao, "vitral calculadora", true)?;
+    let tela = tamanho_da_tela(sessao, limite)?;
+    let janela = janela_do_vitral(sessao, "calculadora", "em", limite)?;
+    let teclas = Teclas::esperar(sessao, (janela.0, janela.1), limite)?;
+    sessao.esperar("vitral: calculadora pronto", limite)?;
+    Ok((tela, teclas, janela))
+}
+
+/// Fecha a janela em foco (a calculadora) com Alt+F4 e sai da área de
+/// trabalho pelo menu (Ctrl+Esc, a seta para cima vai até "Sair", Enter).
+fn sair_do_vitral(
+    sessao: &mut Sessao,
+    qmp: &mut crate::qmp::Qmp,
+    limite: Duration,
+) -> Result<(), String> {
+    qmp.atalho(&["alt", "f4"])?;
+    sessao.esperar("vitral: calculadora saiu", limite)?;
+    qmp.atalho(&["ctrl", "esc"])?;
+    qmp.tecla("up")?;
+    qmp.tecla("ret")?;
+    sessao.esperar("vitral: saindo da área de trabalho", limite)?;
+    sessao.esperar("vitral: fim", limite)
+}
+
+/// A partida 2b (Etapas 10 e 12): a área de trabalho no virtio-gpu, com o
+/// toque do tablet e o teclado virtio. A calculadora abre numa janela e
+/// faz contas pelo toque e pelas setas; a janela muda de lugar arrastando
+/// a barra de título e de tamanho pelo canto, e a calculadora se arruma no
+/// tamanho novo; o terminal abre pelo menu Início, roda um comando e fecha
+/// com `exit`; Alt+F4 fecha a calculadora e "Sair" volta ao console.
 fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
     use crate::qmp::Captura;
     let limite = Duration::from_secs(30);
@@ -748,41 +842,20 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
         .map_err(|e| format!("o console não apareceu na tela do virtio-gpu: {e}"))?;
 
     entrar(sessao, USUARIO, SENHA)?;
-    elevar(sessao, "vitral calculadora", true)?;
-    let tela = sessao.esperar_linha("o tamanho da tela do vitral", limite, |l| {
-        l.starts_with("vitral: tela ")
-    })?;
-    let (largura, altura) = tela
-        .trim_start_matches("vitral: tela ")
-        .split_once('x')
-        .and_then(|(l, a)| Some((l.trim().parse::<i32>().ok()?, a.trim().parse::<i32>().ok()?)))
-        .ok_or("o vitral não disse o tamanho da tela")?;
-    let pronta = sessao.esperar_linha("a lista das teclas da calculadora", limite, |l| {
-        l.starts_with("calculadora: pronta; teclas:")
-    })?;
-    sessao.esperar("vitral: calculadora pronto", limite)?;
-    // "7=490,425": o centro de cada tecla, na janela (abaixo da barra de 32).
-    let tecla = |nome: &str| -> Result<(i32, i32), String> {
-        pronta
-            .split_whitespace()
-            .find_map(|campo| {
-                let (n, posicao) = campo.split_once('=')?;
-                let (x, y) = posicao.split_once(',')?;
-                (n == nome).then(|| Some((x.parse().ok()?, y.parse::<i32>().ok()? + 32)))?
-            })
-            .ok_or(format!("a calculadora não disse onde fica a tecla {nome}"))
-    };
+    let ((largura, altura), teclas, (jx, jy, jl, ja)) = abrir_calculadora(sessao, limite)?;
     std::thread::sleep(Duration::from_millis(500));
     let c = captura(&mut qmp)?;
-    let (ix, iy) = tecla("igual")?;
+    let (ix, iy) = teclas.tecla("igual")?;
     c.confere(ix as usize - 60, iy as usize, 0xe32636)
         .map_err(|e| format!("a tecla = não apareceu vermelha: {e}"))?;
-    c.confere(4, 4, 0x0b0c0f)
-        .map_err(|e| format!("a barra de status não apareceu: {e}"))?;
+    c.confere(4, altura as usize - 2, 0x0b0c0f)
+        .map_err(|e| format!("a barra de tarefas não apareceu: {e}"))?;
+    c.confere(jx as usize + 5, jy as usize - 15, 0x26272f)
+        .map_err(|e| format!("a barra de título da janela em foco não apareceu: {e}"))?;
 
     // Toque: 7 + 8 =.
     for nome in ["7", "mais", "8", "igual"] {
-        let (x, y) = tecla(nome)?;
+        let (x, y) = teclas.tecla(nome)?;
         qmp.tocar(x, y, largura, altura)?;
     }
     sessao.esperar("calculadora: 7+8 = 15", limite)?;
@@ -797,13 +870,80 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar_linha("a conta 8×7 = 56", limite, |l| {
         l.starts_with("calculadora: 8") && l.ends_with("7 = 56")
     })?;
-    // Esc fecha a calculadora, o vitral termina e o console volta.
-    qmp.tecla("esc")?;
-    sessao.esperar("vitral: calculadora saiu", limite)?;
-    sessao.esperar("vitral: fim", limite)?;
+
+    // Mover: arrasta a barra de título 150 pontos para a direita e 30 para
+    // baixo; as teclas vão junto.
+    qmp.arrastar((jx + 60, jy - 15), (jx + 210, jy + 15), largura, altura)?;
+    let (mx, my, _, _) = janela_do_vitral(sessao, "calculadora", "movida para", limite)?;
+    if (mx, my) != (jx + 150, jy + 30) {
+        return Err(format!(
+            "a janela devia ir para {},{} e foi para {mx},{my}",
+            jx + 150,
+            jy + 30
+        ));
+    }
+    let movidas = Teclas {
+        linha: teclas.linha.clone(),
+        origem: (mx, my),
+    };
+    for nome in ["AC", "2", "mais", "2", "igual"] {
+        let (x, y) = movidas.tecla(nome)?;
+        qmp.tocar(x, y, largura, altura)?;
+    }
+    sessao.esperar("calculadora: 2+2 = 4", limite)?;
+
+    // Redimensionar: o canto de baixo à direita, 100 pontos para a
+    // esquerda e 80 para cima.
+    let canto = (mx + jl - 4, my + ja - 4);
+    qmp.arrastar(canto, (canto.0 - 100, canto.1 - 80), largura, altura)?;
+    let (rx, ry, rl, ra) = janela_do_vitral(sessao, "calculadora", "redimensionada para", limite)?;
+    if (rl, ra) != (jl - 100, ja - 80) {
+        return Err(format!(
+            "a janela devia ficar com {}x{} e ficou com {rl}x{ra}",
+            jl - 100,
+            ja - 80
+        ));
+    }
+    let menores = Teclas::esperar(sessao, (rx, ry), limite)?;
+    for nome in ["AC", "3", "vezes", "3", "igual"] {
+        let (x, y) = menores.tecla(nome)?;
+        qmp.tocar(x, y, largura, altura)?;
+    }
+    sessao.esperar_linha("a conta 3×3 = 9", limite, |l| {
+        l.starts_with("calculadora: 3") && l.ends_with("3 = 9")
+    })?;
+
+    // O menu Início abre o terminal (o primeiro item).
+    qmp.tocar(60, altura - 20, largura, altura)?;
+    let menu_y = altura - 40 - (3 * 36 + 16);
+    qmp.tocar(130, menu_y + 8 + 18, largura, altura)?;
+    janela_do_vitral(sessao, "terminal", "em", limite)?;
+    sessao.esperar("terminal: pronto", limite)?;
     std::thread::sleep(Duration::from_millis(500));
-    linha_vermelha(&captura(&mut qmp)?)
-        .map_err(|e| format!("o console não voltou para a tela depois do vitral: {e}"))?;
+    qmp.digitar("diz ola-do-terminal")?;
+    qmp.tecla("ret")?;
+    sessao.esperar("terminal| ola-do-terminal", limite)?;
+    qmp.digitar("exit")?;
+    qmp.tecla("ret")?;
+    sessao.esperar("vitral: terminal saiu", limite)?;
+
+    // A calculadora volta ao foco; Alt+F4 a fecha e "Sair" volta ao
+    // console.
+    sair_do_vitral(sessao, &mut qmp, limite)?;
+    // O console redesenha a tela logo depois; espera até 5 segundos.
+    let mut tentativas = 0;
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        match linha_vermelha(&captura(&mut qmp)?) {
+            Ok(()) => break,
+            Err(e) if tentativas >= 10 => {
+                return Err(format!(
+                    "o console não voltou para a tela depois do vitral: {e}"
+                ));
+            }
+            Err(_) => tentativas += 1,
+        }
+    }
     sessao.comando("quem")?;
     sessao.esperar_linha("o shell de volta", limite, |l| {
         l.contains("upaon") && !l.contains('$')
@@ -837,29 +977,8 @@ fn testar_pc(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar("resposta de 10.0.2.2", limite)?;
 
     let mut qmp = sessao.qmp()?;
-    elevar(sessao, "vitral calculadora", true)?;
-    let tela = sessao.esperar_linha("o tamanho da tela do vitral", limite, |l| {
-        l.starts_with("vitral: tela ")
-    })?;
-    let (largura, altura) = tela
-        .trim_start_matches("vitral: tela ")
-        .split_once('x')
-        .and_then(|(l, a)| Some((l.trim().parse::<i32>().ok()?, a.trim().parse::<i32>().ok()?)))
-        .ok_or("o vitral não disse o tamanho da tela")?;
-    let pronta = sessao.esperar_linha("a lista das teclas da calculadora", limite, |l| {
-        l.starts_with("calculadora: pronta; teclas:")
-    })?;
-    sessao.esperar("vitral: calculadora pronto", limite)?;
-    let tecla = |nome: &str| -> Result<(i32, i32), String> {
-        pronta
-            .split_whitespace()
-            .find_map(|campo| {
-                let (n, posicao) = campo.split_once('=')?;
-                let (x, y) = posicao.split_once(',')?;
-                (n == nome).then(|| Some((x.parse().ok()?, y.parse::<i32>().ok()? + 32)))?
-            })
-            .ok_or(format!("a calculadora não disse onde fica a tecla {nome}"))
-    };
+    let ((largura, altura), teclas, _) = abrir_calculadora(sessao, limite)?;
+    let tecla = |nome: &str| teclas.tecla(nome);
     // A seta do mouse começa no meio da tela.
     let mut seta = (largura / 2, altura / 2);
     for nome in ["7", "mais", "8", "igual"] {
@@ -881,8 +1000,7 @@ fn testar_pc(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar_linha("a conta 9×3 = 27", limite, |l| {
         l.starts_with("calculadora: 9") && l.ends_with("3 = 27")
     })?;
-    qmp.tecla("esc")?;
-    sessao.esperar("vitral: fim", limite)?;
+    sair_do_vitral(sessao, &mut qmp, limite)?;
     sessao.comando("desligar")?;
     sessao.esperar("Desligando", limite)?;
     sessao
@@ -934,29 +1052,8 @@ fn testar_usb(sessao: &mut Sessao, mouse: bool) -> Result<(), String> {
         l.trim() == "Ola do disco!"
     })?;
 
-    elevar(sessao, "vitral calculadora", true)?;
-    let tela = sessao.esperar_linha("o tamanho da tela do vitral", limite, |l| {
-        l.starts_with("vitral: tela ")
-    })?;
-    let (largura, altura) = tela
-        .trim_start_matches("vitral: tela ")
-        .split_once('x')
-        .and_then(|(l, a)| Some((l.trim().parse::<i32>().ok()?, a.trim().parse::<i32>().ok()?)))
-        .ok_or("o vitral não disse o tamanho da tela")?;
-    let pronta = sessao.esperar_linha("a lista das teclas da calculadora", limite, |l| {
-        l.starts_with("calculadora: pronta; teclas:")
-    })?;
-    sessao.esperar("vitral: calculadora pronto", limite)?;
-    let tecla = |nome: &str| -> Result<(i32, i32), String> {
-        pronta
-            .split_whitespace()
-            .find_map(|campo| {
-                let (n, posicao) = campo.split_once('=')?;
-                let (x, y) = posicao.split_once(',')?;
-                (n == nome).then(|| Some((x.parse().ok()?, y.parse::<i32>().ok()? + 32)))?
-            })
-            .ok_or(format!("a calculadora não disse onde fica a tecla {nome}"))
-    };
+    let ((largura, altura), teclas, _) = abrir_calculadora(sessao, limite)?;
+    let tecla = |nome: &str| teclas.tecla(nome);
     let botoes = ["7", "mais", "8", "igual"];
     if mouse {
         // A seta começa no meio da tela.
@@ -974,15 +1071,14 @@ fn testar_usb(sessao: &mut Sessao, mouse: bool) -> Result<(), String> {
         }
     }
     sessao.esperar("calculadora: 7+8 = 15", limite)?;
-    // O teclado USB: 9 × 3 Enter, e Esc fecha.
+    // O teclado USB: 9 × 3 Enter; Alt+F4 fecha.
     for codigo in ["9", "kp_multiply", "3", "ret"] {
         qmp.tecla(codigo)?;
     }
     sessao.esperar_linha("a conta 9×3 = 27", limite, |l| {
         l.starts_with("calculadora: 9") && l.ends_with("3 = 27")
     })?;
-    qmp.tecla("esc")?;
-    sessao.esperar("vitral: fim", limite)?;
+    sair_do_vitral(sessao, &mut qmp, limite)?;
     sessao.comando("desligar")?;
     sessao.esperar("Desligando", limite)?;
     sessao
@@ -1160,7 +1256,7 @@ fn testar_pacotes(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar("recusei exemplo-adulterado-0.1.0", limite)?;
     sessao.comando("upa geracoes")?;
     sessao.esperar_linha("a geração 2 ainda em uso", limite, |l| {
-        l.starts_with("*   2  16 pacotes")
+        l.starts_with("*   2  ") && l.contains("+ola")
     })?;
     sessao.comando("upa verificar")?;
     sessao.esperar("Tudo certo: os arquivos da geração 2", limite)?;

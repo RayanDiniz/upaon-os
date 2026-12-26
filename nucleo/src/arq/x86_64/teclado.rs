@@ -161,6 +161,8 @@ fn codigo_evdev(codigo: u8, estendida: bool) -> Option<u16> {
         0x51 => 109, // Page Down
         0x52 => 110, // Insert
         0x53 => 111, // Delete
+        0x5B => 125, // tecla do sistema da esquerda
+        0x5C => 126, // tecla do sistema da direita
         _ => return None,
     })
 }

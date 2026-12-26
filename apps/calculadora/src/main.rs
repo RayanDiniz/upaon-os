@@ -75,19 +75,9 @@ fn principal() -> i32 {
         }
     };
     let mut c = Calculadora::nova(janela.largura(), janela.altura());
-    let (l, a) = (janela.largura(), janela.altura());
-    janela
-        .superficie()
-        .preencher(Retangulo::novo(0, 0, l, a), cor::FUNDO);
-    c.desenhar_tudo(janela.superficie());
-    janela.mostrar_tudo();
+    desenhar_janela(&mut c, &mut janela);
     janela.pronto();
-    let mut posicoes = String::new();
-    for t in &c.teclas {
-        let (x, y) = t.botao.area.centro();
-        posicoes.push_str(&alloc::format!(" {}={x},{y}", nome_da_tecla(t.acao)));
-    }
-    eimprimirln!("calculadora: pronta; teclas:{posicoes}");
+    anunciar(&c);
 
     while let Some(evento) = janela.proximo_evento() {
         match evento {
@@ -96,13 +86,48 @@ fn principal() -> i32 {
             Evento::Tecla {
                 tecla,
                 apertada: true,
+                ..
             } => c.tecla(tecla),
-            Evento::Tecla { .. } => continue,
+            Evento::Tecla { .. } | Evento::Texto(_) => continue,
+            Evento::Redimensionar { largura, altura } => {
+                // A mesma conta e o mesmo histórico, no tamanho novo.
+                let nova = Calculadora::nova(largura, altura);
+                c = Calculadora {
+                    tela: c.tela,
+                    acabou_de_calcular: c.acabou_de_calcular,
+                    historico: c.historico,
+                    focada: c.focada,
+                    ..nova
+                };
+                desenhar_janela(&mut c, &mut janela);
+                anunciar(&c);
+                continue;
+            }
         }
         c.desenhar_tudo(janela.superficie());
         janela.mostrar(c.caixa.dentro(-2));
     }
     0
+}
+
+/// Pinta o fundo e a calculadora e mostra a janela inteira.
+fn desenhar_janela(c: &mut Calculadora, janela: &mut Janela) {
+    let (l, a) = (janela.largura(), janela.altura());
+    janela
+        .superficie()
+        .preencher(Retangulo::novo(0, 0, l, a), cor::FUNDO);
+    c.desenhar_tudo(janela.superficie());
+    janela.mostrar_tudo();
+}
+
+/// Escreve nos erros onde cada tecla ficou (para os testes).
+fn anunciar(c: &Calculadora) {
+    let mut posicoes = String::new();
+    for t in &c.teclas {
+        let (x, y) = t.botao.area.centro();
+        posicoes.push_str(&alloc::format!(" {}={x},{y}", nome_da_tecla(t.acao)));
+    }
+    eimprimirln!("calculadora: pronta; teclas:{posicoes}");
 }
 
 /// O nome de uma tecla na lista do começo (para os testes).

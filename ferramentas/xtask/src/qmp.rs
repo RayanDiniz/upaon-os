@@ -81,6 +81,77 @@ impl Qmp {
         Ok(())
     }
 
+    /// Arrasta o dedo (o tablet) de `de` até `para`, em passos de até 40
+    /// pontos, numa tela de `largura` x `altura`.
+    pub fn arrastar(
+        &mut self,
+        de: (i32, i32),
+        para: (i32, i32),
+        largura: i32,
+        altura: i32,
+    ) -> Result<(), String> {
+        let posicao = |q: &mut Self, (x, y): (i32, i32)| {
+            let vx = ((x as f64 + 0.5) * 32768.0 / largura as f64) as i32;
+            let vy = ((y as f64 + 0.5) * 32768.0 / altura as f64) as i32;
+            q.executar(&format!(
+                r#"{{"execute":"input-send-event","arguments":{{"events":[{{"type":"abs","data":{{"axis":"x","value":{vx}}}}},{{"type":"abs","data":{{"axis":"y","value":{vy}}}}}]}}}}"#
+            ))
+        };
+        let botao = |q: &mut Self, apertado: bool| {
+            q.executar(&format!(
+                r#"{{"execute":"input-send-event","arguments":{{"events":[{{"type":"btn","data":{{"down":{apertado},"button":"left"}}}}]}}}}"#
+            ))
+        };
+        posicao(self, de)?;
+        botao(self, true)?;
+        std::thread::sleep(Duration::from_millis(60));
+        let passos = ((para.0 - de.0).abs().max((para.1 - de.1).abs()) / 40).max(1);
+        for i in 1..=passos {
+            let x = de.0 + (para.0 - de.0) * i / passos;
+            let y = de.1 + (para.1 - de.1) * i / passos;
+            posicao(self, (x, y))?;
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        botao(self, false)?;
+        std::thread::sleep(Duration::from_millis(300));
+        Ok(())
+    }
+
+    /// Aperta as teclas juntas e solta na ordem contrária (um atalho, como
+    /// `["alt", "f4"]`).
+    pub fn atalho(&mut self, teclas: &[&str]) -> Result<(), String> {
+        let evento = |q: &mut Self, codigo: &str, apertado: bool| {
+            q.executar(&format!(
+                r#"{{"execute":"input-send-event","arguments":{{"events":[{{"type":"key","data":{{"down":{apertado},"key":{{"type":"qcode","data":"{codigo}"}}}}}}]}}}}"#
+            ))
+        };
+        for t in teclas {
+            evento(self, t, true)?;
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        for t in teclas.iter().rev() {
+            evento(self, t, false)?;
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        Ok(())
+    }
+
+    /// Digita um texto de letras minúsculas, números, espaço, `-` e `.`.
+    pub fn digitar(&mut self, texto: &str) -> Result<(), String> {
+        for c in texto.chars() {
+            let codigo = match c {
+                ' ' => "spc".to_string(),
+                '-' => "minus".to_string(),
+                '.' => "dot".to_string(),
+                '/' => "slash".to_string(),
+                c => c.to_string(),
+            };
+            self.tecla(&codigo)?;
+        }
+        Ok(())
+    }
+
     /// Anda com o mouse (que manda quanto andou, como o PS/2), em passos de
     /// até 100 pontos.
     pub fn mover(&mut self, mut dx: i32, mut dy: i32) -> Result<(), String> {

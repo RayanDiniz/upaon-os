@@ -1,0 +1,15 @@
+# Os apps do menu Início da área de trabalho (vitral), na ordem do menu.
+# largura e altura: o tamanho da janela quando o app abre, sem a barra de
+# título.
+
+[[app]]
+nome = "Terminal"
+programa = "terminal"
+largura = 720
+altura = 440
+
+[[app]]
+nome = "Calculadora"
+programa = "calculadora"
+largura = 440
+altura = 640

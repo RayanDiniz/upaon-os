@@ -25,4 +25,4 @@ pub mod protocolo;
 pub use botao::Botao;
 pub use desenho::{Retangulo, Superficie, cor};
 pub use janela::{Evento, Janela};
-pub use protocolo::{Fase, Mensagem, Tecla};
+pub use protocolo::{Fase, Mensagem, Tecla, modificador};
