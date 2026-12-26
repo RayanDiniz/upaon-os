@@ -26,6 +26,11 @@
 //!
 //! "Sair" no menu fecha os apps e o `vitral`, e o núcleo devolve a tela ao
 //! console.
+//!
+//! `vitral --sessao` é a área de trabalho que o `farol` abre no boot: ela
+//! começa na tela de entrada (usuário e senha), roda os apps com a conta de
+//! quem entrou, e "Sair" volta para a tela de entrada. O menu ganha
+//! "Desligar". Sem tela, o `vitral --sessao` avisa e termina sem erro.
 
 #![no_std]
 #![no_main]
@@ -33,6 +38,7 @@
 extern crate alloc;
 
 mod catalogo;
+mod entrar;
 
 use alloc::format;
 use alloc::string::String;
@@ -46,6 +52,8 @@ use libupaon::abi::InfoTela;
 use libupaon::arquivos::{Arquivo, criar_canal};
 use libupaon::eimprimirln;
 use libupaon::processo::{self, HERDAR};
+
+use entrar::{Pedido, Sessao, TelaDeEntrada};
 
 libupaon::programa!(principal);
 
@@ -229,12 +237,37 @@ struct Vitral {
     /// A ponta de escrita do canal do `vitral`, que cada app novo recebe.
     saida: Arquivo,
     sair: bool,
+    /// Aberto pelo `farol` (`--sessao`): com a tela de entrada.
+    modo_sessao: bool,
+    /// Com quem os apps rodam (quem entrou, ou quem rodou o `elevar
+    /// vitral`).
+    sessao: Option<Sessao>,
+    /// A tela de entrada, enquanto ninguém entrou.
+    tela_de_entrada: Option<TelaDeEntrada>,
+    /// O processo do serviço `entrada`.
+    entrada: Option<u32>,
 }
 
 fn principal() -> i32 {
-    let nomes: Vec<&str> = libupaon::argumentos().skip(1).collect();
+    let mut nomes: Vec<&str> = libupaon::argumentos().skip(1).collect();
+    let modo_sessao = nomes.first() == Some(&"--sessao");
+    if modo_sessao {
+        nomes.clear();
+    }
     let info = match libupaon::tela::abrir() {
         Ok(info) => info,
+        // O farol abre a área de trabalho em todo aparelho; sem tela, ela
+        // só não abre.
+        Err(e) if modo_sessao => {
+            eimprimirln!("vitral: a área de trabalho não abre: {e}");
+            return 0;
+        }
+        Err(libupaon::Erro::JaExiste) => {
+            eimprimirln!(
+                "vitral: a tela já está com outro programa (a área de trabalho já está aberta?)"
+            );
+            return 1;
+        }
         Err(libupaon::Erro::SemPermissao) => {
             eimprimirln!("vitral: só a raiz pega a tela (experimente: elevar vitral)");
             return 1;
@@ -284,7 +317,23 @@ fn principal() -> i32 {
         sujo: None,
         saida: escrita,
         sair: false,
+        modo_sessao,
+        sessao: None,
+        tela_de_entrada: modo_sessao.then(TelaDeEntrada::nova),
+        entrada: None,
     };
+    // Pelo `elevar vitral`: os apps rodam com a conta de quem chamou.
+    let eu = libupaon::usuario::quem_sou();
+    if !modo_sessao && eu.uid != 0 {
+        let quantos = (eu.quantos_grupos as usize).min(eu.grupos.len());
+        vitral.sessao = Some(Sessao {
+            nome: String::new(),
+            uid: eu.uid,
+            gid: eu.gid,
+            grupos: eu.grupos[..quantos].to_vec(),
+            pasta: String::new(),
+        });
+    }
     vitral.recompor(vitral.tela_toda());
     vitral.mandar();
 
@@ -301,10 +350,15 @@ fn principal() -> i32 {
             return 1;
         }
     };
-    for nome in nomes {
-        vitral.abrir_app(nome);
+    vitral.entrada = Some(entrada);
+    if modo_sessao {
+        vitral.anunciar_tela_de_entrada();
+    } else {
+        for nome in nomes {
+            vitral.abrir_app(nome);
+        }
+        eimprimirln!("vitral: área de trabalho pronta");
     }
-    eimprimirln!("vitral: área de trabalho pronta");
 
     let mut leitor = Leitor::novo(pedidos.descritor());
     while !vitral.sair {
@@ -317,8 +371,10 @@ fn principal() -> i32 {
         vitral.mandar();
     }
     vitral.fechar_tudo();
-    let _ = processo::matar(entrada);
-    let _ = processo::esperar(entrada, false);
+    if let Some(entrada) = vitral.entrada.take() {
+        let _ = processo::matar(entrada);
+        let _ = processo::esperar(entrada, false);
+    }
     eimprimirln!("vitral: fim");
     0
 }
@@ -405,8 +461,18 @@ impl Vitral {
             .collect()
     }
 
+    /// Os itens do sistema, no fim do menu.
+    fn itens_do_sistema(&self) -> &'static [&'static str] {
+        if self.modo_sessao {
+            &["Desligar", "Sair"]
+        } else {
+            &["Sair"]
+        }
+    }
+
     fn retangulo_menu(&self) -> Retangulo {
-        let altura = (self.catalogo.len() as i32 + 1) * ALTURA_ITEM + 16;
+        let quantos = self.catalogo.len() + self.itens_do_sistema().len();
+        let altura = quantos as i32 * ALTURA_ITEM + 16;
         Retangulo::novo(4, self.altura - ALTURA_BARRA - altura, LARGURA_MENU, altura)
     }
 
@@ -427,7 +493,9 @@ impl Vitral {
             .enumerate()
             .map(|(i, e)| (e.nome.clone(), item(i)))
             .collect();
-        itens.push(("Sair".into(), item(self.catalogo.len())));
+        for (i, nome) in self.itens_do_sistema().iter().enumerate() {
+            itens.push(((*nome).into(), item(self.catalogo.len() + i)));
+        }
         itens
     }
 
@@ -483,6 +551,10 @@ impl Vitral {
         };
         let (ox, oy) = (-r.x, -r.y);
         self.desenhar_fundo(&mut vista, r, ox, oy);
+        if let Some(tela) = &self.tela_de_entrada {
+            let (l, a) = (self.largura, self.altura);
+            tela.desenhar(&mut vista, l, a, ox, oy, |c| self.nativa(c));
+        }
         for i in 0..self.apps.len() {
             if !self.apps[i].minimizada && cruzar(self.apps[i].moldura(), r).is_some() {
                 self.desenhar_janela(&mut vista, i, r, ox, oy);
@@ -491,7 +563,7 @@ impl Vitral {
         if let Toque::Arraste(Arraste::Redimensionar { nova, .. }) = self.toque {
             self.desenhar_contorno(&mut vista, nova, ox, oy);
         }
-        if cruzar(self.barra(), r).is_some() {
+        if self.tela_de_entrada.is_none() && cruzar(self.barra(), r).is_some() {
             self.desenhar_barra(&mut vista, ox, oy);
         }
         if self.menu && cruzar(self.retangulo_menu(), r).is_some() {
@@ -510,13 +582,22 @@ impl Vitral {
 
     /// O fundo: um degradê escuro e a marca no meio.
     fn desenhar_fundo(&self, vista: &mut Superficie, r: Retangulo, ox: i32, oy: i32) {
-        let area = self.area_de_trabalho();
+        // Na tela de entrada não há barra: o fundo vai até embaixo, e a
+        // marca fica em cima do painel.
+        let area = if self.tela_de_entrada.is_some() {
+            self.tela_toda()
+        } else {
+            self.area_de_trabalho()
+        };
         for y in r.y..(r.y + r.altura).min(area.altura) {
             let t = (y * 255 / area.altura.max(1)) as u32;
             let cor = self.nativa(libtela::desenho::misturar(0x15161c, 0x0b0c0f, t));
             vista.preencher(Retangulo::novo(0, y + oy, r.largura, 1), cor);
         }
-        let (cx, cy) = area.centro();
+        let (cx, mut cy) = area.centro();
+        if self.tela_de_entrada.is_some() {
+            cy = TelaDeEntrada::painel(self.largura, self.altura).y - 70;
+        }
         let escala = 6;
         let largura = largura_texto("Upaon", escala);
         let x = cx - largura / 2;
@@ -666,16 +747,17 @@ impl Vitral {
         vista.arredondado(desloca(menu), 10, self.nativa(cor::BORDA), false);
         vista.arredondado(desloca(menu.dentro(1)), 9, self.nativa(cor::PAINEL), false);
         let itens = self.itens_menu();
-        let ultimo = itens.len() - 1;
+        let primeiro_do_sistema = self.catalogo.len();
         for (i, (nome, q)) in itens.iter().enumerate() {
             if i == self.item_menu {
                 vista.arredondado(desloca(*q), 6, self.nativa(cor::TECLA), false);
             }
-            if i == ultimo {
+            if i == primeiro_do_sistema {
                 let linha = Retangulo::novo(q.x + 8, q.y - 1, q.largura - 16, 1);
                 vista.preencher(desloca(linha), self.nativa(cor::BORDA));
             }
-            let letra = self.nativa(if i == ultimo { cor::CINZA } else { cor::BRANCO });
+            let sistema = i >= primeiro_do_sistema;
+            let letra = self.nativa(if sistema { cor::CINZA } else { cor::BRANCO });
             vista.texto(nome, q.x + 12 + ox, q.y + 10 + oy, 2, letra);
         }
     }
@@ -728,6 +810,13 @@ impl Vitral {
     /// Cria a memória da janela `id` com o tamanho da área e manda ao app.
     fn dar_memoria(&mut self, id: u32) -> Result<(), libupaon::Erro> {
         let meu = libupaon::meu_pid();
+        // O app pode rodar com a conta de quem entrou (ou de quem rodou o
+        // `elevar vitral`): ela também pode mapear a memória.
+        let dono = match &self.sessao {
+            Some(sessao) => sessao.uid,
+            None => libupaon::usuario::quem_sou().uid,
+        };
+        let convidado = (dono != 0).then_some(dono);
         let Some(app) = self.app_mut(id) else {
             return Ok(());
         };
@@ -735,10 +824,6 @@ impl Vitral {
         let nome = format!("v{meu}j{}t{}", app.id, app.trocas);
         let (largura, altura) = (app.area.largura.max(1), app.area.altura.max(1));
         let bytes = (largura * altura * 4) as usize;
-        // O app pode rodar com a conta de quem abriu a sessão (o terminal
-        // larga a raiz): ela também pode mapear a memória.
-        let dono = libupaon::usuario::quem_sou().uid;
-        let convidado = (dono != 0).then_some(dono);
         let pontos = libupaon::tela::compartilhar(&nome, bytes, convidado)? as *mut u32;
         let antiga = core::mem::replace(&mut app.pontos, pontos);
         if !antiga.is_null() {
@@ -808,15 +893,18 @@ impl Vitral {
             .min(trabalho.altura - altura - 1)
             .max(ALTURA_TITULO + 1);
         let (leitura, eventos) = criar_canal()?;
-        let pid = processo::criar(
-            &format!("{PASTA_PROGRAMAS}/{programa}"),
-            &[programa],
-            [
-                leitura.descritor() as i64,
-                self.saida.descritor() as i64,
-                HERDAR,
-            ],
-        )?;
+        let caminho = format!("{PASTA_PROGRAMAS}/{programa}");
+        let descritores = [
+            leitura.descritor() as i64,
+            self.saida.descritor() as i64,
+            HERDAR,
+        ];
+        let pid = match &self.sessao {
+            Some(s) => {
+                processo::criar_como(&caminho, &[programa], descritores, s.uid, s.gid, &s.grupos)?
+            }
+            None => processo::criar(&caminho, &[programa], descritores)?,
+        };
         drop(leitura);
         let id = self.proximo_id;
         self.proximo_id += 1;
@@ -946,6 +1034,67 @@ impl Vitral {
         }
     }
 
+    // ---- A sessão ----
+
+    fn anunciar_tela_de_entrada(&self) {
+        eimprimirln!(
+            "vitral: tela de entrada pronta; {}",
+            TelaDeEntrada::lugares(self.largura, self.altura)
+        );
+    }
+
+    fn atender(&mut self, pedido: Pedido) {
+        match pedido {
+            Pedido::Nada => {}
+            Pedido::Redesenhar => {
+                let r = TelaDeEntrada::area(self.largura, self.altura);
+                self.recompor(r);
+            }
+            Pedido::Entrou(sessao) => self.comecar_sessao(sessao),
+            Pedido::Desligar => self.desligar(),
+        }
+    }
+
+    fn comecar_sessao(&mut self, sessao: Sessao) {
+        // Os apps começam na pasta pessoal.
+        if libupaon::arquivos::mudar_pasta(&sessao.pasta).is_err() {
+            let _ = libupaon::arquivos::mudar_pasta("/");
+        }
+        eimprimirln!("vitral: {} entrou", sessao.nome);
+        self.sessao = Some(sessao);
+        self.tela_de_entrada = None;
+        self.minuto = None;
+        self.abertas = 0;
+        self.recompor(self.tela_toda());
+        eimprimirln!("vitral: área de trabalho pronta");
+    }
+
+    /// "Sair" na sessão do farol: fecha os apps e volta à tela de entrada.
+    fn encerrar_sessao(&mut self) {
+        self.fechar_tudo();
+        self.menu = false;
+        self.foco = None;
+        self.toque = Toque::Nenhum;
+        if let Some(sessao) = self.sessao.take() {
+            eimprimirln!("vitral: sessão de {} encerrada", sessao.nome);
+        }
+        let _ = libupaon::arquivos::mudar_pasta("/");
+        self.tela_de_entrada = Some(TelaDeEntrada::nova());
+        self.recompor(self.tela_toda());
+        self.anunciar_tela_de_entrada();
+    }
+
+    fn desligar(&mut self) {
+        eimprimirln!("vitral: desligando");
+        self.fechar_tudo();
+        if let Some(entrada) = self.entrada.take() {
+            let _ = processo::matar(entrada);
+            let _ = processo::esperar(entrada, false);
+        }
+        let erro = libupaon::desligar();
+        eimprimirln!("vitral: não consegui desligar: {erro}");
+    }
+
     fn fechar_tudo(&mut self) {
         for app in &self.apps {
             let _ = Mensagem::Fechar.enviar(app.eventos.descritor());
@@ -986,12 +1135,19 @@ impl Vitral {
 
     fn escolher_no_menu(&mut self, i: usize) {
         self.abrir_menu(false);
-        match self.catalogo.get(i).map(|e| e.programa.clone()) {
-            Some(programa) => self.abrir_app(&programa),
-            None => {
+        if let Some(programa) = self.catalogo.get(i).map(|e| e.programa.clone()) {
+            self.abrir_app(&programa);
+            return;
+        }
+        let sistema = self.itens_do_sistema();
+        match sistema.get(i - self.catalogo.len()).copied() {
+            Some("Desligar") => self.desligar(),
+            Some("Sair") if self.modo_sessao => self.encerrar_sessao(),
+            Some("Sair") => {
                 eimprimirln!("vitral: saindo da área de trabalho");
                 self.sair = true;
             }
+            _ => {}
         }
     }
 
@@ -1010,6 +1166,12 @@ impl Vitral {
                 modificadores,
             } => self.tecla(tecla, apertada, modificadores),
             Mensagem::Ponteiro { x, y } => self.seta = Some((x, y)),
+            Mensagem::Tique if self.tela_de_entrada.is_some() => {
+                if let Some(tela) = &mut self.tela_de_entrada {
+                    let pedido = tela.tique();
+                    self.atender(pedido);
+                }
+            }
             Mensagem::Tique => {
                 let agora = libupaon::relogio().unwrap_or(0) / 60;
                 if Some(agora) != self.minuto {
@@ -1074,6 +1236,12 @@ impl Vitral {
 
     fn comecar_toque(&mut self, x: i32, y: i32) {
         self.toque = Toque::Ignorado;
+        let (largura, altura) = (self.largura, self.altura);
+        if let Some(tela) = &mut self.tela_de_entrada {
+            let pedido = tela.toque(x, y, largura, altura);
+            self.atender(pedido);
+            return;
+        }
         if self.menu {
             let itens = self.itens_menu();
             match itens.iter().position(|(_, q)| q.contem(x, y)) {
@@ -1210,6 +1378,13 @@ impl Vitral {
     fn tecla(&mut self, tecla: Tecla, apertada: bool, modificadores: u8) {
         let alt = modificadores & modificador::ALT != 0;
         let ctrl = modificadores & modificador::CTRL != 0;
+        if let Some(tela) = &mut self.tela_de_entrada {
+            if apertada {
+                let pedido = tela.tecla(tecla);
+                self.atender(pedido);
+            }
+            return;
+        }
         if apertada {
             match tecla {
                 Tecla::Sistema => {
@@ -1237,7 +1412,7 @@ impl Vitral {
                 _ => {}
             }
             if self.menu {
-                let quantos = self.catalogo.len() + 1;
+                let quantos = self.catalogo.len() + self.itens_do_sistema().len();
                 match tecla {
                     Tecla::Cima => self.item_menu = (self.item_menu + quantos - 1) % quantos,
                     Tecla::Baixo => self.item_menu = (self.item_menu + 1) % quantos,

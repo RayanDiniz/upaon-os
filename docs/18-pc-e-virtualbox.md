@@ -245,26 +245,26 @@ Em **Configurações** da máquina:
 
 1. **Iniciar**. Aparece o menu do gerenciador de boot, com a marca da
    ZinidTech, e o Upaon liga sozinho em **Upaon, da imagem de boot**.
-2. Entre com o usuário `upaon` e a senha `upaon`.
-3. Para abrir a área de trabalho com a calculadora: `elevar vitral
-   calculadora` e a senha `upaon` de novo.
+2. Na tela de entrada, use o usuário `upaon` e a senha `upaon`.
+3. O botão **Upaon.** da barra de baixo abre o menu, com a Calculadora e
+   o Terminal.
 4. Com o tablet USB, a seta aparece onde o mouse estiver. Com o mouse
    PS/2, clique dentro da janela para o VirtualBox entregar o mouse ao
    Upaon (a seta aparece no meio da tela), e a tecla **Host** (o Ctrl da
    direita, no Windows) solta o mouse de volta para o seu computador.
-5. O botão **Upaon.** da barra de baixo abre o menu, com o Terminal.
-   As janelas se movem pela barra de título e mudam de tamanho pelo
+5. As janelas se movem pela barra de título e mudam de tamanho pelo
    canto (detalhes no [documento 19](19-area-de-trabalho.md)). **Sair**,
-   no menu, volta ao terminal. `desligar` desliga a máquina.
+   no menu, volta à tela de entrada, e **Desligar** desliga a máquina.
 
 ### Instalar no disco
 
-1. Com a máquina ligada pela imagem, entre com `upaon` e a senha `upaon`.
+1. Com a máquina ligada pela imagem, entre com `upaon` e a senha `upaon`
+   e abra o **Terminal** pelo menu.
 2. `instalar` lista os discos. O disco virtual do VirtualBox aparece como
    `disco0`.
 3. `elevar instalar disco0`, a senha `upaon` e, quando ele pedir, digite
    `apagar disco0`. Leva menos de um minuto.
-4. `desligar`. Em **Configurações > Armazenamento**, clique na imagem
+4. **Desligar**, no menu. Em **Configurações > Armazenamento**, clique na imagem
    (`upaon-desktop-x86_64.iso`) e, no ícone do disco à direita, escolha
    **Remover disco da unidade virtual**.
 5. **Iniciar** de novo: o Upaon liga pelo disco. No primeiro boot, ele

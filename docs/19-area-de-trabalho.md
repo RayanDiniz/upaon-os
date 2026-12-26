@@ -1,11 +1,19 @@
 # 19. Área de trabalho
 
-A Etapa 12 transforma o `vitral` numa área de trabalho de computador. Esta é a parte 1:
+A Etapa 12 transforma o `vitral` numa área de trabalho de computador.
+
+A parte 1 traz:
 
 - janelas que se movem, mudam de tamanho, maximizam, minimizam e fecham;
 - a barra de tarefas com o menu Início, um botão por janela e o relógio;
 - atalhos de teclado;
 - o app `terminal`, com o shell `mare` numa janela.
+
+A parte 2 traz:
+
+- a área de trabalho abrindo sozinha no boot, na tela de entrada (usuário e senha);
+- os apps rodando com a conta de quem entrou;
+- "Sair" voltando à tela de entrada, e "Desligar" no menu e na tela de entrada.
 
 Tudo funciona com o mouse, com o teclado e com o toque (a tela de toque ou o tablet), porque o `vitral` recebe os três do mesmo jeito.
 
@@ -23,7 +31,7 @@ Tudo funciona com o mouse, com o teclado e com o toque (a tela de toque ou o tab
 
 ## 19.1 Como usar
 
-No shell, `elevar vitral` abre a área de trabalho vazia, e `elevar vitral calculadora` já abre a calculadora. Com o `vitral` aberto:
+Ao ligar, o Upaon mostra a tela de entrada. Entre com o usuário e a senha (na imagem de teste, `upaon` e `upaon`): Tab ou um toque troca de campo, e Enter ou o botão Entrar entra. Com a área de trabalho aberta:
 
 | Para | Mouse ou toque | Teclado |
 |---|---|---|
@@ -34,11 +42,14 @@ No shell, `elevar vitral` abre a área de trabalho vazia, e `elevar vitral calcu
 | Maximizar e voltar | Botão □ ou dois toques na barra de título | |
 | Minimizar | Botão _ ou tocar no botão dela na barra, com ela na frente | |
 | Fechar | Botão × | Alt+F4 |
-| Sair da área de trabalho | Menu Início, "Sair" | Ctrl+Esc, seta para cima, Enter |
+| Sair (voltar à tela de entrada) | Menu Início, "Sair" | Ctrl+Esc, seta para cima, Enter |
+| Desligar | Menu Início, "Desligar", ou o botão Desligar da tela de entrada | |
 
 Esc com o menu aberto fecha o menu. Fora dele, Esc vai para o app em foco, como as outras teclas.
 
-Ao sair, o `vitral` pede para cada app fechar, espera meio segundo, encerra os que ainda não saíram e devolve a tela ao console.
+Ao sair ou desligar, o `vitral` pede para cada app fechar, espera meio segundo e encerra os que ainda não saíram.
+
+O login do console continua na serial e no `ponte shell`. Pelo shell, `elevar vitral calculadora` ainda abre uma área de trabalho sem a tela de entrada, mas só quando a do boot não está na tela (num aparelho em que ela não abriu).
 
 ## 19.2 O gerenciador de janelas
 
@@ -82,7 +93,27 @@ vitral: saindo da área de trabalho
 
 Os números são a posição e o tamanho da área do app, sem a barra de título.
 
-## 19.3 Para os apps
+## 19.3 A tela de entrada e a sessão
+
+O `farol` roda a área de trabalho como um serviço, `/config/farol/area-de-trabalho.toml`, com `vitral --sessao`. Num aparelho sem tela, o `vitral` avisa nos erros e termina sem erro, e o `farol` não tenta de novo.
+
+A tela de entrada confere a senha como o `login`: em `/config/senhas`, que só a raiz lê. Cada senha errada faz esperar o dobro da anterior (1, 2, 4... até 30 segundos), e as entradas e as falhas vão para `/estado/diario/login.log`. Na primeira entrada, a pasta pessoal é criada.
+
+Os apps da sessão rodam com a conta de quem entrou, começando na pasta pessoal. Para isso, o núcleo ganhou a chamada `criar_como` (número 47): como `criar_processo`, mas com o usuário, o grupo e os grupos extras do processo novo. Só a raiz pode usar. O `vitral` continua com a raiz, porque é dele a tela.
+
+Pelo `elevar vitral`, os apps rodam com a conta de quem chamou o `elevar`.
+
+Pela serial:
+
+```
+vitral: tela de entrada pronta; usuario=640,369 senha=640,447 entrar=640,519 desligar=1202,764
+vitral: usuário ou senha errados
+vitral: upaon entrou
+vitral: sessão de upaon encerrada
+vitral: desligando
+```
+
+## 19.4 Para os apps
 
 **Mudança de tamanho.** Na `libtela`, `proximo_evento` agora devolve `Evento::Redimensionar { largura, altura }`. Antes de devolver, a `Janela` já trocou para a memória nova e soltou a antiga (com a chamada nova `desmapear`, número 46). O app só redesenha tudo no tamanho novo. A calculadora refaz o lugar das teclas e mantém a conta que estava na tela.
 
@@ -90,36 +121,38 @@ Os números são a posição e o tamanho da área do app, sem a barra de título
 
 **Texto.** A mensagem nova `Texto` (código 20) leva até 28 bytes de texto de uma vez. Ela chega ao app como `Evento::Texto(bytes)`. Por enquanto só o terminal usa, para a saída do shell.
 
-## 19.4 O terminal
+## 19.5 O terminal
 
 O `terminal` roda o `mare` com a entrada e a saída em canais e mostra a saída numa grade de letras de 8 x 12 pontos. Ele entende as sequências de terminal mais comuns: cores (`m`), limpar a tela (`J`), mover o cursor (`H`) e limpar a linha (`K`).
 
 A linha que se digita fica no próprio terminal: Backspace apaga, as setas para cima e para baixo voltam às linhas anteriores e Tab põe quatro espaços. No Enter, a linha vai para o shell. Ctrl+D numa linha vazia fecha a entrada do shell. Quando o shell termina (`exit`), a janela fecha.
 
-Como o `vitral` roda com a raiz, o terminal volta para a conta de quem abriu a sessão antes de rodar o shell. Assim `quem` no terminal mostra `upaon`, e não a raiz.
+O terminal roda com a conta de quem entrou, e `quem` mostra `upaon`, não a raiz. O `elevar` e o `senha` funcionam nele: quando um programa pede uma senha (com a sequência `ESC ] upaon;eco=0 BEL`, a mesma que o `ponte shell` entende), o terminal para de mostrar o que se digita, e a linha não vai para o histórico.
 
 O Upaon ainda não tem uma chamada para esperar dois canais ao mesmo tempo. Por isso o terminal roda dois ajudantes, ele mesmo com outro argumento, que escrevem num canal só:
 
 - `terminal --repassar` copia as mensagens do `vitral`;
 - `terminal --texto` embrulha a saída do shell em mensagens `Texto`.
 
-## 19.5 Testes
+## 19.6 Testes
 
 A partida 2b do `cargo xtask testar` agora faz, no QEMU com virtio-gpu e tablet:
 
-1. abre a calculadora na área de trabalho e confere na tela a barra de tarefas, a barra de título da janela em foco e a tecla = vermelha;
-2. faz 7+8 = 15 pelo toque e 8×7 = 56 pelas setas;
-3. arrasta a barra de título, confere o lugar novo e faz 2+2 = 4 no lugar novo;
-4. arrasta o canto, confere o tamanho novo e faz 3×3 = 9 com as teclas no lugar novo;
-5. abre o Terminal pelo menu Início, digita `diz ola-do-terminal`, confere a resposta e fecha com `exit`;
-6. fecha a calculadora com Alt+F4 e sai pelo menu, com Ctrl+Esc, seta para cima e Enter;
-7. confere que o console voltou para a tela.
+1. confere a tela de entrada na tela, entra pelo toque com uma senha errada (recusada) e depois com a certa;
+2. abre a calculadora pelo menu, com o teclado, e confere na tela a barra de tarefas, a barra de título da janela em foco e a tecla = vermelha;
+3. faz 7+8 = 15 pelo toque e 8×7 = 56 pelas setas;
+4. arrasta a barra de título, confere o lugar novo e faz 2+2 = 4 no lugar novo;
+5. arrasta o canto, confere o tamanho novo e faz 3×3 = 9 com as teclas no lugar novo;
+6. abre o Terminal pelo menu Início, digita `diz ola-do-terminal` e `quem` (que mostra `upaon`), confere que a senha pedida pelo `senha` não aparece e fecha com `exit`;
+7. fecha a calculadora com Alt+F4 e sai pelo menu, com Ctrl+Esc, seta para cima e Enter;
+8. confere que a tela de entrada voltou e que o login do console segue funcionando pela serial.
 
-As partidas 2c (PC com PS/2) e 2d e 2e (USB) também usam a posição da janela e saem com Alt+F4 e o menu.
+As partidas 2c (PC com PS/2) e 2d e 2e (USB) entram pela tela de entrada com o teclado da máquina, usam a posição da janela e saem com Alt+F4 e o menu. A 2c desliga pelo botão Desligar da tela de entrada, com o mouse.
 
-## 19.6 Ficou para as próximas partes
+## 19.7 Ficou para as próximas partes
 
-- O login gráfico, e a área de trabalho abrindo sozinha no boot, com cada app rodando com o usuário da sessão. Hoje ela abre pelo `elevar vitral`, e a calculadora roda com a raiz.
+- Um teclado na tela, para entrar só com o toque (vem com a Edição Móvel, na Etapa 13).
+- Trocar de usuário sem sair, e bloquear a tela.
 - Pinçar com dois dedos para mudar o tamanho, e mais de um monitor.
 - Áudio HDA e USB.
 - O notebook: touchpad, bateria e tampa pelo ACPI, brilho da tela.

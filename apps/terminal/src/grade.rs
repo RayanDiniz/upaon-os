@@ -32,6 +32,9 @@ enum Estado {
     Normal,
     Escape,
     Sequencia(String),
+    /// `ESC ]` até o BEL: um comando para o terminal. O Upaon usa
+    /// `upaon;eco=0` e `upaon;eco=1` para esconder a senha que se digita.
+    Comando(String),
 }
 
 pub struct Grade {
@@ -46,6 +49,8 @@ pub struct Grade {
     pendente: Vec<u8>,
     /// As linhas que mudaram desde o último desenho.
     pub sujas: Vec<bool>,
+    /// Mostrar o que se digita (desligado enquanto se digita uma senha).
+    pub eco: bool,
 }
 
 impl Grade {
@@ -59,6 +64,7 @@ impl Grade {
             cy: 0,
             cor: COR_PADRAO,
             estado: Estado::Normal,
+            eco: true,
             pendente: Vec::new(),
             sujas: vec![true; linhas],
         }
@@ -197,8 +203,22 @@ impl Grade {
             Estado::Escape => {
                 if c == '[' {
                     self.estado = Estado::Sequencia(String::new());
+                } else if c == ']' {
+                    self.estado = Estado::Comando(String::new());
                 }
             }
+            Estado::Comando(mut texto) => match c {
+                '\u{7}' => match texto.as_str() {
+                    "upaon;eco=0" => self.eco = false,
+                    "upaon;eco=1" => self.eco = true,
+                    _ => {}
+                },
+                c if texto.len() < 64 => {
+                    texto.push(c);
+                    self.estado = Estado::Comando(texto);
+                }
+                _ => {}
+            },
             Estado::Sequencia(mut parametros) => {
                 if c.is_ascii_digit() || c == ';' || c == '?' {
                     parametros.push(c);
