@@ -100,7 +100,7 @@ fn ligar_modo_acpi(energia: &crate::acpi::Energia) {
 
 /// Liga a GDT e a TSS do Upaon, a tabela de interrupções, as chamadas de
 /// sistema, o controlador de interrupções (8259), o relógio (PIT), o
-/// teclado PS/2 e a recepção da serial.
+/// teclado e o mouse PS/2 e a recepção da serial.
 pub fn ligar_interrupcoes() {
     gdt::carregar();
     idt::carregar();
@@ -109,6 +109,9 @@ pub fn ligar_interrupcoes() {
     apic::passar_8259(APIC.load(Ordering::Relaxed) as u64);
     pic::iniciar_relogio(crate::tempo::TIQUES_POR_SEGUNDO as u32);
     teclado::iniciar();
+    if teclado::tem_mouse() {
+        pic::ligar(12);
+    }
     serial::ligar_recepcao();
     // SEGURANÇA: a tabela de interrupções e os controladores já estão
     // prontos para receber interrupções.

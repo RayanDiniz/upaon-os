@@ -10,7 +10,9 @@
 //!    área abaixo da barra, que o app desenha;
 //! 4. junta numa fila só as mensagens da `entrada` e dos apps: repassa o
 //!    toque e as teclas ao app da frente, copia para a tela o que o app
-//!    avisa que mudou e, com Esc (Voltar), pede para o app da frente fechar.
+//!    avisa que mudou e, com Esc (Voltar), pede para o app da frente fechar;
+//! 5. com um mouse que anda (o PS/2, Etapa 11), desenha a seta por cima
+//!    de tudo, onde a `entrada` disser.
 //!
 //! Quando o último app termina, o `vitral` termina, e o núcleo devolve a
 //! tela ao console. Por enquanto cada app ocupa a área toda, um na frente
@@ -39,6 +41,32 @@ libupaon::programa!(principal);
 const PASTA_PROGRAMAS: &str = "/sistema/atual/bin";
 const ALTURA_BARRA: i32 = 32;
 
+/// A seta do mouse: `#` é a borda preta, `.` o miolo branco e o espaço
+/// deixa ver o que está embaixo.
+const SETA: [&[u8; 12]; 19] = [
+    b"#           ",
+    b"##          ",
+    b"#.#         ",
+    b"#..#        ",
+    b"#...#       ",
+    b"#....#      ",
+    b"#.....#     ",
+    b"#......#    ",
+    b"#.......#   ",
+    b"#........#  ",
+    b"#.........# ",
+    b"#..........#",
+    b"#......#####",
+    b"#...#..#    ",
+    b"#..# #..#   ",
+    b"#.#  #..#   ",
+    b"##    #..#  ",
+    b"      #..#  ",
+    b"       ##   ",
+];
+const SETA_LARGURA: i32 = 12;
+const SETA_ALTURA: i32 = 19;
+
 struct App {
     nome: String,
     pid: u32,
@@ -52,6 +80,12 @@ struct Vitral {
     tela: Superficie,
     apps: Vec<App>,
     minuto: Option<u64>,
+    /// Onde a seta do mouse está, depois que o mouse andou pela primeira vez.
+    seta: Option<(i32, i32)>,
+    /// Os pontos da tela debaixo da seta desenhada, e onde.
+    debaixo_da_seta: Option<((i32, i32), Vec<u32>)>,
+    /// O que mudou na tela e ainda não foi mandado para o dispositivo.
+    sujo: Option<Retangulo>,
 }
 
 fn principal() -> i32 {
@@ -86,8 +120,12 @@ fn principal() -> i32 {
         tela,
         apps: Vec::new(),
         minuto: None,
+        seta: None,
+        debaixo_da_seta: None,
+        sujo: None,
     };
     vitral.desenhar_fundo();
+    vitral.mandar();
 
     let (pedidos, escrita) = match criar_canal() {
         Ok(pontas) => pontas,
@@ -122,7 +160,10 @@ fn principal() -> i32 {
         let Some(mensagem) = leitor.proxima() else {
             break;
         };
+        vitral.esconder_seta();
         vitral.tratar(mensagem);
+        vitral.mostrar_seta();
+        vitral.mandar();
     }
     let _ = processo::matar(entrada);
     let _ = processo::esperar(entrada, false);
@@ -157,7 +198,82 @@ impl Vitral {
         let area = self.area();
         self.tela.preencher(area, fundo);
         self.desenhar_barra();
-        let _ = libupaon::tela::trocar_quadro(0, 0, self.info.largura, self.info.altura);
+        self.marcar(Retangulo::novo(0, 0, self.tela.largura, self.tela.altura));
+    }
+
+    /// Junta `r` ao que precisa ir para o dispositivo.
+    fn marcar(&mut self, r: Retangulo) {
+        self.sujo = Some(match self.sujo {
+            None => r,
+            Some(s) => {
+                let x0 = s.x.min(r.x);
+                let y0 = s.y.min(r.y);
+                let x1 = (s.x + s.largura).max(r.x + r.largura);
+                let y1 = (s.y + s.altura).max(r.y + r.altura);
+                Retangulo::novo(x0, y0, x1 - x0, y1 - y0)
+            }
+        });
+    }
+
+    /// Manda ao dispositivo o que mudou (no virtio-gpu; na tela do UEFI o
+    /// desenho já aparece direto).
+    fn mandar(&mut self) {
+        let Some(r) = self.sujo.take() else {
+            return;
+        };
+        let x0 = r.x.clamp(0, self.tela.largura);
+        let y0 = r.y.clamp(0, self.tela.altura);
+        let x1 = (r.x + r.largura).clamp(0, self.tela.largura);
+        let y1 = (r.y + r.altura).clamp(0, self.tela.altura);
+        if x1 > x0 && y1 > y0 {
+            let _ = libupaon::tela::trocar_quadro(
+                x0 as u32,
+                y0 as u32,
+                (x1 - x0) as u32,
+                (y1 - y0) as u32,
+            );
+        }
+    }
+
+    /// Põe de volta o que estava debaixo da seta.
+    fn esconder_seta(&mut self) {
+        let Some(((sx, sy), pontos)) = self.debaixo_da_seta.take() else {
+            return;
+        };
+        let mut i = 0;
+        for y in sy..sy + SETA_ALTURA {
+            for x in sx..sx + SETA_LARGURA {
+                self.tela.pintar(x, y, pontos[i]);
+                i += 1;
+            }
+        }
+        self.marcar(Retangulo::novo(sx, sy, SETA_LARGURA, SETA_ALTURA));
+    }
+
+    /// Guarda o que está debaixo da seta e a desenha.
+    fn mostrar_seta(&mut self) {
+        let Some((sx, sy)) = self.seta else {
+            return;
+        };
+        let mut pontos = Vec::with_capacity((SETA_LARGURA * SETA_ALTURA) as usize);
+        for y in sy..sy + SETA_ALTURA {
+            for x in sx..sx + SETA_LARGURA {
+                pontos.push(self.tela.ponto(x, y));
+            }
+        }
+        let (preto, branco) = (self.nativa(0x000000), self.nativa(cor::BRANCO));
+        for (dy, linha) in SETA.iter().enumerate() {
+            for (dx, &c) in linha.iter().enumerate() {
+                let cor = match c {
+                    b'#' => preto,
+                    b'.' => branco,
+                    _ => continue,
+                };
+                self.tela.pintar(sx + dx as i32, sy + dy as i32, cor);
+            }
+        }
+        self.debaixo_da_seta = Some(((sx, sy), pontos));
+        self.marcar(Retangulo::novo(sx, sy, SETA_LARGURA, SETA_ALTURA));
     }
 
     /// A barra de status: a marca à esquerda e o relógio à direita.
@@ -241,12 +357,12 @@ impl Vitral {
                     let _ = mensagem.enviar(app.eventos.descritor());
                 }
             }
+            Mensagem::Ponteiro { x, y } => self.seta = Some((x, y)),
             Mensagem::Tique => {
                 let agora = libupaon::relogio().unwrap_or(0) / 60;
                 if Some(agora) != self.minuto {
                     self.desenhar_barra();
-                    let _ =
-                        libupaon::tela::trocar_quadro(0, 0, self.info.largura, ALTURA_BARRA as u32);
+                    self.marcar(Retangulo::novo(0, 0, self.tela.largura, ALTURA_BARRA));
                 }
                 self.recolher();
             }
@@ -303,7 +419,7 @@ impl Vitral {
             let fundo = self.nativa(cor::FUNDO);
             let area = self.area();
             self.tela.preencher(area, fundo);
-            let _ = libupaon::tela::trocar_quadro(0, 0, self.info.largura, self.info.altura);
+            self.marcar(area);
         } else {
             self.copiar_tudo();
         }
@@ -342,11 +458,6 @@ impl Vitral {
                 self.tela.pintar(x, y + ALTURA_BARRA, valor);
             }
         }
-        let _ = libupaon::tela::trocar_quadro(
-            x0 as u32,
-            (y0 + ALTURA_BARRA) as u32,
-            (x1 - x0) as u32,
-            (y1 - y0) as u32,
-        );
+        self.marcar(Retangulo::novo(x0, y0 + ALTURA_BARRA, x1 - x0, y1 - y0));
     }
 }
