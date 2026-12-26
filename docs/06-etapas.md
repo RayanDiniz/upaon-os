@@ -228,7 +228,7 @@ Ficou para depois:
 - Áudio HDA e USB.
 - No notebook: touchpad, bateria e tampa pelo ACPI, brilho da tela.
 - **Marco:** um PC x86_64 liga pelo pendrive na área de trabalho do Upaon, com dois apps em janelas que se movem pelo mouse e pelo toque num monitor touchscreen.
-- Em partes. A parte 1, feita em 26/12/2026, traz a área de trabalho: janelas que se movem, mudam de tamanho, maximizam, minimizam e fecham, a barra de tarefas com o menu Início e o relógio, os atalhos (Super ou Ctrl+Esc, Alt+Tab, Alt+F4) e o app `terminal`. Ver o [documento da área de trabalho](19-area-de-trabalho.md). Ficam para as próximas partes o login gráfico com a área de trabalho abrindo no boot, pinçar e mais de um monitor, o áudio e o notebook.
+- Em partes. A parte 1, feita em 26/12/2026, traz a área de trabalho: janelas que se movem, mudam de tamanho, maximizam, minimizam e fecham, a barra de tarefas com o menu Início e o relógio, os atalhos (Super ou Ctrl+Esc, Alt+Tab, Alt+F4) e o app `terminal`. Ver o [documento da área de trabalho](19-area-de-trabalho.md). A parte 2, também de 26/12/2026, abre a área de trabalho no boot, numa tela de entrada com usuário e senha, roda os apps com a conta de quem entrou (a chamada nova `criar_como`) e põe "Sair" e "Desligar" no menu. Ficam para as próximas partes pinçar e mais de um monitor, o áudio e o notebook.
 
 ## Etapa 13 — Edição Upaon Móvel
 

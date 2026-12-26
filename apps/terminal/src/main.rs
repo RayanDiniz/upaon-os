@@ -247,10 +247,12 @@ impl Terminal {
             Tecla::Caractere(_) if ctrl => {}
             Tecla::Caractere(c) => {
                 self.linha.push(c);
-                self.grade.escrever_letra(c);
+                if self.grade.eco {
+                    self.grade.escrever_letra(c);
+                }
             }
             Tecla::Apagar => {
-                if self.linha.pop().is_some() {
+                if self.linha.pop().is_some() && self.grade.eco {
                     self.grade.apagar_letra();
                 }
             }
@@ -258,9 +260,15 @@ impl Terminal {
                 self.grade.nova_linha();
                 let mut linha = core::mem::take(&mut self.linha);
                 // A linha da tela (o prompt e o que se digitou) termina aqui.
-                eimprimirln!("terminal| {}{linha}", self.linha_saida);
+                // Uma senha não aparece nem vai para o histórico.
+                let eco = self.grade.eco;
+                if eco {
+                    eimprimirln!("terminal| {}{linha}", self.linha_saida);
+                } else {
+                    eimprimirln!("terminal| {}", self.linha_saida);
+                }
                 self.linha_saida.clear();
-                if !linha.trim().is_empty() && self.historico.last() != Some(&linha) {
+                if eco && !linha.trim().is_empty() && self.historico.last() != Some(&linha) {
                     self.historico.push(linha.clone());
                     if self.historico.len() > MAXIMO_HISTORICO {
                         self.historico.remove(0);
@@ -272,7 +280,7 @@ impl Terminal {
                     let _ = shell.escrever(linha.as_bytes());
                 }
             }
-            Tecla::Cima if !self.historico.is_empty() => {
+            Tecla::Cima if self.grade.eco && !self.historico.is_empty() => {
                 let i = match self.no_historico {
                     Some(i) => i.saturating_sub(1),
                     None => self.historico.len() - 1,
@@ -280,7 +288,7 @@ impl Terminal {
                 self.no_historico = Some(i);
                 self.trocar_linha(self.historico[i].clone());
             }
-            Tecla::Baixo => {
+            Tecla::Baixo if self.grade.eco => {
                 if let Some(i) = self.no_historico {
                     if i + 1 < self.historico.len() {
                         self.no_historico = Some(i + 1);
@@ -291,7 +299,7 @@ impl Terminal {
                     }
                 }
             }
-            Tecla::Tab => {
+            Tecla::Tab if self.grade.eco => {
                 for _ in 0..4 {
                     self.linha.push(' ');
                     self.grade.escrever_letra(' ');

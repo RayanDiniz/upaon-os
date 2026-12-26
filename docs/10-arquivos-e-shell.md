@@ -60,7 +60,7 @@ Como chamar está na seção 9.4. Caminhos e textos vão como endereço e tamanh
 | 13 | `criar_pasta(caminho, tamanho)` | |
 | 14 | `remover(caminho, tamanho)` | Arquivo ou pasta vazia. |
 | 15 | `renomear(de, tamanho, para, tamanho)` | Dentro do mesmo sistema de arquivos. |
-| 16 | `criar_processo(caminho, tamanho, argumentos, tamanho, descritores)` | Roda um programa num processo filho. Os argumentos vão separados por bytes zero; `descritores` são três `i64` (-1 = o mesmo número). Devolve o pid. |
+| 16 | `criar_processo(caminho, tamanho, argumentos, tamanho, descritores)` | Roda um programa num processo filho. Os argumentos vão separados por bytes zero; `descritores` são três `i64` (-1 = o mesmo número). Devolve o pid. Desde a Etapa 12, `criar_como` (47) faz o mesmo com outro usuário, só para a raiz ([documento 19](19-area-de-trabalho.md#193-a-tela-de-entrada-e-a-sessão)). |
 | 17 | `esperar(pid, resultado, sem_bloquear)` | Espera um filho terminar (0 = qualquer um) e recolhe. Devolve o pid e escreve o código de saída; um processo encerrado tem código -1. |
 | 18 | `matar(pid)` | Encerra um processo. Não vale para o 0 (núcleo) nem para o 1 (`farol`). |
 | 19 | `criar_canal(descritores)` | Escreve dois `i64`: a ponta de leitura e a de escrita. |

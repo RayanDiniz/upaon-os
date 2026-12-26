@@ -245,6 +245,9 @@ struct Sessao {
     aceita_panico: bool,
     /// O arquivo do QMP desta máquina (tela, toque e teclado).
     qmp: PathBuf,
+    /// As linhas do `vitral` que passaram enquanto o teste esperava outra
+    /// coisa: a área de trabalho abre no boot, junto com o login do console.
+    do_vitral: std::collections::VecDeque<String>,
 }
 
 impl Sessao {
@@ -282,6 +285,7 @@ impl Sessao {
             rx,
             aceita_panico: false,
             qmp,
+            do_vitral: std::collections::VecDeque::new(),
         })
     }
 
@@ -305,6 +309,23 @@ impl Sessao {
 
     /// Espera uma linha com `esperado` na serial. Pânico fora de hora, teste
     /// do núcleo que falhou ou fim do QEMU viram erro.
+    /// Como `esperar_linha`, mas olha antes as linhas do `vitral` que já
+    /// passaram.
+    fn esperar_do_vitral(
+        &mut self,
+        descricao: &str,
+        limite: Duration,
+        teste: impl Fn(&str) -> bool,
+    ) -> Result<String, String> {
+        if let Some(i) = self.do_vitral.iter().position(|l| teste(l)) {
+            let linha = self.do_vitral.remove(i).expect("a linha existe");
+            self.do_vitral.drain(..i);
+            return Ok(linha);
+        }
+        self.do_vitral.clear();
+        self.esperar_linha(descricao, limite, teste)
+    }
+
     fn esperar(&mut self, esperado: &str, limite: Duration) -> Result<(), String> {
         self.esperar_linha(&format!("\"{esperado}\""), limite, |l| l.contains(esperado))
             .map(|_| ())
@@ -325,9 +346,12 @@ impl Sessao {
                     }
                 }
                 Ok(Serial::Linha(linha)) => {
-                    let legivel = sem_codigos_de_terminal(linha.trim_end_matches('\r'));
+                    let legivel = sem_prompt(sem_codigos_de_terminal(linha.trim_end_matches('\r')));
                     if !legivel.trim().is_empty() {
                         println!("  serial | {legivel}");
+                    }
+                    if legivel.starts_with("vitral:") {
+                        self.do_vitral.push_back(legivel.clone());
                     }
                     if legivel.contains(SINAL_PANICO) && !self.aceita_panico {
                         return Err("o Upaon entrou em pânico (veja a serial acima)".to_string());
@@ -363,7 +387,7 @@ impl Sessao {
             match self.rx.recv_timeout(restante) {
                 Ok(Serial::Pedaco(_)) => {}
                 Ok(Serial::Linha(linha)) => {
-                    let legivel = sem_codigos_de_terminal(linha.trim_end_matches('\r'));
+                    let legivel = sem_prompt(sem_codigos_de_terminal(linha.trim_end_matches('\r')));
                     if !legivel.trim().is_empty() {
                         println!("  serial | {legivel}");
                     }
@@ -375,6 +399,9 @@ impl Sessao {
                     }
                     if teste(&legivel) {
                         return Ok(legivel);
+                    }
+                    if legivel.starts_with("vitral:") {
+                        self.do_vitral.push_back(legivel);
                     }
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
@@ -732,7 +759,7 @@ fn elevar(sessao: &mut Sessao, comando: &str, pede_senha: bool) -> Result<(), St
 
 /// O tamanho da tela, da linha `vitral: tela 1280x800`.
 fn tamanho_da_tela(sessao: &mut Sessao, limite: Duration) -> Result<(i32, i32), String> {
-    let tela = sessao.esperar_linha("o tamanho da tela do vitral", limite, |l| {
+    let tela = sessao.esperar_do_vitral("o tamanho da tela do vitral", limite, |l| {
         l.starts_with("vitral: tela ")
     })?;
     tela.trim_start_matches("vitral: tela ")
@@ -750,7 +777,7 @@ fn janela_do_vitral(
     limite: Duration,
 ) -> Result<(i32, i32, i32, i32), String> {
     let prefixo = format!("vitral: {programa} {verbo} ");
-    let linha = sessao.esperar_linha(&format!("\"{prefixo}\""), limite, |l| {
+    let linha = sessao.esperar_do_vitral(&format!("\"{prefixo}\""), limite, |l| {
         l.starts_with(&prefixo)
     })?;
     let numeros: Vec<i32> = linha[prefixo.len()..]
@@ -791,58 +818,133 @@ impl Teclas {
     }
 }
 
-/// O que `abrir_calculadora` devolve: o tamanho da tela, as teclas e a
-/// janela (x, y, largura, altura).
-type Calculadora = ((i32, i32), Teclas, (i32, i32, i32, i32));
+/// O que `abrir_calculadora` devolve: as teclas e a janela (x, y, largura,
+/// altura).
+type Calculadora = (Teclas, (i32, i32, i32, i32));
 
-/// Abre a área de trabalho com a calculadora: o tamanho da tela e as
-/// teclas.
-fn abrir_calculadora(sessao: &mut Sessao, limite: Duration) -> Result<Calculadora, String> {
-    elevar(sessao, "vitral calculadora", true)?;
+/// Os lugares da tela de entrada, da linha `vitral: tela de entrada
+/// pronta; usuario=x,y senha=x,y entrar=x,y desligar=x,y`.
+struct TelaDeEntrada {
+    linha: String,
+}
+
+impl TelaDeEntrada {
+    fn esperar(sessao: &mut Sessao, limite: Duration) -> Result<Self, String> {
+        let linha = sessao.esperar_do_vitral("a tela de entrada do vitral", limite, |l| {
+            l.starts_with("vitral: tela de entrada pronta")
+        })?;
+        Ok(TelaDeEntrada { linha })
+    }
+
+    fn lugar(&self, nome: &str) -> Result<(i32, i32), String> {
+        self.linha
+            .split_whitespace()
+            .find_map(|campo| {
+                let (n, posicao) = campo.split_once('=')?;
+                let (x, y) = posicao.split_once(',')?;
+                (n == nome).then_some((x.parse().ok()?, y.parse().ok()?))
+            })
+            .ok_or(format!(
+                "o vitral não disse onde fica \"{nome}\" na tela de entrada"
+            ))
+    }
+}
+
+/// Entra na área de trabalho pelo teclado (usuário, Tab, senha, Enter) e
+/// devolve o tamanho da tela.
+fn entrar_na_area_de_trabalho(
+    sessao: &mut Sessao,
+    qmp: &mut crate::qmp::Qmp,
+    limite: Duration,
+) -> Result<(i32, i32), String> {
     let tela = tamanho_da_tela(sessao, limite)?;
+    TelaDeEntrada::esperar(sessao, limite)?;
+    std::thread::sleep(Duration::from_millis(300));
+    qmp.digitar(USUARIO)?;
+    qmp.tecla("tab")?;
+    qmp.digitar(SENHA)?;
+    qmp.tecla("ret")?;
+    sessao.esperar(&format!("vitral: {USUARIO} entrou"), limite)?;
+    sessao.esperar("vitral: área de trabalho pronta", limite)?;
+    Ok(tela)
+}
+
+/// Abre a calculadora pelo menu, com o teclado (Ctrl+Esc, seta para baixo
+/// até a Calculadora, a segunda do menu, e Enter).
+fn abrir_calculadora(
+    sessao: &mut Sessao,
+    qmp: &mut crate::qmp::Qmp,
+    limite: Duration,
+) -> Result<Calculadora, String> {
+    qmp.atalho(&["ctrl", "esc"])?;
+    qmp.tecla("down")?;
+    qmp.tecla("ret")?;
     let janela = janela_do_vitral(sessao, "calculadora", "em", limite)?;
     let teclas = Teclas::esperar(sessao, (janela.0, janela.1), limite)?;
     sessao.esperar("vitral: calculadora pronto", limite)?;
-    Ok((tela, teclas, janela))
+    Ok((teclas, janela))
 }
 
-/// Fecha a janela em foco (a calculadora) com Alt+F4 e sai da área de
-/// trabalho pelo menu (Ctrl+Esc, a seta para cima vai até "Sair", Enter).
+/// Fecha a janela em foco (a calculadora) com Alt+F4 e sai da sessão pelo
+/// menu (Ctrl+Esc, a seta para cima vai até "Sair", Enter): a tela de
+/// entrada volta.
 fn sair_do_vitral(
     sessao: &mut Sessao,
     qmp: &mut crate::qmp::Qmp,
     limite: Duration,
-) -> Result<(), String> {
+) -> Result<TelaDeEntrada, String> {
     qmp.atalho(&["alt", "f4"])?;
     sessao.esperar("vitral: calculadora saiu", limite)?;
     qmp.atalho(&["ctrl", "esc"])?;
     qmp.tecla("up")?;
     qmp.tecla("ret")?;
-    sessao.esperar("vitral: saindo da área de trabalho", limite)?;
-    sessao.esperar("vitral: fim", limite)
+    sessao.esperar(&format!("vitral: sessão de {USUARIO} encerrada"), limite)?;
+    TelaDeEntrada::esperar(sessao, limite)
 }
 
 /// A partida 2b (Etapas 10 e 12): a área de trabalho no virtio-gpu, com o
-/// toque do tablet e o teclado virtio. A calculadora abre numa janela e
-/// faz contas pelo toque e pelas setas; a janela muda de lugar arrastando
-/// a barra de título e de tamanho pelo canto, e a calculadora se arruma no
-/// tamanho novo; o terminal abre pelo menu Início, roda um comando e fecha
-/// com `exit`; Alt+F4 fecha a calculadora e "Sair" volta ao console.
+/// toque do tablet e o teclado virtio. O `farol` abre a área de trabalho no
+/// boot, na tela de entrada: uma senha errada é recusada, e a certa entra.
+/// A calculadora abre pelo menu e faz contas pelo toque e pelas setas; a
+/// janela muda de lugar arrastando a barra de título e de tamanho pelo
+/// canto, e a calculadora se arruma no tamanho novo; o terminal abre pelo
+/// menu Início, roda com a conta de quem entrou e fecha com `exit`; Alt+F4
+/// fecha a calculadora e "Sair" volta à tela de entrada.
 fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
     use crate::qmp::Captura;
     let limite = Duration::from_secs(30);
-    // O console já desenha na tela do virtio-gpu: a linha vermelha da
-    // abertura, embaixo de "ZinidTech".
     let mut qmp = sessao.qmp()?;
     let captura = |qmp: &mut crate::qmp::Qmp| -> Result<Captura, String> {
         qmp.captura(&caminhos::saida().join("captura.ppm"))
     };
-    let linha_vermelha = |c: &Captura| c.confere(100, 145, 0xe32636);
-    linha_vermelha(&captura(&mut qmp)?)
-        .map_err(|e| format!("o console não apareceu na tela do virtio-gpu: {e}"))?;
+    let (largura, altura) = tamanho_da_tela(sessao, limite)?;
+    let entrada = TelaDeEntrada::esperar(sessao, limite)?;
+    let botao_vermelho = |c: &Captura, entrada: &TelaDeEntrada| -> Result<(), String> {
+        let (x, y) = entrada.lugar("entrar")?;
+        c.confere(x as usize - 150, y as usize, 0xe32636)
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    botao_vermelho(&captura(&mut qmp)?, &entrada)
+        .map_err(|e| format!("a tela de entrada não apareceu: {e}"))?;
 
-    entrar(sessao, USUARIO, SENHA)?;
-    let ((largura, altura), teclas, (jx, jy, jl, ja)) = abrir_calculadora(sessao, limite)?;
+    // Pelo toque: o usuário, uma senha errada (recusada, com espera de um
+    // segundo) e a certa.
+    let (ux, uy) = entrada.lugar("usuario")?;
+    let (sx, sy) = entrada.lugar("senha")?;
+    let (ex, ey) = entrada.lugar("entrar")?;
+    qmp.tocar(ux, uy, largura, altura)?;
+    qmp.digitar(USUARIO)?;
+    qmp.tocar(sx, sy, largura, altura)?;
+    qmp.digitar("errada")?;
+    qmp.tocar(ex, ey, largura, altura)?;
+    sessao.esperar("vitral: usuário ou senha errados", limite)?;
+    std::thread::sleep(Duration::from_millis(1200));
+    qmp.digitar(SENHA)?;
+    qmp.tocar(ex, ey, largura, altura)?;
+    sessao.esperar(&format!("vitral: {USUARIO} entrou"), limite)?;
+    sessao.esperar("vitral: área de trabalho pronta", limite)?;
+
+    let (teclas, (jx, jy, jl, ja)) = abrir_calculadora(sessao, &mut qmp, limite)?;
     std::thread::sleep(Duration::from_millis(500));
     let c = captura(&mut qmp)?;
     let (ix, iy) = teclas.tecla("igual")?;
@@ -913,9 +1015,10 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
         l.starts_with("calculadora: 3") && l.ends_with("3 = 9")
     })?;
 
-    // O menu Início abre o terminal (o primeiro item).
+    // O menu Início abre o terminal (o primeiro item). O menu tem os dois
+    // apps, "Desligar" e "Sair".
     qmp.tocar(60, altura - 20, largura, altura)?;
-    let menu_y = altura - 40 - (3 * 36 + 16);
+    let menu_y = altura - 40 - (4 * 36 + 16);
     qmp.tocar(130, menu_y + 8 + 18, largura, altura)?;
     janela_do_vitral(sessao, "terminal", "em", limite)?;
     sessao.esperar("terminal: pronto", limite)?;
@@ -923,29 +1026,44 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
     qmp.digitar("diz ola-do-terminal")?;
     qmp.tecla("ret")?;
     sessao.esperar("terminal| ola-do-terminal", limite)?;
+    // O terminal roda com a conta de quem entrou, não com a raiz.
+    qmp.digitar("quem")?;
+    qmp.tecla("ret")?;
+    sessao.esperar_linha("o quem no terminal", limite, |l| {
+        l.starts_with("terminal| ") && l.contains(USUARIO) && !l.contains('$')
+    })?;
+    // Uma senha digitada no terminal não aparece: nem na tela, nem nas
+    // linhas que o terminal escreve nos erros.
+    qmp.digitar("senha")?;
+    qmp.tecla("ret")?;
+    std::thread::sleep(Duration::from_millis(500));
+    qmp.digitar("segredo-errado")?;
+    qmp.tecla("ret")?;
+    let pergunta = sessao.esperar_linha("a pergunta da senha no terminal", limite, |l| {
+        l.starts_with("terminal| senha atual:")
+    })?;
+    if pergunta.contains("segredo") {
+        return Err(format!("o terminal mostrou a senha: {pergunta}"));
+    }
+    sessao.esperar("terminal| senha: a senha atual está errada", limite)?;
     qmp.digitar("exit")?;
     qmp.tecla("ret")?;
     sessao.esperar("vitral: terminal saiu", limite)?;
 
-    // A calculadora volta ao foco; Alt+F4 a fecha e "Sair" volta ao
-    // console.
-    sair_do_vitral(sessao, &mut qmp, limite)?;
-    // O console redesenha a tela logo depois; espera até 5 segundos.
-    let mut tentativas = 0;
-    loop {
-        std::thread::sleep(Duration::from_millis(500));
-        match linha_vermelha(&captura(&mut qmp)?) {
-            Ok(()) => break,
-            Err(e) if tentativas >= 10 => {
-                return Err(format!(
-                    "o console não voltou para a tela depois do vitral: {e}"
-                ));
-            }
-            Err(_) => tentativas += 1,
-        }
-    }
+    // A calculadora volta ao foco; Alt+F4 a fecha e "Sair" volta à tela de
+    // entrada.
+    let entrada = sair_do_vitral(sessao, &mut qmp, limite)?;
+    std::thread::sleep(Duration::from_millis(500));
+    botao_vermelho(&captura(&mut qmp)?, &entrada)
+        .map_err(|e| format!("a tela de entrada não voltou depois de Sair: {e}"))?;
+    // O login do console, que espera desde o boot, segue pela serial.
+    sessao.comando(USUARIO)?;
+    sessao.comando(SENHA)?;
+    sessao.esperar(&format!("Olá, {USUARIO}."), limite)?;
+    sessao.esperar("mare: o shell do Upaon", limite)?;
+    std::thread::sleep(Duration::from_millis(300));
     sessao.comando("quem")?;
-    sessao.esperar_linha("o shell de volta", limite, |l| {
+    sessao.esperar_linha("o shell do console", limite, |l| {
         l.contains("upaon") && !l.contains('$')
     })?;
     Ok(())
@@ -977,7 +1095,9 @@ fn testar_pc(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar("resposta de 10.0.2.2", limite)?;
 
     let mut qmp = sessao.qmp()?;
-    let ((largura, altura), teclas, _) = abrir_calculadora(sessao, limite)?;
+    // O teclado PS/2 na tela de entrada.
+    let (largura, altura) = entrar_na_area_de_trabalho(sessao, &mut qmp, limite)?;
+    let (teclas, _) = abrir_calculadora(sessao, &mut qmp, limite)?;
     let tecla = |nome: &str| teclas.tecla(nome);
     // A seta do mouse começa no meio da tela.
     let mut seta = (largura / 2, altura / 2);
@@ -988,11 +1108,26 @@ fn testar_pc(sessao: &mut Sessao) -> Result<(), String> {
         qmp.clicar()?;
     }
     sessao.esperar("calculadora: 7+8 = 15", limite)?;
-    // A seta aparece na tela: a ponta é preta, com o miolo branco logo abaixo.
+    // A seta aparece na tela: leva a seta para o fundo escuro, à direita da
+    // calculadora, e procura o miolo branco perto da ponta (o mouse PS/2
+    // pode errar por um ou dois pontos).
+    let fundo = (largura * 3 / 4, altura / 3);
+    qmp.mover(fundo.0 - seta.0, fundo.1 - seta.1)?;
+    seta = fundo;
     std::thread::sleep(Duration::from_millis(300));
     let c = qmp.captura(&caminhos::saida().join("captura.ppm"))?;
-    c.confere(seta.0 as usize + 1, seta.1 as usize + 3, 0xffffff)
-        .map_err(|e| format!("a seta do mouse não apareceu: {e}"))?;
+    let achou = (-6i32..=8).any(|dy| {
+        (-6i32..=6).any(|dx| {
+            let (x, y) = ((seta.0 + dx) as usize, (seta.1 + dy) as usize);
+            c.confere(x, y, 0xffffff).is_ok()
+        })
+    });
+    if !achou {
+        return Err(format!(
+            "a seta do mouse não apareceu perto de {},{}",
+            seta.0, seta.1
+        ));
+    }
     // O teclado PS/2: 9 × 3 Enter.
     for codigo in ["9", "kp_multiply", "3", "ret"] {
         qmp.tecla(codigo)?;
@@ -1000,8 +1135,13 @@ fn testar_pc(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar_linha("a conta 9×3 = 27", limite, |l| {
         l.starts_with("calculadora: 9") && l.ends_with("3 = 27")
     })?;
-    sair_do_vitral(sessao, &mut qmp, limite)?;
-    sessao.comando("desligar")?;
+    // Sai da sessão e desliga pelo botão Desligar da tela de entrada.
+    let entrada = sair_do_vitral(sessao, &mut qmp, limite)?;
+    let (dx, dy) = entrada.lugar("desligar")?;
+    qmp.mover(dx - seta.0, dy - seta.1)?;
+    // O QEMU pode fechar antes de o botão ser solto.
+    let _ = qmp.clicar();
+    sessao.esperar("vitral: desligando", limite)?;
     sessao.esperar("Desligando", limite)?;
     sessao
         .esperar_fim_do_qemu(Duration::from_secs(20))
@@ -1035,24 +1175,15 @@ fn testar_usb(sessao: &mut Sessao, mouse: bool) -> Result<(), String> {
     }
     sessao.esperar_inicio()?;
     let mut qmp = sessao.qmp()?;
-    // Entra pelo teclado USB, sem a serial.
-    sessao.esperar("Conta de teste", limite)?;
-    std::thread::sleep(Duration::from_millis(300));
-    for texto in [USUARIO, SENHA] {
-        for c in texto.chars() {
-            qmp.tecla(&c.to_string())?;
-        }
-        qmp.tecla("ret")?;
-    }
-    sessao.esperar("Olá, upaon.", limite)?;
-    sessao.esperar("mare: o shell do Upaon", limite)?;
-    std::thread::sleep(Duration::from_millis(300));
+    entrar(sessao, USUARIO, SENHA)?;
     sessao.comando("mostra /usuarios/upaon/programas/nota.txt")?;
     sessao.esperar_linha("a nota pelo disco NVMe", limite, |l| {
         l.trim() == "Ola do disco!"
     })?;
 
-    let ((largura, altura), teclas, _) = abrir_calculadora(sessao, limite)?;
+    // O teclado USB na tela de entrada.
+    let (largura, altura) = entrar_na_area_de_trabalho(sessao, &mut qmp, limite)?;
+    let (teclas, _) = abrir_calculadora(sessao, &mut qmp, limite)?;
     let tecla = |nome: &str| teclas.tecla(nome);
     let botoes = ["7", "mais", "8", "igual"];
     if mouse {
@@ -1741,6 +1872,17 @@ fn revezamento(linhas: &[String]) -> (Vec<(u32, usize)>, usize) {
     }
     let trocas = pids.windows(2).filter(|par| par[0] != par[1]).count();
     (contagens, trocas)
+}
+
+/// Tira da frente da linha um prompt que ficou esperando (como o
+/// `usuário: ` do login do console) quando os apps gráficos escrevem
+/// nos erros ao mesmo tempo.
+fn sem_prompt(linha: String) -> String {
+    let marcas = ["vitral: ", "terminal| ", "terminal: ", "calculadora: "];
+    match marcas.iter().filter_map(|m| linha.find(m)).min() {
+        Some(i) if i > 0 => linha[i..].to_string(),
+        _ => linha,
+    }
 }
 
 /// Tira os códigos de cor e posição (ESC [ ... letra) que o firmware e o

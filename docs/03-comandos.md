@@ -14,7 +14,7 @@ Regra dos nomes: tudo tem nome em português. Os comandos básicos também atend
 | `base` | Um binário só com os comandos básicos da seção 3.3. Cada comando é um link para ele, como no BusyBox. Isso economiza trabalho e espaço no começo. | 4 |
 | `upa` | Gerenciador de pacotes (existe desde a Etapa 8). Detalhes no [documento de pacotes](04-pacotes.md). | 8 |
 | `diario` | Guarda e mostra os registros de eventos do núcleo e dos serviços. | 4 |
-| `vitral` | Compositor gráfico: junta as telas dos apps e manda para a tela (existe desde a Etapa 10; por enquanto, `elevar vitral calculadora`). Desde a Etapa 12, é a área de trabalho, com janelas e barra de tarefas. Detalhes no [documento de gráficos e toque](17-graficos-e-toque.md) e no [da área de trabalho](19-area-de-trabalho.md). | 10 |
+| `vitral` | Compositor gráfico: junta as telas dos apps e manda para a tela (existe desde a Etapa 10). Desde a Etapa 12, é a área de trabalho, com janelas e barra de tarefas, e o `farol` a abre no boot com `vitral --sessao`, na tela de entrada. Detalhes no [documento de gráficos e toque](17-graficos-e-toque.md) e no [da área de trabalho](19-area-de-trabalho.md). | 10 |
 | `entrada` | Transforma toque, botões e controle remoto em eventos comuns para os apps (existe desde a Etapa 10; quem roda é o `vitral`). | 10 |
 | `calculadora` | A Calculadora ZinidTech, o primeiro app gráfico, com histórico das contas (existe desde a Etapa 10, como app de teste da `libtela`). | 10 |
 | `terminal` | O shell `mare` numa janela da área de trabalho, aberto pelo menu Início (existe desde a Etapa 12). Detalhes no [documento da área de trabalho](19-area-de-trabalho.md). | 12 |

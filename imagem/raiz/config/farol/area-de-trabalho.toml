@@ -1,0 +1,5 @@
+# Serviço do farol: a área de trabalho, que começa na tela de entrada.
+# Num aparelho sem tela, o vitral avisa e termina sem erro.
+descricao = "Área de trabalho, com a tela de entrada"
+programa = "/sistema/atual/bin/vitral --sessao"
+reiniciar = "se-falhar"
