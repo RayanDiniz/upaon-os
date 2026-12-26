@@ -251,7 +251,12 @@ Este é o caminho dos apps próprios do Upaon. O outro caminho, rodar programas 
 - SDK para criar apps do Upaon, com modelo de app e manifesto de permissões.
 - Pedido e retirada de permissões pela interface.
 - Loja de apps como interface gráfica do `upa`.
-- **Marco:** um app feito fora do repositório principal é publicado, instalado pela loja no QEMU, pede permissão de rede e funciona só depois do sim.
+- Falhas nas bibliotecas dos apps ([seção 4.7](04-pacotes.md#47-falhas-de-segurança-nas-bibliotecas-dos-apps)):
+  - cada `.upa` declara as bibliotecas e versões com que foi compilado;
+  - o repositório publica `falhas.toml`, assinado, a partir do RustSec;
+  - o `upa atualizar` cruza as duas listas e age pela gravidade: aviso, perda das permissões que a falha alcança, ou bloqueio só numa falha crítica já explorada;
+  - o GitHub Actions recompila e publica os apps da ZinidTech quando uma biblioteca é corrigida.
+- **Marco:** um app feito fora do repositório principal é publicado, instalado pela loja no QEMU, pede permissão de rede e funciona só depois do sim. Quando o repositório marca uma biblioteca desse app como grave, o `upa atualizar` tira dele a internet e avisa; a versão recompilada devolve a internet.
 
 ## Etapa 16 — Edição Upaon Tablet
 
@@ -292,16 +297,39 @@ Este é o caminho dos apps próprios do Upaon. O outro caminho, rodar programas 
 
 O Desktop é a edição mais completa (seção 7.1 das [plataformas](07-plataformas.md#desktop-a-mais-completa-e-a-mais-difícil)). O Upaon segue os dois caminhos ao mesmo tempo (decisão do Rayan em 25/12/2026): os apps próprios, feitos com a `libtela` e o SDK e instalados pela loja, entram nas Etapas 11, 12 e 15; os programas abertos que já existem entram aqui, por uma camada que imita o jeito Unix (e Linux) de chamar o sistema. Os dois convivem no mesmo Desktop, e o usuário escolhe qual usar.
 
-- Camada de compatibilidade POSIX completa, numa libc própria por cima das chamadas de sistema do Upaon (como o relibc do Redox OS), com o mesmo isolamento e as mesmas permissões dos apps próprios (arquivos, processos, sinais, threads, memória compartilhada, sockets) e uma ponte do `vitral` para os programas desenhados com SDL, e depois com Qt e GTK.
-- Programas portados, nesta ordem: Git, FFmpeg (vídeo e áudio), Godot (jogos), Blender (3D e edição de vídeo), LibreOffice (office).
+- A camada que imita o Linux ([seção 7.1](07-plataformas.md#como-é-feita-a-camada-que-imita-o-linux)):
+  - a tradução das chamadas de sistema do Linux para as do Upaon, escrita do zero em Rust, sem código do núcleo do Linux: arquivos, processos, sinais, threads, memória compartilhada e sockets;
+  - um carregador para os programas ELF do Linux, que roda cada um com o mesmo isolamento e as mesmas permissões dos apps próprios;
+  - as bibliotecas que esses programas esperam (musl ou glibc, e a Mesa para os gráficos), reaproveitadas como são;
+  - uma ponte do `vitral` para os programas desenhados com SDL, e depois com Qt e GTK.
+- Programas, nesta ordem: Git, FFmpeg (vídeo e áudio), Godot (jogos), Blender (3D e edição de vídeo), LibreOffice (office).
 - Áudio com pouco atraso e vários canais; impressão.
 - **Marco:** no Desktop do Upaon num PC com GPU Intel, um vídeo é cortado e exportado, um projeto do Godot roda e um `.docx` é aberto, editado e salvo.
+
+## Etapa 22 — Edição Upaon Servidor
+
+Uma edição a mais, com o mesmo núcleo e sem interface gráfica nem `vitral`, para VPS, nuvem e máquinas de servidor (decidido em 26/12/2026). Fica depois da Etapa 21 porque as tecnologias de servidor chegam primeiro pela camada que imita o Linux. Ela também usa as máquinas reais da Etapa 11 (vários processadores, NVMe) e a atualização pela internet da Etapa 9. A ordem Desktop, Móvel e TV não muda.
+
+- Acesso e serviços:
+  - SSH de verdade (servidor e cliente), no lugar do `ponte shell`;
+  - um gerenciador de serviços no `farol`, que liga sites, bancos de dados e APIs no boot, reinicia o que cair e guarda o diário de cada um;
+  - a `muralha`, o firewall, com regras de entrada e saída por porta e endereço.
+- Máquinas de servidor: os drivers que VPS e nuvens oferecem (virtio de disco e rede, console serial), NVMe, vários processadores e sem tela nenhuma.
+- Tecnologias de servidor, primeiro pela camada que imita o Linux e, com o tempo, em versões próprias: Nginx, PostgreSQL, Node.js e Python. O Docker vem por último, porque os contêineres pedem que a camada imite também os namespaces e os cgroups do Linux.
+- Imagem própria para baixar, para instalar numa VPS ou numa máquina virtual (seção 7.11).
+- **Marco:** numa VPS de verdade, o Upaon Servidor liga sem tela, aceita entrada por SSH e serve um site pelo Nginx com um banco PostgreSQL. Os dois voltam sozinhos depois de um boot e depois de o processo ser derrubado.
 
 ## Depois
 
 Mini PC x86_64 na TV, TV box Amlogic, Wi-Fi e Bluetooth nos aparelhos reais, câmera, chamadas pelo modem do celular, GPUs NVIDIA e Adreno. Cada um é um projeto do tamanho de várias etapas.
 
 ## Decisões em aberto
+
+(Decidido em 26/12/2026: a camada que imita o Linux na Etapa 21 traduz as chamadas de sistema do Linux para as do Upaon com código escrito do zero em Rust, sem código do núcleo do Linux, e pode ficar com o código fechado. As bibliotecas que os programas esperam, como a musl ou a glibc e a Mesa, são reaproveitadas como são, seguindo as licenças delas. Ver a seção 7.1 das [plataformas](07-plataformas.md#como-é-feita-a-camada-que-imita-o-linux).)
+
+(Decidido em 26/12/2026: o Upaon terá uma edição Servidor, sem interface gráfica, com SSH, gerenciador de serviços, firewall e as tecnologias de servidor pela camada que imita o Linux. Entra como Etapa 22, depois da camada da Etapa 21.)
+
+(Decidido em 26/12/2026: falhas de segurança nas bibliotecas dos apps são tratadas em camadas, com a lista do que vai dentro de cada pacote, a lista assinada de falhas conhecidas, a conferência no `upa atualizar` pela gravidade e a recompilação automática dos apps da ZinidTech. Bloquear o app fica só para falha crítica já explorada. Entra na Etapa 15.)
 
 (Decidido em 25/12/2026: os comandos básicos têm nome em português, e os nomes do Unix ficam como atalhos, para tutoriais e hábitos de quem vem do Linux continuarem servindo.)
 

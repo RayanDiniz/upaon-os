@@ -34,9 +34,10 @@ O Upaon é **um núcleo do qual se monta um sistema completo, com interface grá
 | **Móvel** (smartphone) | Leve e prática: comunicação, fotos, apps do dia a dia | Tela pequena em pé, tela inicial com ícones, barra de status, rotação | Toque com vários dedos, botões, teclado na tela | Bateria, suspensão agressiva | Sensores, vibração, modem (avançado), câmera |
 | **TV** | Leve e prática: assistir, ouvir, jogos simples | Tela grande vista de longe (10 pés), navegação por foco | Controle remoto (HDMI-CEC, infravermelho, Bluetooth) | Modo de espera | Som pelo HDMI, decodificação de vídeo por hardware |
 | **Tablet** | Prática, com mais espaço: leitura, desenho, estudo | Tela grande de toque, duas janelas lado a lado, rotação | Toque, caneta, teclado acoplável | Bateria, suspensão | Reusa quase tudo da Móvel, com layout de tela grande |
+| **Servidor** (VPS, nuvem, máquina de servidor) | Sem interface gráfica: sites, bancos de dados e APIs ligados o tempo todo | Nenhuma tela; console serial e SSH | Teclado só no console; o resto pela rede | Sempre ligado; reinicia sozinho o que cair | Drivers de VPS e nuvem (virtio), NVMe, vários processadores, firewall |
 | **Relógio** | A mais leve: hora, notificações, saúde, atalhos para o celular | Tela muito pequena (redonda ou quadrada), mostradores, notificações | Toque, coroa ou botões | Bateria minúscula: tela sempre ligada em modo econômico, quase tudo dormindo | Sensores de saúde, Bluetooth com o celular |
 
-O Desktop é a edição completa, onde se trabalha e se cria, inclusive os apps das outras edições. Celular, TV, tablet e relógio são leves e eficientes: só o necessário fica ligado, e o núcleo de cada uma é compilado sem o que ela não usa (seção 8.1).
+O Desktop é a edição completa, onde se trabalha e se cria, inclusive os apps das outras edições. O Servidor é o Desktop sem a interface gráfica, feito para ficar ligado servindo pela rede (Etapa 22). Celular, TV, tablet e relógio são leves e eficientes: só o necessário fica ligado, e o núcleo de cada uma é compilado sem o que ela não usa (seção 8.1).
 
 ### Desktop: a mais completa e a mais difícil
 
@@ -49,11 +50,28 @@ O objetivo do Desktop (decidido em 25/12/2026) é servir para quem quer **editar
 | Desenvolver jogos | Vulkan ou OpenGL, um motor de jogos (como o Godot), controles e áudio com pouco atraso | A aceleração gráfica (19) e portar um motor. Antes disso, só jogos 2D desenhados pelo processador | 19, 21 |
 | Editar vídeo | Decodificar e codificar vídeo por hardware, prévia em tempo real, muita memória, disco rápido (NVMe), áudio de vários canais | A aceleração gráfica e de vídeo (19) e codecs (portando o FFmpeg, por exemplo). H.264 e H.265 têm patentes; AV1 e VP9 são livres | 19, 21 |
 
-Sendo honesto: um editor de vídeo, um motor de jogos e uma suíte de office são, cada um, projetos de muitos anos com equipes grandes. Um sistema novo só chega lá em tempo razoável se rodar programas abertos que já existem (FFmpeg, Godot, Blender, LibreOffice, Git, LLVM). Para isso o Upaon precisa de uma camada de compatibilidade com o jeito Unix de chamar o sistema (POSIX): uma libc própria, como o relibc do Redox OS, por cima das chamadas de sistema do Upaon.
+Sendo honesto: um editor de vídeo, um motor de jogos e uma suíte de office são, cada um, projetos de muitos anos com equipes grandes. Um sistema novo só chega lá em tempo razoável se rodar programas abertos que já existem (FFmpeg, Godot, Blender, LibreOffice, Git, LLVM). Para isso o Upaon precisa de uma camada que imite o Linux para esses programas (seção abaixo).
 
 Decidido em 25/12/2026: o Desktop terá os dois caminhos. Os apps próprios (feitos com a `libtela` e o SDK, instalados pela loja) chegam primeiro, nas Etapas 11, 12 e 15, e servem para o dia a dia. Os programas abertos que já existem chegam pela camada que imita o Linux, na Etapa 21, e servem para o trabalho pesado. Os dois convivem: os programas portados também são pacotes `.upa`, passam pela mesma loja e pedem as mesmas permissões.
 
 Ordem decidida em 25/12/2026: a Desktop vem primeiro, num PC (Etapas 11 e 12), já com periféricos diferentes, como monitor touchscreen; depois a Móvel (Etapa 13) e a TV (Etapa 14). Tablet e Relógio vêm depois (Etapas 16 e 17).
+
+### Como é feita a camada que imita o Linux
+
+Decidido em 26/12/2026, a camada tem duas partes:
+
+- **Do zero, em Rust:** a peça que recebe as chamadas que um programa faria ao núcleo do Linux (abrir arquivo, criar processo, usar a rede, mapear memória) e traduz para as chamadas do Upaon. Nenhum código vem do núcleo do Linux. É o mesmo caminho do primeiro WSL, da Microsoft, e do Linuxulator, do FreeBSD, que também rodam programas do Linux. Por ser escrita do zero, essa peça pode ficar com o código fechado, se o Rayan quiser.
+- **Reaproveitado:** as bibliotecas que os programas do Linux esperam encontrar rodam dentro da camada do jeito que são. São a biblioteca C, a musl ou a glibc, e a Mesa para os gráficos. Assim, os programas encontram o ambiente que conhecem.
+
+As licenças dessas bibliotecas permitem levá-las junto num sistema de código fechado, com cuidados:
+
+| Biblioteca | Licença | O que pede |
+|---|---|---|
+| musl | MIT | Manter o aviso de copyright |
+| Mesa | MIT, na maior parte | Manter o aviso de copyright |
+| glibc | LGPL 2.1 | Oferecer o código-fonte da própria glibc, com as mudanças que o Upaon fizer nela, e deixar a pessoa trocá-la por outra versão. Por isso ela vai como biblioteca separada, nunca embutida num programa fechado |
+
+Os programas também têm licenças próprias. Para um programa com licença GPL distribuído pela loja, como o Blender, o Upaon precisa oferecer o código-fonte dele, na versão exata que vai no pacote, por exemplo com um link na página do app e a receita no repositório. A camada e o resto do Upaon não precisam abrir o código por isso, porque o programa só conversa com eles pelas chamadas de sistema.
 
 ## 7.2 Hardware alvo
 
@@ -196,5 +214,6 @@ Cada edição tem a sua imagem para baixar e testar, publicada pelo GitHub Actio
 | TV no Raspberry Pi 4 ou 5 | Cartão SD | `upaon-tv-raspberrypi.img.xz` | Etapa 14 |
 | Tablet no PineTab 2 | Cartão microSD | `upaon-tablet-pinetab2.img.xz` | Etapa 16 |
 | Relógio | QEMU com tela pequena | `upaon-relogio-qemu-aarch64.iso` | Etapa 17 |
+| Servidor | VPS, nuvem e máquinas virtuais, sem tela | `upaon-servidor-x86_64.iso` e `upaon-servidor-aarch64.img.xz` | Etapa 22 |
 
 As imagens de teste vêm com a conta `upaon` (senha `upaon`), como hoje. As imagens que não são de teste não trazem a autoridade de certificados de desenvolvimento nem as chaves de desenvolvimento.
