@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "arranque"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "font8x8",
  "libupa",
@@ -81,7 +81,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "base"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libcontas",
  "libhttp",
@@ -159,14 +159,14 @@ checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
 
 [[package]]
 name = "cais"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libupaon",
 ]
 
 [[package]]
 name = "calculadora"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libtela",
  "libupaon",
@@ -256,14 +256,14 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "contar"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libupaon",
 ]
 
 [[package]]
 name = "contas"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libcontas",
  "libupaon",
@@ -422,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "diario"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libupaon",
 ]
@@ -491,14 +491,14 @@ dependencies = [
 
 [[package]]
 name = "editar"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libupaon",
 ]
 
 [[package]]
 name = "elevar"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libcontas",
  "libupaon",
@@ -527,7 +527,7 @@ dependencies = [
 
 [[package]]
 name = "entrada"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libtela",
  "libupaon",
@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "farol"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libupaon",
 ]
@@ -771,7 +771,7 @@ dependencies = [
 
 [[package]]
 name = "instalar"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libformatar",
  "libupaon",
@@ -806,7 +806,7 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libcontas"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "argon2",
  "base64ct",
@@ -815,14 +815,14 @@ dependencies = [
 
 [[package]]
 name = "libformatar"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "fatfs",
 ]
 
 [[package]]
 name = "libhttp"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "getrandom 0.2.17",
  "libupaon",
@@ -841,7 +841,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "libtela"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "font8x8",
  "libupaon",
@@ -849,7 +849,7 @@ dependencies = [
 
 [[package]]
 name = "libupa"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "ed25519-dalek",
  "ruzstd",
@@ -858,7 +858,7 @@ dependencies = [
 
 [[package]]
 name = "libupaon"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "linked_list_allocator",
  "upaon-abi",
@@ -893,7 +893,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "login"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libcontas",
  "libupaon",
@@ -907,7 +907,7 @@ checksum = "0ca88d725a0a943b096803bd34e73a4437208b6077654cc4ecb2947a5f91618d"
 
 [[package]]
 name = "mare"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libupaon",
 ]
@@ -924,7 +924,7 @@ dependencies = [
 
 [[package]]
 name = "nucleo"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "font8x8",
  "limine",
@@ -980,7 +980,7 @@ dependencies = [
 
 [[package]]
 name = "ola"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libupaon",
 ]
@@ -1118,7 +1118,7 @@ dependencies = [
 
 [[package]]
 name = "ponte"
-version = "0.11.0"
+version = "0.12.0"
 
 [[package]]
 name = "ppv-lite86"
@@ -1149,7 +1149,7 @@ dependencies = [
 
 [[package]]
 name = "provas"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libupaon",
 ]
@@ -1393,7 +1393,7 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "senha"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libcontas",
  "libupaon",
@@ -1500,7 +1500,7 @@ dependencies = [
 
 [[package]]
 name = "som"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libupaon",
 ]
@@ -1568,7 +1568,7 @@ dependencies = [
 
 [[package]]
 name = "terminal"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libtela",
  "libupaon",
@@ -1684,7 +1684,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "upa"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libhttp",
  "libupa",
@@ -1693,7 +1693,7 @@ dependencies = [
 
 [[package]]
 name = "upa-assinar"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "getrandom 0.3.4",
  "libupa",
@@ -1701,7 +1701,7 @@ dependencies = [
 
 [[package]]
 name = "upaon-abi"
-version = "0.11.0"
+version = "0.12.0"
 
 [[package]]
 name = "version_check"
@@ -1711,7 +1711,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vitral"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libcontas",
  "libtela",
@@ -1970,7 +1970,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "fatfs",
  "flate2",

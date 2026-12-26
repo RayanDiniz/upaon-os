@@ -8,11 +8,11 @@ Upaon é o sistema operacional da ZinidTech, escrito do zero: **um núcleo do qu
 
 O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 
-> **Situação:** projeto de estudo. Etapa 12, partes 1 a 4: o Upaon liga numa tela de entrada e abre uma área de trabalho, com janelas que se movem e mudam de tamanho pelo mouse, pelo toque (com a pinça de dois dedos) e pelo teclado, a barra de tarefas com o menu Início e o relógio, o app `terminal`, com o shell numa janela, os apps rodando com a conta de quem entrou e o som pelo Intel HDA (`som teste`). Etapa 11: a imagem do Desktop (`upaon-desktop-x86_64.iso`) liga no VirtualBox e em PCs com UEFI e se instala no disco da máquina com o `instalar`, com a tela que o firmware deixa pronta, o teclado e o mouse PS/2 (com a seta do mouse no `vitral`), teclados, mouses e telas de toque USB (xHCI), discos SATA e NVMe, a placa de rede Intel PRO/1000 e vários processadores; o passo a passo está no [documento 18](docs/18-pc-e-virtualbox.md). Etapa 10: o Upaon tem tela gráfica e toque no QEMU (virtio-gpu e virtio-input), o compositor `vitral`, a biblioteca `libtela` e o primeiro app gráfico, a calculadora da ZinidTech, com a mesma cara da versão web, que responde ao toque e às setas. Etapa 9: o Upaon liga por um gerenciador de boot próprio, em Rust, que mostra as gerações num menu, só liga um núcleo assinado e volta sozinho para a geração anterior quando uma atualização não liga três vezes seguidas; os programas e o núcleo vão para endereços sorteados a cada boot (ASLR e KASLR); o Upaon lê a data do relógio do aparelho, sorteia números bons para criptografia (virtio-rng e ChaCha20), baixa por HTTPS com TLS 1.3 e certificados raiz embutidos e atualiza os pacotes de um repositório na internet com `upa atualizar`. Até a Etapa 8: o Upaon liga no QEMU em aarch64 e x86_64, e o núcleo inicia o `farol` (processo 1). O `farol` monta o disco de dados, liga a geração do sistema em uso, pede endereço de rede pelo DHCP e abre o `login`. O sistema fica instalado no disco em pacotes `.upa`: no primeiro boot, o `upa` instala os pacotes essenciais de um repositório local, conferindo as assinaturas Ed25519 e o SHA-256 de cada pacote, e depois instala, remove e volta versões (`upa voltar`) montando gerações; um pacote adulterado é recusado. Cada pessoa entra com usuário e senha (a imagem de teste vem com a conta `upaon`, senha `upaon`), e as contas ficam no disco; arquivos têm dono e permissões, uma conta comum não lê `/config/senhas` nem escreve em `/sistema`, e o `elevar` roda como raiz o que `/config/elevar.toml` deixa. Pela rede, o Upaon responde ao `ping`, procura nomes no DNS, baixa arquivos por HTTP e HTTPS e abre o shell para o computador com o `ponte shell`. Os comandos têm nome em português, com os nomes do Unix como atalhos (`lista` ou `ls`, `mostra` ou `cat`, `procs` ou `ps`), e são programas em modo usuário. Um erro no núcleo mostra a tela de erro.
+> **Situação:** projeto de estudo, na versão 0.12 beta. Etapa 12: o Upaon liga numa tela de entrada e abre uma área de trabalho, com janelas que se movem e mudam de tamanho pelo mouse, pelo toque (com a pinça de dois dedos) e pelo teclado, a barra de tarefas com o menu Início e o relógio, o app `terminal`, com o shell numa janela, os apps rodando com a conta de quem entrou e o som pelo Intel HDA (`som teste`). Etapa 11: a imagem do Desktop (`upaon-desktop-x86_64.iso`) liga no VirtualBox e em PCs com UEFI e se instala no disco da máquina com o `instalar`, com a tela que o firmware deixa pronta, o teclado e o mouse PS/2 (com a seta do mouse no `vitral`), teclados, mouses e telas de toque USB (xHCI), discos SATA e NVMe, a placa de rede Intel PRO/1000 e vários processadores; o passo a passo está no [documento 18](docs/18-pc-e-virtualbox.md). Etapa 10: o Upaon tem tela gráfica e toque no QEMU (virtio-gpu e virtio-input), o compositor `vitral`, a biblioteca `libtela` e o primeiro app gráfico, a calculadora da ZinidTech, com a mesma cara da versão web, que responde ao toque e às setas. Etapa 9: o Upaon liga por um gerenciador de boot próprio, em Rust, que mostra as gerações num menu, só liga um núcleo assinado e volta sozinho para a geração anterior quando uma atualização não liga três vezes seguidas; os programas e o núcleo vão para endereços sorteados a cada boot (ASLR e KASLR); o Upaon lê a data do relógio do aparelho, sorteia números bons para criptografia (virtio-rng e ChaCha20), baixa por HTTPS com TLS 1.3 e certificados raiz embutidos e atualiza os pacotes de um repositório na internet com `upa atualizar`. Até a Etapa 8: o Upaon liga no QEMU em aarch64 e x86_64, e o núcleo inicia o `farol` (processo 1). O `farol` monta o disco de dados, liga a geração do sistema em uso, pede endereço de rede pelo DHCP e abre o `login`. O sistema fica instalado no disco em pacotes `.upa`: no primeiro boot, o `upa` instala os pacotes essenciais de um repositório local, conferindo as assinaturas Ed25519 e o SHA-256 de cada pacote, e depois instala, remove e volta versões (`upa voltar`) montando gerações; um pacote adulterado é recusado. Cada pessoa entra com usuário e senha (a imagem de teste vem com a conta `upaon`, senha `upaon`), e as contas ficam no disco; arquivos têm dono e permissões, uma conta comum não lê `/config/senhas` nem escreve em `/sistema`, e o `elevar` roda como raiz o que `/config/elevar.toml` deixa. Pela rede, o Upaon responde ao `ping`, procura nomes no DNS, baixa arquivos por HTTP e HTTPS e abre o shell para o computador com o `ponte shell`. Os comandos têm nome em português, com os nomes do Unix como atalhos (`lista` ou `ls`, `mostra` ou `cat`, `procs` ou `ps`), e são programas em modo usuário. Um erro no núcleo mostra a tela de erro.
 
 ## Baixar e testar
 
-O Upaon já liga, tem login, shell com comandos em português, arquivos no disco, rede, pacotes assinados e a primeira tela gráfica (a calculadora). Ainda não tem a área de trabalho com janelas nem os apps do dia a dia: é uma prévia para testar, não para usar no lugar de outro sistema.
+O Upaon já liga numa tela de entrada e abre uma área de trabalho com janelas, com o Terminal e a calculadora, som, arquivos no disco, rede e pacotes assinados. Ainda não tem os apps do dia a dia: é uma beta para testar, não para usar no lugar de outro sistema.
 
 ### No VirtualBox (Windows, Linux ou macOS)
 
@@ -39,15 +39,15 @@ Para quem vai compilar: veja [Como compilar e rodar](#como-compilar-e-rodar).
 
 ## Versões
 
-Até a Edição Desktop ficar completa, cada versão é uma **prévia de desenvolvimento (alfa)**, numerada `0.<etapa>.<correção>`. A atual é a **0.11.0**.
+As versões são numeradas `0.<etapa>.<correção>`. Até a Etapa 11, cada versão era uma **prévia de desenvolvimento (alfa)**. A **0.12.0**, a atual, é a primeira **beta**: traz a Edição Desktop.
 
 | Versão | O que traz | Tipo |
 |---|---|---|
-| 0.11 (a atual) | Etapa 11: PC e VirtualBox, USB, NVMe, vários processadores e o instalador | Prévia de desenvolvimento (alfa) |
-| 0.12 | Etapa 12: a Edição Desktop, com janelas, áudio e notebook | Beta, a primeira com cara de sistema para o dia a dia |
+| 0.11 | Etapa 11: PC e VirtualBox, USB, NVMe, vários processadores e o instalador | Prévia de desenvolvimento (alfa) |
+| 0.12 (a atual) | Etapa 12: a Edição Desktop, com janelas, tela de entrada, pinça, som e o botão de energia | Beta, a primeira com cara de sistema para o dia a dia |
 | 1.0 | O Desktop com a loja e os apps próprios | A primeira versão estável |
 
-O número sai na abertura do sistema e do gerenciador de boot. Cada versão ganha uma tag (`v0.11.0`), que publica a imagem nos Releases quando as chaves de publicação existirem; sem as chaves, a imagem fica nos artefatos do GitHub Actions.
+O número sai na abertura do sistema e do gerenciador de boot. Cada versão ganha uma tag (`v0.12.0`), que publica a imagem nos Releases quando as chaves de publicação existirem; sem as chaves, a imagem fica nos artefatos do GitHub Actions.
 
 ## O plano em uma página
 
@@ -115,7 +115,7 @@ Entre com o usuário `upaon` e a senha `upaon`. No prompt, experimente `ajuda`, 
 
 ## Próxima meta
 
-O resto da Etapa 12, a Edição Desktop: o notebook e mais de um monitor. Com ela, o Upaon passa para a versão 0.12, a beta. Detalhes nas [etapas](docs/06-etapas.md).
+Etapa 13, a Edição Móvel: o PinePhone, o primeiro aparelho ARM de verdade. A bateria, a tampa e o brilho do notebook, e mais de um monitor, entram quando houver um notebook para testar. Detalhes nas [etapas](docs/06-etapas.md).
 
 ## Para estudar
 
