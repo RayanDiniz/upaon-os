@@ -5,6 +5,7 @@
 //! e a placa de rede Intel PRO/1000 (Etapa 11).
 
 mod ahci;
+mod e1000;
 pub mod pci;
 mod virtio;
 mod virtio_blk;
@@ -62,16 +63,23 @@ pub fn iniciar() {
                 }
             }
         }
-        if virtio_net::reconhece(&funcao) {
+        let rede = if virtio_net::reconhece(&funcao) {
+            Some(("virtio", virtio_net::ligar as fn(&pci::Funcao) -> _))
+        } else if e1000::reconhece(&funcao) {
+            Some(("Intel PRO/1000", e1000::ligar as fn(&pci::Funcao) -> _))
+        } else {
+            None
+        };
+        if let Some((tipo, ligar)) = rede {
             if crate::rede::tem_placa() {
                 crate::logln!(
                     "Aviso: a placa de rede em {funcao} ficou de fora (o Upaon usa uma só, por enquanto)"
                 );
                 continue;
             }
-            match virtio_net::ligar(&funcao) {
-                Ok(placa) => crate::rede::iniciar(placa),
-                Err(e) => crate::logln!("Aviso: a placa de rede virtio em {funcao} não ligou: {e}"),
+            match ligar(&funcao) {
+                Ok(placa) => crate::rede::iniciar(placa, tipo),
+                Err(e) => crate::logln!("Aviso: a placa de rede {tipo} em {funcao} não ligou: {e}"),
             }
         }
     }

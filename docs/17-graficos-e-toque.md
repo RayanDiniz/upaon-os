@@ -83,7 +83,7 @@ Um app não sabe se a seta veio do teclado ou, depois, de um controle remoto.
 
 | Módulo | O que tem |
 |---|---|
-| `protocolo` | As mensagens entre o `vitral`, o `entrada` e os apps, todas de 32 bytes: `Toque`, `Tecla`, `Tique`, `Janela`, `Quadro`, `Pronto`, `Fechar` e `Saiu` |
+| `protocolo` | As mensagens entre o `vitral`, o `entrada` e os apps, todas de 32 bytes: `Toque`, `Tecla`, `Tique`, `Ponteiro` (a seta do mouse PS/2, Etapa 11), `Janela`, `Quadro`, `Pronto`, `Fechar` e `Saiu` |
 | `desenho` | Uma superfície de pontos `0x00RRGGBB` com retângulos, cantos arredondados com a borda suavizada e texto. O texto usa a fonte de 8x8 do núcleo, ampliada com suavização. As cores da marca ficam em `cor`. |
 | `janela` | `Janela::abrir` espera a janela do `vitral` e mapeia a memória. O app desenha numa cópia só sua; `mostrar` passa o retângulo que mudou para a memória compartilhada e avisa o `vitral`, que assim nunca copia um desenho pela metade. `proximo_evento` espera o toque, a tecla ou o pedido para fechar. |
 | `botao` | Um botão com rótulo, cores, foco (a borda vermelha, para as setas) e o estado de apertado (mais claro e um pouco menor) |

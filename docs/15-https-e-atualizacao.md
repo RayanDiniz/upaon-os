@@ -77,7 +77,7 @@ No núcleo, os testes conferem as contas de datas (2026-12-25 22:10:05 são 1.79
 `.github/workflows/publicar.yml` roda `cargo xtask publicar` a cada merge na `main` e publica o resultado no GitHub Pages (https://rayandiniz.github.io/upaon-os):
 
 - `/<arq>/`: o repositório de pacotes (`chaves.toml`, `chaves.sig`, `indice.toml`, `indice.sig` e os `.upa`), compilado em modo de lançamento e sem o pacote adulterado do teste.
-- `/imagens/`: as imagens de teste no QEMU (`upaon-qemu-x86_64.iso` e `upaon-qemu-aarch64.iso`) e o `SHA256SUMS`, assinado com a chave de publicação.
+- `/imagens/`: a imagem do Desktop (`upaon-desktop-x86_64.iso`, desde a Etapa 11), a de teste no QEMU aarch64 (`upaon-qemu-aarch64.iso`) e o `SHA256SUMS`, assinado com a chave de publicação.
 - `/index.html`: a página de baixar, separada por edição.
 
 As imagens publicadas levam no `upa` a chave raiz de verdade (`pacotes/chaves/raiz.publica`), não trazem a autoridade de certificados do teste e já apontam o `upa` para o repositório do site. Numa tag `v*`, as imagens e os pacotes vão também para os Releases.

@@ -194,7 +194,7 @@ pub fn tem_placa() -> bool {
 
 /// Liga a pilha de rede na placa. A interface começa sem endereço: quem
 /// configura é o `farol`, pelo `/config/rede.toml`.
-pub fn iniciar(placa: Box<dyn Placa>) {
+pub fn iniciar(placa: Box<dyn Placa>, tipo: &str) {
     let mac = placa.mac();
     let mut adaptador = Adaptador {
         placa,
@@ -215,7 +215,7 @@ pub fn iniciar(placa: Box<dyn Placa>) {
     );
     let _ = ping.bind(icmp::Endpoint::Ident(IDENTIFICADOR_PING));
     let icmp = sockets.add(ping);
-    crate::logln!("Rede {INTERFACE}: virtio, MAC {}", texto_mac(&mac));
+    crate::logln!("Rede {INTERFACE}: {tipo}, MAC {}", texto_mac(&mac));
     *REDE.pegar() = Some(Box::new(Rede {
         iface,
         adaptador,

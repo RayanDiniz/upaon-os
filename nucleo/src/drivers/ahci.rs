@@ -147,7 +147,13 @@ impl Porta {
     }
 
     /// Manda um comando ATA com `bytes` bytes no espaço de troca e espera.
-    fn comando(&mut self, ata: u8, setor: u64, bytes: usize, escrita: bool) -> Result<(), ErroDisco> {
+    fn comando(
+        &mut self,
+        ata: u8,
+        setor: u64,
+        bytes: usize,
+        escrita: bool,
+    ) -> Result<(), ErroDisco> {
         if !self.esperar(|p| p.ler(P_TFD) & TFD_OCUPADO == 0) {
             return Err(ErroDisco::SemResposta);
         }
@@ -286,9 +292,7 @@ impl Disco for DiscoSata {
         for (i, pedaco) in origem.chunks(MAXIMO_POR_PEDIDO).enumerate() {
             let inicio = setor + (i * MAXIMO_POR_PEDIDO / TAMANHO_SETOR) as u64;
             // SEGURANÇA: a mesma de `ler`.
-            unsafe {
-                core::ptr::copy_nonoverlapping(pedaco.as_ptr(), porta.troca(), pedaco.len())
-            };
+            unsafe { core::ptr::copy_nonoverlapping(pedaco.as_ptr(), porta.troca(), pedaco.len()) };
             porta.comando(ATA_ESCREVER, inicio, pedaco.len(), true)?;
         }
         Ok(())

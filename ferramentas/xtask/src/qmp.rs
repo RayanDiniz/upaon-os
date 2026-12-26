@@ -81,6 +81,34 @@ impl Qmp {
         Ok(())
     }
 
+    /// Anda com o mouse (que manda quanto andou, como o PS/2), em passos de
+    /// até 100 pontos.
+    pub fn mover(&mut self, mut dx: i32, mut dy: i32) -> Result<(), String> {
+        while dx != 0 || dy != 0 {
+            let (px, py) = (dx.clamp(-100, 100), dy.clamp(-100, 100));
+            self.executar(&format!(
+                r#"{{"execute":"input-send-event","arguments":{{"events":[{{"type":"rel","data":{{"axis":"x","value":{px}}}}},{{"type":"rel","data":{{"axis":"y","value":{py}}}}}]}}}}"#
+            ))?;
+            dx -= px;
+            dy -= py;
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        Ok(())
+    }
+
+    /// Aperta e solta o botão esquerdo do mouse onde a seta está.
+    pub fn clicar(&mut self) -> Result<(), String> {
+        for apertado in [true, false] {
+            self.executar(&format!(
+                r#"{{"execute":"input-send-event","arguments":{{"events":[{{"type":"btn","data":{{"down":{apertado},"button":"left"}}}}]}}}}"#
+            ))?;
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        Ok(())
+    }
+
     /// Aperta e solta a tecla `codigo` (os nomes do QEMU: "right", "ret",
     /// "equal", "esc"...).
     pub fn tecla(&mut self, codigo: &str) -> Result<(), String> {

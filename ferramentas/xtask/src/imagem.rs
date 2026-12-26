@@ -9,6 +9,9 @@
 //! Monta também `upaon-<arq>-monitor.iso`, igual, mas que já inicia no
 //! monitor do núcleo (sem o farol). Os testes automáticos usam essa para
 //! os testes do núcleo e a tela de erro.
+//!
+//! No x86_64, copia a imagem para `upaon-desktop-x86_64.iso` (Etapa 11): a
+//! imagem do Desktop, para pendrive, VirtualBox e QEMU.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -136,7 +139,23 @@ pub fn gerar(arq: Arq, release: bool) -> Result<PathBuf, String> {
 
     gravar_efi("monitor", &format!("default_entry: 2\n{conf}"))?;
     montar_iso(&raiz_iso, &iso_monitor(arq))?;
+    // Etapa 11: no x86_64, a mesma imagem é a do Desktop, para pendrive,
+    // VirtualBox e QEMU.
+    if arq == Arq::X86_64 {
+        let desktop = saida.join(nome_publicado(arq));
+        fs::copy(&iso, &desktop)
+            .map_err(|e| format!("copiando para {}: {e}", desktop.display()))?;
+    }
     Ok(iso)
+}
+
+/// O nome da imagem na página de baixar: a do Desktop no x86_64 e a de
+/// teste no QEMU no aarch64 (até a edição Móvel, Etapa 13).
+pub fn nome_publicado(arq: Arq) -> String {
+    match arq {
+        Arq::X86_64 => "upaon-desktop-x86_64.iso".into(),
+        Arq::Aarch64 => format!("upaon-qemu-{arq}.iso"),
+    }
 }
 
 /// A imagem que inicia direto no monitor do núcleo (gerada junto com a
