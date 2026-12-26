@@ -209,6 +209,7 @@ Ficou para depois:
 - Compositor `vitral`, serviço `entrada` e a biblioteca `libtela`.
 - Primeiro app gráfico: a calculadora da ZinidTech.
 - **Marco:** no QEMU, a calculadora abre na tela, responde ao toque (clique do mouse como toque) e às setas do teclado.
+- Feito em 26/12/2026: ver o [documento de gráficos e toque](17-graficos-e-toque.md). A calculadora começa no `upaon-os` e, com a `libtela` estável, passa para a pasta `upaon/` do repositório `calculadora` (decisão do Rayan).
 
 ## Etapa 11 — Primeira máquina real: um PC
 

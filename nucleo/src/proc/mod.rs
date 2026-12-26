@@ -23,6 +23,7 @@ pub mod initrd;
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::string::{String, ToString};
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -85,6 +86,9 @@ pub enum Evento {
     Filho(Pid),
     /// Algo mudou na rede (e, por garantia, a cada 50 ms).
     Rede,
+    /// Chegou um evento do toque, do mouse ou do teclado para o dono dos
+    /// eventos (o serviço `entrada`).
+    Eventos,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -127,6 +131,38 @@ struct Processo {
     /// Onde o próximo `mapear` começa.
     proximo_mapa: u64,
     credenciais: Credenciais,
+    /// Onde a próxima memória emprestada é mapeada (numa faixa separada da
+    /// de `mapear`, para o heap continuar crescendo sem buracos).
+    proximo_emprestado: u64,
+    /// Memória que não é só do processo (a tela, a memória compartilhada):
+    /// sai das tabelas antes de elas serem liberadas, sem voltar para a
+    /// memória livre.
+    emprestadas: Vec<Emprestada>,
+}
+
+/// Onde começa a faixa da memória emprestada de cada processo (a tela e a
+/// memória compartilhada), dentro da faixa de `mapear` e longe do heap, que
+/// começa até 1 TiB depois de `INICIO_MAPAS`.
+const INICIO_EMPRESTADAS: u64 = 0x0000_6000_0000_0000;
+
+/// Páginas mapeadas no processo que pertencem a outro dono.
+pub struct Emprestada {
+    inicio: u64,
+    paginas: usize,
+    /// Mantém a memória compartilhada viva enquanto o processo a usa.
+    _guardar: Option<Arc<crate::memoria::compartilhada::Compartilhada>>,
+}
+
+/// Tira das tabelas as páginas emprestadas (sem liberar as páginas) e
+/// depois libera o resto.
+fn liberar_espaco(mut espaco: Tabela, emprestadas: Vec<Emprestada>) {
+    for emprestada in &emprestadas {
+        for i in 0..emprestada.paginas as u64 {
+            espaco.desmapear(emprestada.inicio + i * TAMANHO_PAGINA);
+        }
+    }
+    espaco.liberar_processo();
+    drop(emprestadas);
 }
 
 struct Agendador {
@@ -165,6 +201,8 @@ pub fn iniciar() {
             pasta: "/".to_string(),
             proximo_mapa: 0,
             credenciais: Credenciais::RAIZ,
+            proximo_emprestado: INICIO_EMPRESTADAS,
+            emprestadas: Vec::new(),
         }),
     );
 }
@@ -283,6 +321,8 @@ pub fn criar_de(programa: &[u8], partida: Partida) -> Result<Pid, ErroCriar> {
             pasta: partida.pasta.to_string(),
             proximo_mapa: primeiro_mapa,
             credenciais: partida.credenciais,
+            proximo_emprestado: INICIO_EMPRESTADAS,
+            emprestadas: Vec::new(),
         }),
     );
     ag.fila.push_back(pid);
@@ -374,7 +414,7 @@ pub fn mapear(tamanho: u64) -> Option<u64> {
     let processo = ag.processos.get_mut(&atual)?;
     let inicio = processo.proximo_mapa;
     let fim = inicio.checked_add(paginas * TAMANHO_PAGINA)?;
-    if fim > FIM_MAPAS {
+    if fim > INICIO_EMPRESTADAS {
         return None;
     }
     let espaco = processo.espaco.as_mut()?;
@@ -391,6 +431,45 @@ pub fn mapear(tamanho: u64) -> Option<u64> {
         }
     }
     processo.proximo_mapa = fim;
+    Some(inicio)
+}
+
+/// Mapeia no processo atual as páginas físicas dadas, que não são dele
+/// (a tela, uma memória compartilhada). Devolve o endereço.
+pub fn mapear_emprestadas(
+    paginas: &[u64],
+    guardar: Option<Arc<crate::memoria::compartilhada::Compartilhada>>,
+) -> Option<u64> {
+    if paginas.is_empty() {
+        return None;
+    }
+    let mut ag = AGENDADOR.pegar();
+    let atual = ag.atual;
+    let processo = ag.processos.get_mut(&atual)?;
+    let inicio = processo.proximo_emprestado;
+    let fim = inicio.checked_add(paginas.len() as u64 * TAMANHO_PAGINA)?;
+    if fim > FIM_MAPAS {
+        return None;
+    }
+    let espaco = processo.espaco.as_mut()?;
+    for (i, &fisico) in paginas.iter().enumerate() {
+        let virtual_ = inicio + i as u64 * TAMANHO_PAGINA;
+        if espaco
+            .mapear_pagina(virtual_, fisico, Tipo::UsuarioDados)
+            .is_err()
+        {
+            for j in 0..i as u64 {
+                espaco.desmapear(inicio + j * TAMANHO_PAGINA);
+            }
+            return None;
+        }
+    }
+    processo.proximo_emprestado = fim;
+    processo.emprestadas.push(Emprestada {
+        inicio,
+        paginas: paginas.len(),
+        _guardar: guardar,
+    });
     Some(inicio)
 }
 
@@ -561,6 +640,8 @@ pub fn ceder() -> bool {
 /// houver outro pronto.
 pub fn tique() {
     crate::rede::sondar();
+    crate::drivers::sondar_entrada();
+    crate::tela::tique();
     ceder();
 }
 
@@ -659,6 +740,8 @@ fn marcar_terminado(
     processo.estado = Estado::Terminado(codigo);
     processo.motivo = motivo;
     crate::console::soltar_modo_cru(pid);
+    crate::tela::soltar(pid);
+    crate::eventos::soltar(pid);
     let pai = processo.pai;
     let descritores = core::mem::take(&mut processo.descritores);
     // Avisa o pai, e o adotivo se ganhou um filho já terminado.
@@ -737,11 +820,12 @@ pub fn recolher(pid: Pid) -> Option<Fim> {
         espaco,
         pilha,
         descritores,
+        emprestadas,
         ..
     } = *processo;
     drop(descritores);
     if let Some(espaco) = espaco {
-        espaco.liberar_processo();
+        liberar_espaco(espaco, emprestadas);
     }
     drop(pilha);
     Some(Fim {

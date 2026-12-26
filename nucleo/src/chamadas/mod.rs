@@ -118,6 +118,17 @@ pub fn tratar(numero: usize, argumentos: [u64; 6]) -> isize {
         chamada::ALEATORIO => aleatorio(a, b as usize),
         chamada::LIGAR => ligar(a, b as usize, c, d as usize),
         chamada::RELOGIO => Ok(crate::tempo::agora() as isize),
+        chamada::ABRIR_TELA => abrir_tela(a),
+        chamada::TROCAR_QUADRO => crate::tela::trocar_quadro(
+            proc::atual(),
+            a as usize,
+            b as usize,
+            c as usize,
+            d as usize,
+        )
+        .map(|_| 0),
+        chamada::LER_EVENTOS => ler_eventos(a, b as usize, c),
+        chamada::COMPARTILHAR => compartilhar(a, b as usize, c, d),
         _ => Err(erro::CHAMADA_DESCONHECIDA),
     };
     resposta.unwrap_or_else(|codigo| codigo)
@@ -394,6 +405,84 @@ fn mapear(tamanho: u64) -> Resposta {
     proc::mapear(tamanho)
         .map(|endereco| endereco as isize)
         .ok_or(erro::SEM_MEMORIA)
+}
+
+// ---- Tela e eventos (Etapa 10) ----
+
+fn abrir_tela(destino: u64) -> Resposta {
+    if !proc::credenciais().raiz() {
+        return Err(erro::SEM_PERMISSAO);
+    }
+    conferir(
+        destino,
+        core::mem::size_of::<upaon_abi::InfoTela>() as usize,
+        true,
+    )?;
+    let (paginas, mut info) = crate::tela::abrir(proc::atual())?;
+    let endereco = proc::mapear_emprestadas(&paginas, None).ok_or(erro::SEM_MEMORIA)?;
+    info.endereco += endereco;
+    let mut bytes = [0u8; core::mem::size_of::<upaon_abi::InfoTela>()];
+    bytes[..8].copy_from_slice(&info.endereco.to_le_bytes());
+    bytes[8..12].copy_from_slice(&info.largura.to_le_bytes());
+    bytes[12..16].copy_from_slice(&info.altura.to_le_bytes());
+    bytes[16..20].copy_from_slice(&info.passo.to_le_bytes());
+    bytes[20] = info.deslocamento_r;
+    bytes[21] = info.deslocamento_g;
+    bytes[22] = info.deslocamento_b;
+    escrever_bytes(destino, &bytes)?;
+    Ok(0)
+}
+
+/// O maior pedido de `ler_eventos`.
+const MAIS_EVENTOS: usize = 64;
+
+fn ler_eventos(destino: u64, quantos: usize, espera_ms: u64) -> Resposta {
+    if !proc::credenciais().raiz() {
+        return Err(erro::SEM_PERMISSAO);
+    }
+    let quantos = quantos.min(MAIS_EVENTOS);
+    if quantos == 0 {
+        return Ok(0);
+    }
+    conferir(destino, quantos * 8, true)?;
+    if !crate::eventos::pegar_dono(proc::atual()) {
+        return Err(erro::JA_EXISTE);
+    }
+    let prazo = ms().saturating_add(espera_ms);
+    let mut eventos = [upaon_abi::EventoBruto::default(); MAIS_EVENTOS];
+    let n = loop {
+        let n = crate::eventos::tirar(&mut eventos[..quantos]);
+        if n > 0 || ms() >= prazo {
+            break n;
+        }
+        // Acorda com um evento ou, no máximo, a cada tique (para o prazo).
+        let interrupcoes = arq::desligar_interrupcoes_salvando();
+        proc::dormir(1);
+        arq::restaurar_interrupcoes(interrupcoes);
+    };
+    let mut bytes = [0u8; MAIS_EVENTOS * 8];
+    for (i, e) in eventos[..n].iter().enumerate() {
+        bytes[i * 8..i * 8 + 2].copy_from_slice(&e.tipo.to_le_bytes());
+        bytes[i * 8 + 2..i * 8 + 4].copy_from_slice(&e.codigo.to_le_bytes());
+        bytes[i * 8 + 4..i * 8 + 8].copy_from_slice(&e.valor.to_le_bytes());
+    }
+    escrever_bytes(destino, &bytes[..n * 8])?;
+    Ok(n as isize)
+}
+
+fn compartilhar(nome: u64, tamanho_nome: usize, tamanho: u64, convidado: u64) -> Resposta {
+    let nome = ler_texto(
+        nome,
+        tamanho_nome,
+        crate::memoria::compartilhada::MAIOR_NOME,
+    )?;
+    let convidado = u32::try_from(convidado).ok();
+    let efetivo = proc::credenciais().efetivo;
+    let memoria =
+        crate::memoria::compartilhada::achar_ou_criar(&nome, tamanho, efetivo, convidado)?;
+    let paginas = memoria.paginas.clone();
+    let endereco = proc::mapear_emprestadas(&paginas, Some(memoria)).ok_or(erro::SEM_MEMORIA)?;
+    Ok(endereco as isize)
 }
 
 // ---- Rede ----

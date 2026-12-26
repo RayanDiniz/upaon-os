@@ -14,8 +14,9 @@ Regra dos nomes: tudo tem nome em português. Os comandos básicos também atend
 | `base` | Um binário só com os comandos básicos da seção 3.3. Cada comando é um link para ele, como no BusyBox. Isso economiza trabalho e espaço no começo. | 4 |
 | `upa` | Gerenciador de pacotes (existe desde a Etapa 8). Detalhes no [documento de pacotes](04-pacotes.md). | 8 |
 | `diario` | Guarda e mostra os registros de eventos do núcleo e dos serviços. | 4 |
-| `vitral` | Compositor gráfico: junta as telas dos apps e manda para a tela. | 10 |
-| `entrada` | Transforma toque, botões e controle remoto em eventos comuns para os apps. | 10 |
+| `vitral` | Compositor gráfico: junta as telas dos apps e manda para a tela (existe desde a Etapa 10; por enquanto, `elevar vitral calculadora`). Detalhes no [documento de gráficos e toque](17-graficos-e-toque.md). | 10 |
+| `entrada` | Transforma toque, botões e controle remoto em eventos comuns para os apps (existe desde a Etapa 10; quem roda é o `vitral`). | 10 |
+| `calculadora` | A Calculadora ZinidTech, o primeiro app gráfico, com histórico das contas (existe desde a Etapa 10, como app de teste da `libtela`). | 10 |
 | `energia` | Bateria, suspensão, brilho e travas de acordado. | 13 |
 
 ## 3.2 O shell `mare`

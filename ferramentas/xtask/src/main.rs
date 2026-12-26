@@ -12,6 +12,7 @@ mod pacotes;
 mod programas;
 mod publicar;
 mod qemu;
+mod qmp;
 mod tar;
 
 use std::process::ExitCode;

@@ -17,6 +17,7 @@
 //!
 //! A metade baixa é de cada processo (ver `upaon_abi::memoria`).
 
+pub mod compartilhada;
 pub mod fisica;
 pub mod heap;
 pub mod paginas;

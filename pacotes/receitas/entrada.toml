@@ -1,0 +1,6 @@
+# Receita do pacote entrada: como o cargo xtask empacotar monta o .upa.
+nome = "entrada"
+versao = "0.1.0"
+descricao = "Serviço de entrada: o toque, o mouse e o teclado viram eventos comuns"
+essencial = true
+programa = "entrada"

@@ -1,0 +1,14 @@
+[package]
+name = "libtela"
+description = "Interface gráfica dos apps do Upaon: desenho, texto, botões e a conversa com o vitral"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../libupaon" }
+font8x8 = { version = "0.3.1", default-features = false }

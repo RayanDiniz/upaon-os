@@ -1,0 +1,15 @@
+[package]
+name = "vitral"
+description = "Compositor gráfico do Upaon: junta as janelas dos apps e manda para a tela"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "vitral"
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../../libs/libupaon" }
+libtela = { path = "../../libs/libtela" }

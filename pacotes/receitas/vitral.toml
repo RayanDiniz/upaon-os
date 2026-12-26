@@ -1,0 +1,6 @@
+# Receita do pacote vitral: como o cargo xtask empacotar monta o .upa.
+nome = "vitral"
+versao = "0.1.0"
+descricao = "Compositor gráfico: junta as janelas dos apps e manda para a tela"
+essencial = true
+programa = "vitral"

@@ -110,24 +110,53 @@ fn sortear() -> u64 {
         ^ contagem.wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
-/// A tela do UEFI, se houver uma com acesso direto aos pontos.
+/// A tela do UEFI. Com acesso direto aos pontos, o desenho vai direto
+/// para ela; sem (o virtio-gpu do QEMU só deixa copiar com `Blt`), o
+/// desenho fica numa cópia na memória (`copia`).
 fn tela() -> Option<limine::Tela> {
     let h = boot::get_handle_for_protocol::<GraphicsOutput>().ok()?;
     let mut gop = boot::open_protocol_exclusive::<GraphicsOutput>(h).ok()?;
     let modo = gop.current_mode_info();
-    let cores = match modo.pixel_format() {
-        PixelFormat::Rgb => [(8, 0), (8, 8), (8, 16)],
-        PixelFormat::Bgr => [(8, 16), (8, 8), (8, 0)],
+    let (largura, altura) = modo.resolution();
+    let (cores, fisico, linha, copia) = match modo.pixel_format() {
+        PixelFormat::Rgb => (
+            [(8, 0), (8, 8), (8, 16)],
+            gop.frame_buffer().as_mut_ptr() as u64,
+            modo.stride() as u64 * 4,
+            false,
+        ),
+        PixelFormat::Bgr => (
+            [(8, 16), (8, 8), (8, 0)],
+            gop.frame_buffer().as_mut_ptr() as u64,
+            modo.stride() as u64 * 4,
+            false,
+        ),
+        PixelFormat::BltOnly => {
+            let bytes = largura * altura * 4;
+            let paginas = bytes.div_ceil(PAGINA as usize);
+            let memoria = boot::allocate_pages(
+                boot::AllocateType::AnyPages,
+                boot::MemoryType::LOADER_DATA,
+                paginas,
+            )
+            .ok()?;
+            // O `Blt` usa azul, verde, vermelho e um byte sem uso.
+            (
+                [(8, 16), (8, 8), (8, 0)],
+                memoria.as_ptr() as u64,
+                largura as u64 * 4,
+                true,
+            )
+        }
         _ => return None,
     };
-    let (largura, altura) = modo.resolution();
-    let fisico = gop.frame_buffer().as_mut_ptr() as u64;
     Some(limine::Tela {
         fisico,
         largura: largura as u64,
         altura: altura as u64,
-        linha: modo.stride() as u64 * 4,
+        linha,
         cores,
+        copia,
     })
 }
 
@@ -267,6 +296,7 @@ fn menu(itens: &[Item], mut escolhido: usize, espera: u64, tela: Option<&limine:
     let rodape = "Setas: escolher   Enter: ligar";
     if let Some(p) = &pintor {
         p.menu(topo, &titulos, escolhido, rodape);
+        p.mostrar();
     }
     let mut decimos = espera * 10;
     let mut contando = true;
@@ -296,6 +326,7 @@ fn menu(itens: &[Item], mut escolhido: usize, espera: u64, tela: Option<&limine:
         }
         if let Some(p) = &pintor {
             p.menu(topo, &titulos, escolhido, rodape);
+            p.mostrar();
         }
     }
 }
@@ -546,9 +577,11 @@ fn arrancar() -> Result<(), String> {
     let mut arena = Arena::nova(paginas_arena)
         .map_err(|e| alloc::format!("sem memória para o gerenciador de boot: {e:?}"))?;
 
+    // O núcleo só recebe a tela com acesso direto aos pontos.
+    let tela_do_nucleo = tela.as_ref().filter(|t| !t.copia);
     let respostas = limine::Respostas {
         hhdm: HHDM,
-        tela: tela.as_ref(),
+        tela: tela_do_nucleo,
         initrd: (initrd, tamanho_initrd),
         linha_de_comando: &linha_de_comando,
         rsdp,
@@ -571,7 +604,7 @@ fn arrancar() -> Result<(), String> {
         baixa.mapear_grande(&mut arena, 0, 0, fim_memoria, Tipo::Normal);
     }
     alta.mapear_grande(&mut arena, HHDM, 0, fim_memoria, Tipo::Normal);
-    if let Some(t) = &tela {
+    if let Some(t) = tela_do_nucleo {
         alta.mapear_grande(
             &mut arena,
             HHDM + t.fisico,
@@ -602,7 +635,7 @@ fn arrancar() -> Result<(), String> {
         }
         entradas.push(entrada);
     }
-    if let Some(t) = &tela
+    if let Some(t) = tela_do_nucleo
         && entradas.len() < entradas.capacity()
     {
         entradas.push(Entrada {

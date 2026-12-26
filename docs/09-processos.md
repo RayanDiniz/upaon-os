@@ -65,6 +65,7 @@ A resposta é zero ou mais quando dá certo e negativa quando dá erro. No x86_6
 | 35 a 39 | usuários | Ver a seção 13.3. |
 | 40 | `ligar` | Ver a seção 14.2. |
 | 41 | `relogio()` | Segundos desde 1970 (UTC), do relógio do aparelho. Ver a seção 15.1. |
+| 42 a 45 | tela, eventos e memória compartilhada | `abrir_tela`, `trocar_quadro`, `ler_eventos` e `compartilhar`. Ver a seção 17.1. |
 
 | Erro | Código | Quando |
 |---|---|---|

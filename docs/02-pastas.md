@@ -46,6 +46,7 @@ upaon-os/
 │   ├── entrada/             # toque, botões e controle remoto viram eventos comuns
 │   ├── energia/             # bateria, suspensão e brilho
 │   └── arquipelago/         # integração entre aparelhos do mesmo usuário
+├── apps/                    # apps gráficos feitos com a libtela (a calculadora, desde a Etapa 10)
 ├── drivers/                 # drivers grandes que rodam como processos isolados (GPU, Wi-Fi)
 ├── edicoes/
 │   ├── movel/               # tela inicial de toque, barra de status, sensores

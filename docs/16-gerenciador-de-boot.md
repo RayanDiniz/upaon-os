@@ -98,7 +98,7 @@ Se a geração em uso falhar três vezes seguidas (`MAXIMO_TENTATIVAS`), seja po
 O `cargo xtask testar` liga o Upaon sempre pelo `arranque`, nas duas arquiteturas. As variáveis UEFI agora continuam de uma partida para outra, como num aparelho de verdade (são copiadas do firmware uma vez por execução do `xtask`). O teste confere:
 
 - o KASLR: o endereço do núcleo muda entre a partida 1 e a 2;
-- que a geração 1, instalada no primeiro boot, leva o próprio núcleo (`upa geracoes` mostra 13 pacotes);
+- que a geração 1, instalada no primeiro boot, leva o próprio núcleo (`upa geracoes` mostra um pacote a mais, o `nucleo`);
 - a volta sozinha (partidas 3b e 3c). Na partida 3, o `upa atualizar` instala de um repositório de teste um núcleo 0.9.0 cuja primeira instrução foi trocada por um laço sem fim e assinada de novo, o que monta a geração 5. Nas três partidas seguintes, o `arranque` aceita a assinatura, liga a geração 5, e o Upaon nunca chega a `Upaon iniciado`. Na quarta, o `arranque` volta para a geração 4, o diário do `farol` mostra `passei a usar a 4`, e `upa geracoes` mostra a 4 em uso.
 
 Para ver na mão, rode `cargo xtask rodar`. O menu aparece na tela e no console por três segundos.

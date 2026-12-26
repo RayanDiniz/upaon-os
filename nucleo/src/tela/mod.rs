@@ -1,8 +1,21 @@
-//! Texto na tela gráfica que o firmware deixou pronta (o Limine entrega o
-//! endereço). Desenha no processador, sem driver de GPU.
+//! Texto na tela gráfica. Desenha no processador.
+//!
+//! A tela começa sendo a que o firmware deixou pronta (o gerenciador de
+//! boot entrega o endereço). Com o virtio-gpu do QEMU, o driver troca a
+//! memória da tela por uma dele (`trocar_memoria`), e o que é desenhado só
+//! aparece depois de mandado ao dispositivo: a cada tique, o que mudou vai
+//! para a tela (`tique`).
+//!
+//! Desde a Etapa 10, um processo da raiz pode pegar a tela inteira
+//! (`abrir`, o compositor `vitral`): ele desenha direto nessa memória, e o
+//! console para de desenhar até ele terminar (`soltar`).
 
 mod fonte;
 
+use upaon_abi::{InfoTela, erro};
+
+use crate::memoria::TAMANHO_PAGINA;
+use crate::proc::Pid;
 use crate::trava::Trava;
 
 /// Cores da marca ZinidTech (ver o padrão visual dos apps).
@@ -21,6 +34,12 @@ const MARGEM: usize = 16;
 
 struct Tela {
     endereco: *mut u8,
+    /// Endereço físico da memória da tela.
+    fisico: u64,
+    /// Algo mudou desde a última vez que a tela foi mandada ao dispositivo.
+    sujo: bool,
+    /// O processo que pegou a tela (o `vitral`), se algum.
+    dono: Option<Pid>,
     largura: usize,
     altura: usize,
     passo: usize,
@@ -64,6 +83,7 @@ static TELA: Trava<Option<Tela>> = Trava::new(None);
 /// Descrição da tela vinda do carregador.
 pub struct Quadro {
     pub endereco: *mut u8,
+    pub fisico: u64,
     pub largura: usize,
     pub altura: usize,
     pub passo: usize,
@@ -80,6 +100,9 @@ pub fn iniciar(quadro: Quadro) {
     }
     let mut tela = Tela {
         endereco: quadro.endereco,
+        fisico: quadro.fisico,
+        sujo: true,
+        dono: None,
         largura: quadro.largura,
         altura: quadro.altura,
         passo: quadro.passo,
@@ -100,12 +123,114 @@ pub fn iniciar(quadro: Quadro) {
     *TELA.pegar() = Some(tela);
 }
 
-/// Escreve texto no console da tela, se houver tela.
-pub fn escrever(texto: &str) {
+/// Troca a memória da tela pela do driver da placa de vídeo (virtio-gpu)
+/// e desenha a abertura de novo nela.
+pub fn trocar_memoria(quadro: Quadro) {
+    let dono = TELA.pegar().as_ref().and_then(|t| t.dono);
+    iniciar(quadro);
     if let Some(tela) = TELA.pegar().as_mut() {
+        tela.dono = dono;
+    }
+}
+
+/// Escreve texto no console da tela, se houver tela e ninguém a pegou.
+pub fn escrever(texto: &str) {
+    if let Some(tela) = TELA.pegar().as_mut()
+        && tela.dono.is_none()
+    {
         for c in texto.chars() {
             tela.escrever_char(c);
         }
+        tela.sujo = true;
+    }
+}
+
+/// A cada tique do relógio: se o console mudou a tela, manda para o
+/// dispositivo. Com a tela de um processo, quem manda é ele
+/// (`trocar_quadro`).
+pub fn tique() {
+    let tamanho = {
+        let mut guarda = TELA.pegar();
+        let Some(tela) = guarda.as_mut() else {
+            return;
+        };
+        if !tela.sujo || tela.dono.is_some() {
+            return;
+        }
+        tela.sujo = false;
+        (tela.largura, tela.altura)
+    };
+    crate::drivers::virtio_gpu::enviar(0, 0, tamanho.0, tamanho.1);
+}
+
+/// Dá a tela inteira ao processo `pid`. Devolve as páginas físicas dela e
+/// a descrição (sem o endereço no processo, que quem chama preenche).
+pub fn abrir(pid: Pid) -> Result<(alloc::vec::Vec<u64>, InfoTela), isize> {
+    let mut guarda = TELA.pegar();
+    let tela = guarda.as_mut().ok_or(erro::NAO_SUPORTADO)?;
+    match tela.dono {
+        Some(dono) if dono != pid => return Err(erro::JA_EXISTE),
+        _ => {}
+    }
+    tela.dono = Some(pid);
+    let bytes = (tela.passo * tela.altura) as u64;
+    let primeira = tela.fisico & !(TAMANHO_PAGINA - 1);
+    let fim = tela.fisico + bytes;
+    let paginas = (primeira..fim).step_by(TAMANHO_PAGINA as usize).collect();
+    let info = InfoTela {
+        endereco: tela.fisico - primeira, // deslocamento dentro da primeira página
+        largura: tela.largura as u32,
+        altura: tela.altura as u32,
+        passo: tela.passo as u32,
+        deslocamento_r: tela.deslocamento_r,
+        deslocamento_g: tela.deslocamento_g,
+        deslocamento_b: tela.deslocamento_b,
+        _reservado: 0,
+    };
+    Ok((paginas, info))
+}
+
+/// O dono da tela mandou mostrar um retângulo.
+pub fn trocar_quadro(
+    pid: Pid,
+    x: usize,
+    y: usize,
+    largura: usize,
+    altura: usize,
+) -> Result<(), isize> {
+    let (l, a) = {
+        let guarda = TELA.pegar();
+        let tela = guarda.as_ref().ok_or(erro::NAO_SUPORTADO)?;
+        if tela.dono != Some(pid) {
+            return Err(erro::SEM_PERMISSAO);
+        }
+        (tela.largura, tela.altura)
+    };
+    if x >= l || y >= a {
+        return Ok(());
+    }
+    let largura = largura.min(l - x);
+    let altura = altura.min(a - y);
+    if largura > 0 && altura > 0 {
+        crate::drivers::virtio_gpu::enviar(x, y, largura, altura);
+    }
+    Ok(())
+}
+
+/// O processo terminou: se tinha a tela, ela volta para o console, que
+/// recomeça com a abertura. Chamado com a trava do agendador pega.
+pub fn soltar(pid: Pid) {
+    if let Some(tela) = TELA.pegar().as_mut()
+        && tela.dono == Some(pid)
+    {
+        tela.dono = None;
+        tela.invertido = false;
+        tela.cor_texto = cor::BRANCO;
+        tela.escape = Escape::Nada;
+        tela.coluna = 0;
+        tela.linha = 0;
+        tela.desenhar_abertura();
+        tela.sujo = true;
     }
 }
 
@@ -119,12 +244,16 @@ pub fn tela_de_erro(mensagem: &str, local: &str, rodape: &str) {
         return;
     };
     tela.desenhar_erro(mensagem, local, rodape);
+    crate::drivers::virtio_gpu::enviar_no_panico(tela.largura, tela.altura);
 }
 
 /// Limpa a área do console.
 pub fn limpar() {
-    if let Some(tela) = TELA.pegar().as_mut() {
+    if let Some(tela) = TELA.pegar().as_mut()
+        && tela.dono.is_none()
+    {
         tela.limpar_console();
+        tela.sujo = true;
     }
 }
 

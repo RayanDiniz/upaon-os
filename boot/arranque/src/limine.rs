@@ -52,6 +52,11 @@ pub struct Tela {
     pub linha: u64,
     /// Vermelho, verde e azul: (bits, deslocamento).
     pub cores: [(u8, u8); 3],
+    /// A tela do UEFI não dá acesso direto aos pontos (o virtio-gpu, por
+    /// exemplo): `fisico` é uma cópia na memória, que vai para a tela pelo
+    /// `Blt` do UEFI (`tela::mostrar`). O núcleo não a recebe; ele usa o
+    /// driver da placa.
+    pub copia: bool,
 }
 
 /// O que o carregador responde ao núcleo.

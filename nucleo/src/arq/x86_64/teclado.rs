@@ -1,5 +1,5 @@
 //! Teclado PS/2 (o do QEMU e de muitos PCs), com o conjunto de códigos 1
-//! e o mapa de teclas americano. O layout ABNT2 entra depois.
+//! e o mapa de teclas americano (`teclas.rs`). O layout ABNT2 entra depois.
 //!
 //! Ctrl com uma letra vira o código de controle (Ctrl+S = 0x13), e as
 //! setas, Home, End e Delete viram as mesmas sequências que um terminal
@@ -66,13 +66,5 @@ pub fn ao_receber() {
 }
 
 fn traduzir(codigo: u8, shift: bool) -> Option<u8> {
-    const NORMAL: &[u8; 58] =
-        b"\x00\x1b1234567890-=\x08\tqwertyuiop[]\n\x00asdfghjkl;'`\x00\\zxcvbnm,./\x00*\x00 ";
-    const COM_SHIFT: &[u8; 58] =
-        b"\x00\x1b!@#$%^&*()_+\x08\tQWERTYUIOP{}\n\x00ASDFGHJKL:\"~\x00|ZXCVBNM<>?\x00*\x00 ";
-    let tabela = if shift { COM_SHIFT } else { NORMAL };
-    match tabela.get(codigo as usize) {
-        Some(0) | None => None,
-        Some(&b) => Some(b),
-    }
+    crate::teclas::traduzir(codigo as u16, shift)
 }

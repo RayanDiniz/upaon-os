@@ -150,9 +150,6 @@ impl Arq {
                 "cortex-a76",
                 "-m",
                 "512M",
-                // Tela simples que o firmware UEFI sabe usar.
-                "-device",
-                "ramfb",
             ],
             // SMEP e SMAP, que o núcleo liga, não vêm no processador padrão.
             Arq::X86_64 => &[
@@ -162,6 +159,9 @@ impl Arq {
                 "qemu64,+smep,+smap",
                 "-m",
                 "256M",
+                // Sem a placa VGA: a tela é a do virtio-gpu.
+                "-vga",
+                "none",
             ],
         }
     }

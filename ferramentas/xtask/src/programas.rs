@@ -20,8 +20,23 @@ use crate::tar::{self, Entrada};
 /// Programas que vão para o initrd, na pasta `bin/`. Cada um é um pacote do
 /// workspace em `sistema/<nome>`.
 pub const PROGRAMAS: &[&str] = &[
-    "farol", "mare", "base", "diario", "editar", "cais", "login", "elevar", "senha", "contas",
-    "upa", "ola", "contar", "provas",
+    "farol",
+    "mare",
+    "base",
+    "diario",
+    "editar",
+    "cais",
+    "login",
+    "elevar",
+    "senha",
+    "contas",
+    "upa",
+    "ola",
+    "contar",
+    "provas",
+    "vitral",
+    "entrada",
+    "calculadora",
 ];
 
 /// Programas da raiz com a marca de rodar como dono (`COMO_DONO`): o núcleo
