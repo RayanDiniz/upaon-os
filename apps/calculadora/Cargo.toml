@@ -1,0 +1,15 @@
+[package]
+name = "calculadora"
+description = "Calculadora ZinidTech: a mesma da web, Android, Linux e Windows, agora no Upaon"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "calculadora"
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../../libs/libupaon" }
+libtela = { path = "../../libs/libtela" }

@@ -8,6 +8,7 @@ members = [
     "libs/libcontas",
     "libs/libupa",
     "libs/libhttp",
+    "libs/libtela",
     "sistema/farol",
     "sistema/mare",
     "sistema/base",
@@ -22,6 +23,9 @@ members = [
     "sistema/ola",
     "sistema/contar",
     "sistema/provas",
+    "sistema/vitral",
+    "sistema/entrada",
+    "apps/calculadora",
     "ferramentas/xtask",
     "ferramentas/ponte",
     "ferramentas/upa-assinar",
@@ -55,4 +59,15 @@ debug = true
 opt-level = 3
 
 [profile.dev.package.libupa]
+opt-level = 3
+
+# O desenho é ponto a ponto no processador: sem otimização, a tela demora
+# segundos para mudar dentro do QEMU.
+[profile.dev.package.libtela]
+opt-level = 3
+
+[profile.dev.package.vitral]
+opt-level = 3
+
+[profile.dev.package.calculadora]
 opt-level = 3

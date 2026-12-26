@@ -1,0 +1,169 @@
+//! O QMP do QEMU (a interface de controle em JSON), para os testes da tela
+//! e da entrada (Etapa 10): tocar num ponto da tela, apertar teclas e tirar
+//! uma captura da tela para conferir as cores.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+pub struct Qmp {
+    leitor: BufReader<UnixStream>,
+    escritor: UnixStream,
+}
+
+impl Qmp {
+    /// Conecta ao QMP (o QEMU pode ainda estar abrindo o arquivo).
+    pub fn conectar(caminho: &Path) -> Result<Self, String> {
+        let comeco = Instant::now();
+        let fluxo = loop {
+            match UnixStream::connect(caminho) {
+                Ok(f) => break f,
+                Err(e) if comeco.elapsed() > Duration::from_secs(10) => {
+                    return Err(format!("não consegui falar com o QMP do QEMU: {e}"));
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(100)),
+            }
+        };
+        fluxo
+            .set_read_timeout(Some(Duration::from_secs(20)))
+            .map_err(|e| e.to_string())?;
+        let escritor = fluxo.try_clone().map_err(|e| e.to_string())?;
+        let mut qmp = Self {
+            leitor: BufReader::new(fluxo),
+            escritor,
+        };
+        qmp.linha()?; // a saudação
+        qmp.executar(r#"{"execute":"qmp_capabilities"}"#)?;
+        Ok(qmp)
+    }
+
+    fn linha(&mut self) -> Result<String, String> {
+        let mut linha = String::new();
+        self.leitor
+            .read_line(&mut linha)
+            .map_err(|e| format!("o QMP não respondeu: {e}"))?;
+        if linha.is_empty() {
+            return Err("o QMP fechou".into());
+        }
+        Ok(linha)
+    }
+
+    /// Manda um comando e devolve a resposta (os avisos no meio são pulados).
+    pub fn executar(&mut self, comando: &str) -> Result<String, String> {
+        writeln!(self.escritor, "{comando}").map_err(|e| e.to_string())?;
+        loop {
+            let linha = self.linha()?;
+            if linha.contains("\"event\"") {
+                continue;
+            }
+            if linha.contains("\"error\"") {
+                return Err(format!("o QMP recusou {comando}: {}", linha.trim()));
+            }
+            return Ok(linha);
+        }
+    }
+
+    /// Toca (clique do botão esquerdo) no ponto (x, y) de uma tela de
+    /// `largura` x `altura`. O tablet virtio vai de 0 a 32767 nos dois eixos.
+    pub fn tocar(&mut self, x: i32, y: i32, largura: i32, altura: i32) -> Result<(), String> {
+        let vx = ((x as f64 + 0.5) * 32768.0 / largura as f64) as i32;
+        let vy = ((y as f64 + 0.5) * 32768.0 / altura as f64) as i32;
+        self.executar(&format!(
+            r#"{{"execute":"input-send-event","arguments":{{"events":[{{"type":"abs","data":{{"axis":"x","value":{vx}}}}},{{"type":"abs","data":{{"axis":"y","value":{vy}}}}}]}}}}"#
+        ))?;
+        for apertado in [true, false] {
+            self.executar(&format!(
+                r#"{{"execute":"input-send-event","arguments":{{"events":[{{"type":"btn","data":{{"down":{apertado},"button":"left"}}}}]}}}}"#
+            ))?;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        Ok(())
+    }
+
+    /// Aperta e solta a tecla `codigo` (os nomes do QEMU: "right", "ret",
+    /// "equal", "esc"...).
+    pub fn tecla(&mut self, codigo: &str) -> Result<(), String> {
+        for apertado in [true, false] {
+            self.executar(&format!(
+                r#"{{"execute":"input-send-event","arguments":{{"events":[{{"type":"key","data":{{"down":{apertado},"key":{{"type":"qcode","data":"{codigo}"}}}}}}]}}}}"#
+            ))?;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        Ok(())
+    }
+
+    /// Tira uma captura da tela (PPM) e lê.
+    pub fn captura(&mut self, arquivo: &Path) -> Result<Captura, String> {
+        let _ = std::fs::remove_file(arquivo);
+        self.executar(&format!(
+            r#"{{"execute":"screendump","arguments":{{"filename":"{}"}}}}"#,
+            arquivo.display()
+        ))?;
+        let bytes = std::fs::read(arquivo).map_err(|e| format!("lendo a captura da tela: {e}"))?;
+        Captura::ler_ppm(&bytes)
+    }
+}
+
+/// Uma captura da tela, em RGB.
+pub struct Captura {
+    pub largura: usize,
+    pub altura: usize,
+    pontos: Vec<u8>,
+}
+
+impl Captura {
+    fn ler_ppm(bytes: &[u8]) -> Result<Self, String> {
+        // Cabeçalho: "P6\n<largura> <altura>\n255\n".
+        let mut campos = Vec::new();
+        let mut i = 0;
+        while campos.len() < 4 && i < bytes.len() {
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            let inicio = i;
+            while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            campos.push(String::from_utf8_lossy(&bytes[inicio..i]).into_owned());
+        }
+        if campos.len() < 4 || campos[0] != "P6" {
+            return Err("a captura da tela não é um PPM".into());
+        }
+        let largura: usize = campos[1].parse().map_err(|_| "largura inválida")?;
+        let altura: usize = campos[2].parse().map_err(|_| "altura inválida")?;
+        let pontos = bytes[i + 1..].to_vec();
+        if pontos.len() < largura * altura * 3 {
+            return Err("a captura da tela veio cortada".into());
+        }
+        Ok(Self {
+            largura,
+            altura,
+            pontos,
+        })
+    }
+
+    /// A cor do ponto (x, y), como `0xRRGGBB`.
+    pub fn cor(&self, x: usize, y: usize) -> u32 {
+        let (x, y) = (x.min(self.largura - 1), y.min(self.altura - 1));
+        let i = (y * self.largura + x) * 3;
+        u32::from_be_bytes([0, self.pontos[i], self.pontos[i + 1], self.pontos[i + 2]])
+    }
+
+    /// Se o ponto (x, y) tem a cor `esperada` (com uma pequena folga).
+    pub fn confere(&self, x: usize, y: usize, esperada: u32) -> Result<(), String> {
+        let achada = self.cor(x, y);
+        let perto = (0..3).all(|i| {
+            let a = (achada >> (8 * i)) & 0xff;
+            let b = (esperada >> (8 * i)) & 0xff;
+            a.abs_diff(b) <= 8
+        });
+        if perto {
+            Ok(())
+        } else {
+            Err(format!(
+                "na tela, o ponto ({x}, {y}) tem a cor {achada:06x}, e devia ter {esperada:06x}"
+            ))
+        }
+    }
+}

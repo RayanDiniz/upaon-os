@@ -1,0 +1,7 @@
+# Receita do pacote calculadora: como o cargo xtask empacotar monta o .upa.
+# Por enquanto vem com o sistema, como o app de teste da libtela.
+nome = "calculadora"
+versao = "0.1.0"
+descricao = "Calculadora ZinidTech, com histórico das contas"
+essencial = true
+programa = "calculadora"

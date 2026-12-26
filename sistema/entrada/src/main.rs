@@ -1,0 +1,177 @@
+//! `entrada`: o serviço que traduz o toque, o mouse e o teclado em eventos
+//! comuns (Etapa 10). O `vitral` o roda com a saída ligada ao canal dele e
+//! passa o tamanho da tela: `entrada <largura> <altura>`.
+//!
+//! Lê os eventos crus do núcleo (`ler_eventos`, os códigos do `evdev`) e
+//! escreve mensagens da `libtela`:
+//!
+//! - o toque, ou o botão esquerdo do mouse, vira `Toque` com começo,
+//!   movimento e fim, já nas coordenadas da tela;
+//! - as teclas viram `Tecla`: setas, Enter (OK), Esc (Voltar), Backspace e
+//!   os caracteres do mapa americano (o ABNT2 vem depois);
+//! - a cada segundo sem eventos, `Tique`, para o relógio do `vitral`.
+//!
+//! Um app não precisa saber se a seta veio do teclado ou, depois, de um
+//! controle remoto.
+
+#![no_std]
+#![no_main]
+
+use libtela::{Fase, Mensagem, Tecla};
+use libupaon::abi::{EventoBruto, evento};
+use libupaon::eimprimirln;
+
+libupaon::programa!(principal);
+
+const SAIDA: usize = libupaon::abi::descritor::SAIDA;
+
+fn principal() -> i32 {
+    let mut args = libupaon::argumentos().skip(1);
+    let mut numero = || args.next().and_then(|a| a.parse::<i64>().ok()).unwrap_or(0);
+    let (largura, altura) = (numero(), numero());
+    if largura <= 0 || altura <= 0 {
+        eimprimirln!("entrada: uso: entrada <largura> <altura> (quem roda é o vitral)");
+        return 2;
+    }
+    let mut estado = Estado {
+        largura,
+        altura,
+        x: 0,
+        y: 0,
+        apertado: false,
+        mudou_posicao: false,
+        mudou_botao: false,
+        shift: false,
+    };
+    let mut eventos = [EventoBruto::default(); 64];
+    loop {
+        match libupaon::tela::ler_eventos(&mut eventos, 1000) {
+            Ok(0) => {
+                if Mensagem::Tique.enviar(SAIDA).is_err() {
+                    return 0; // o vitral terminou
+                }
+            }
+            Ok(n) => {
+                for e in &eventos[..n] {
+                    if estado.tratar(*e).is_err() {
+                        return 0;
+                    }
+                }
+            }
+            Err(erro) => {
+                eimprimirln!("entrada: não consegui ler os eventos: {erro}");
+                return 1;
+            }
+        }
+    }
+}
+
+struct Estado {
+    largura: i64,
+    altura: i64,
+    x: i32,
+    y: i32,
+    apertado: bool,
+    mudou_posicao: bool,
+    mudou_botao: bool,
+    shift: bool,
+}
+
+impl Estado {
+    fn tratar(&mut self, e: EventoBruto) -> Result<(), libupaon::Erro> {
+        match e.tipo {
+            evento::ABSOLUTO => {
+                let maximo = evento::MAXIMO_ABSOLUTO as i64 + 1;
+                match e.codigo {
+                    evento::EIXO_X => {
+                        self.x = (e.valor as i64 * self.largura / maximo) as i32;
+                        self.mudou_posicao = true;
+                    }
+                    evento::EIXO_Y => {
+                        self.y = (e.valor as i64 * self.altura / maximo) as i32;
+                        self.mudou_posicao = true;
+                    }
+                    _ => {}
+                }
+            }
+            evento::TECLA if matches!(e.codigo, evento::BOTAO_ESQUERDO | evento::BOTAO_TOQUE) => {
+                let apertado = e.valor != 0;
+                if apertado != self.apertado {
+                    self.apertado = apertado;
+                    self.mudou_botao = true;
+                }
+            }
+            evento::TECLA => self.tecla(e.codigo, e.valor)?,
+            evento::SINCRONIA => {
+                let fase = if self.mudou_botao {
+                    Some(if self.apertado {
+                        Fase::Comeco
+                    } else {
+                        Fase::Fim
+                    })
+                } else if self.mudou_posicao && self.apertado {
+                    Some(Fase::Movendo)
+                } else {
+                    None
+                };
+                self.mudou_botao = false;
+                self.mudou_posicao = false;
+                if let Some(fase) = fase {
+                    Mensagem::Toque {
+                        fase,
+                        x: self.x,
+                        y: self.y,
+                    }
+                    .enviar(SAIDA)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn tecla(&mut self, codigo: u16, valor: i32) -> Result<(), libupaon::Erro> {
+        if matches!(codigo, 42 | 54) {
+            self.shift = valor != 0;
+            return Ok(());
+        }
+        let tecla = match codigo {
+            103 => Tecla::Cima,
+            108 => Tecla::Baixo,
+            105 => Tecla::Esquerda,
+            106 => Tecla::Direita,
+            28 | 96 => Tecla::Ok,
+            1 => Tecla::Voltar,
+            14 => Tecla::Apagar,
+            111 => Tecla::Excluir,
+            102 => Tecla::Inicio,
+            107 => Tecla::Fim,
+            55 => Tecla::Caractere('*'), // o * do teclado numérico
+            78 => Tecla::Caractere('+'),
+            74 => Tecla::Caractere('-'),
+            98 => Tecla::Caractere('/'),
+            _ => match caractere(codigo, self.shift) {
+                Some(c) => Tecla::Caractere(c),
+                None => return Ok(()),
+            },
+        };
+        Mensagem::Tecla {
+            tecla,
+            apertada: valor != 0,
+        }
+        .enviar(SAIDA)
+    }
+}
+
+/// O mapa americano, o mesmo do console do núcleo.
+fn caractere(codigo: u16, shift: bool) -> Option<char> {
+    const NORMAL: &[u8; 58] =
+        b"\x00\x001234567890-=\x00\x00qwertyuiop[]\x00\x00asdfghjkl;'`\x00\\zxcvbnm,./\x00*\x00 ";
+    const COM_SHIFT: &[u8; 58] =
+        b"\x00\x00!@#$%^&*()_+\x00\x00QWERTYUIOP{}\x00\x00ASDFGHJKL:\"~\x00|ZXCVBNM<>?\x00*\x00 ";
+    let tabela = if shift { COM_SHIFT } else { NORMAL };
+    match tabela.get(codigo as usize) {
+        Some(0) | None => None,
+        Some(&b) => Some(b as char),
+    }
+}

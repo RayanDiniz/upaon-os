@@ -161,6 +161,77 @@ pub mod chamada {
     /// `relogio()`: os segundos desde 1/1/1970 (UTC), do relógio do
     /// aparelho; 0 se ele não tem relógio.
     pub const RELOGIO: usize = 41;
+    /// `abrir_tela(destino)`: dá a tela inteira ao processo, que passa a
+    /// desenhar nela direto (o compositor `vitral`). Mapeia a memória da
+    /// tela no processo e escreve um `InfoTela` em `destino`. Só a raiz, e
+    /// um processo por vez; o console do núcleo para de desenhar até o
+    /// processo terminar.
+    pub const ABRIR_TELA: usize = 42;
+    /// `trocar_quadro(x, y, largura, altura)`: manda para a tela o que o
+    /// dono dela desenhou nesse retângulo. Com o virtio-gpu, é o que faz o
+    /// desenho aparecer; com a tela simples do firmware, não faz nada.
+    pub const TROCAR_QUADRO: usize = 43;
+    /// `ler_eventos(destino, quantos, espera_ms)`: tira até `quantos`
+    /// `EventoBruto` do toque, do mouse e do teclado. Espera até
+    /// `espera_ms` se não houver nenhum; devolve quantos vieram (0 se o
+    /// tempo acabou). O primeiro processo que chama passa a ser o dono dos
+    /// eventos (o serviço `entrada`), e o teclado deixa de ir para o
+    /// console até ele terminar. Só a raiz.
+    pub const LER_EVENTOS: usize = 44;
+    /// `compartilhar(nome, tamanho_nome, tamanho, convidado)`: memória
+    /// compartilhada com nome. Se o nome não existe, cria `tamanho` bytes
+    /// zerados, de quem pediu e do usuário `convidado` (`u64::MAX`:
+    /// ninguém mais). Se existe, mapeia a mesma memória (quem pede precisa
+    /// ser o dono, o convidado ou a raiz). Devolve o endereço. É como o
+    /// `vitral` e os apps dividem a imagem de cada janela.
+    pub const COMPARTILHAR: usize = 45;
+}
+
+/// O que `abrir_tela` escreve.
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+pub struct InfoTela {
+    /// Onde a memória da tela ficou no processo.
+    pub endereco: u64,
+    pub largura: u32,
+    pub altura: u32,
+    /// Bytes de uma linha de pontos para a próxima.
+    pub passo: u32,
+    /// Onde cada cor fica no ponto de 32 bits (em bits).
+    pub deslocamento_r: u8,
+    pub deslocamento_g: u8,
+    pub deslocamento_b: u8,
+    pub _reservado: u8,
+}
+
+/// Um evento cru do toque, do mouse ou do teclado, como o dispositivo
+/// mandou (os códigos do `evdev` do Linux, que o virtio-input usa). O
+/// serviço `entrada` traduz para os eventos comuns dos apps.
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct EventoBruto {
+    /// `evento::SINCRONIA`, `TECLA` ou `ABSOLUTO`.
+    pub tipo: u16,
+    pub codigo: u16,
+    /// Tecla: 1 apertada, 0 solta, 2 repetindo. Absoluto: de 0 a
+    /// `evento::MAXIMO_ABSOLUTO`, qualquer que seja o aparelho.
+    pub valor: i32,
+}
+
+/// Tipos e códigos de `EventoBruto`.
+pub mod evento {
+    /// Fim de um grupo de eventos que acontecem juntos.
+    pub const SINCRONIA: u16 = 0;
+    pub const TECLA: u16 = 1;
+    pub const ABSOLUTO: u16 = 3;
+    /// Eixos de `ABSOLUTO`.
+    pub const EIXO_X: u16 = 0;
+    pub const EIXO_Y: u16 = 1;
+    /// O botão do toque ou do mouse (`BTN_LEFT` e `BTN_TOUCH`).
+    pub const BOTAO_ESQUERDO: u16 = 0x110;
+    pub const BOTAO_TOQUE: u16 = 0x14a;
+    /// O núcleo leva toda posição para de 0 a este valor.
+    pub const MAXIMO_ABSOLUTO: i32 = 32767;
 }
 
 /// Bits das permissões de um arquivo (`InfoArquivo::modo`), como no Unix:

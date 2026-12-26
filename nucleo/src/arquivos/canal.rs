@@ -4,6 +4,11 @@
 //! escrever; se ninguém mais tem a ponta de escrita, a leitura devolve 0
 //! (fim). Quem escreve num canal cheio espera alguém ler; se ninguém mais
 //! tem a ponta de leitura, a escrita dá `CANAL_FECHADO`.
+//!
+//! Uma escrita de até `INTEIRA` bytes entra inteira ou espera: nunca fica
+//! pela metade. Assim vários processos podem escrever mensagens pequenas no
+//! mesmo canal sem misturar os pedaços (o `vitral` recebe por um canal só
+//! as mensagens do serviço `entrada` e de todos os apps).
 
 use alloc::collections::VecDeque;
 use alloc::sync::Arc;
@@ -15,6 +20,8 @@ use crate::proc::{self, Evento};
 use crate::trava::Trava;
 
 const CAPACIDADE: usize = 4096;
+/// Até quantos bytes uma escrita entra inteira.
+pub const INTEIRA: usize = 512;
 
 static PROXIMO_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -79,8 +86,9 @@ impl PontaEscrita {
         if estado.leitores == 0 {
             return Tentativa::Erro(erro::CANAL_FECHADO);
         }
-        let n = bytes.len().min(CAPACIDADE - estado.bytes.len());
-        if n == 0 {
+        let livre = CAPACIDADE - estado.bytes.len();
+        let n = bytes.len().min(livre);
+        if n == 0 || (bytes.len() <= INTEIRA && n < bytes.len()) {
             return Tentativa::Esperar(Evento::Canal(self.0.id));
         }
         estado.bytes.extend(&bytes[..n]);

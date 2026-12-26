@@ -1,0 +1,15 @@
+[package]
+name = "entrada"
+description = "Serviço de entrada: o toque, o mouse e o teclado viram eventos comuns para o vitral"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "entrada"
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../../libs/libupaon" }
+libtela = { path = "../../libs/libtela" }

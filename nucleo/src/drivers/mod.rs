@@ -1,12 +1,20 @@
 //! Drivers dentro do núcleo. Por enquanto: o barramento PCI, o disco
-//! virtio do QEMU (Etapa 5), a placa de rede virtio (Etapa 6) e a fonte de
-//! entropia virtio (Etapa 9).
+//! virtio do QEMU (Etapa 5), a placa de rede virtio (Etapa 6), a fonte de
+//! entropia virtio (Etapa 9) e a placa de vídeo, o teclado e o toque
+//! virtio (Etapa 10).
 
 pub mod pci;
 mod virtio;
 mod virtio_blk;
+pub mod virtio_gpu;
+mod virtio_input;
 mod virtio_net;
 pub mod virtio_rng;
+
+/// A cada tique do relógio: os eventos do teclado e do toque.
+pub fn sondar_entrada() {
+    virtio_input::sondar();
+}
 
 /// Procura os dispositivos e liga os que o Upaon conhece.
 pub fn iniciar() {
@@ -37,6 +45,22 @@ pub fn iniciar() {
                     crate::logln!("Entropia: virtio-rng");
                 }
                 Err(e) => crate::logln!("Aviso: a fonte de entropia em {funcao} não ligou: {e}"),
+            }
+        }
+        if virtio_gpu::reconhece(&funcao) {
+            match virtio_gpu::ligar(&funcao) {
+                Ok((largura, altura)) => {
+                    crate::logln!("Tela: virtio-gpu, {largura}x{altura}")
+                }
+                Err(e) => crate::logln!("Aviso: a placa de vídeo em {funcao} não ligou: {e}"),
+            }
+        }
+        if virtio_input::reconhece(&funcao) {
+            match virtio_input::ligar(&funcao) {
+                Ok(nome) => crate::logln!("Entrada: {nome} (virtio)"),
+                Err(e) => {
+                    crate::logln!("Aviso: o dispositivo de entrada em {funcao} não ligou: {e}")
+                }
             }
         }
         if virtio_net::reconhece(&funcao) {

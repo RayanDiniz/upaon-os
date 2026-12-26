@@ -91,6 +91,33 @@ impl<'a> Pintor<'a> {
         y_linha + MARGEM
     }
 
+    /// Com a tela só de cópia, manda o desenho para ela pelo `Blt` do UEFI.
+    pub fn mostrar(&self) {
+        use uefi::boot;
+        use uefi::proto::console::gop::{BltOp, BltPixel, BltRegion, GraphicsOutput};
+        if !self.tela.copia {
+            return;
+        }
+        let Ok(h) = boot::get_handle_for_protocol::<GraphicsOutput>() else {
+            return;
+        };
+        let Ok(mut gop) = boot::open_protocol_exclusive::<GraphicsOutput>(h) else {
+            return;
+        };
+        let (largura, altura) = (self.tela.largura as usize, self.tela.altura as usize);
+        // SEGURANÇA: a cópia tem largura x altura pontos de 4 bytes no
+        // formato do `Blt` (azul, verde, vermelho, sem uso).
+        let pontos = unsafe {
+            core::slice::from_raw_parts(self.tela.fisico as *const BltPixel, largura * altura)
+        };
+        let _ = gop.blt(BltOp::BufferToVideo {
+            buffer: pontos,
+            src: BltRegion::Full,
+            dest: (0, 0),
+            dims: (largura, altura),
+        });
+    }
+
     /// O menu: uma linha por entrada, a escolhida marcada em vermelho.
     pub fn menu(&self, topo: usize, itens: &[&str], escolhido: usize, rodape: &str) {
         let largura = self.tela.largura as usize;

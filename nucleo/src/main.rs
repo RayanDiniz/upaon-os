@@ -23,12 +23,14 @@ mod drivers;
 #[cfg(target_arch = "aarch64")]
 mod dt;
 mod entrada;
+mod eventos;
 mod hal;
 mod memoria;
 mod monitor;
 mod proc;
 mod rede;
 mod sorteio;
+mod teclas;
 mod tela;
 mod tempo;
 mod testes;
@@ -281,6 +283,7 @@ fn iniciar_tela() -> Option<memoria::Regiao> {
     let deslocamento_hhdm = HHDM.get_response()?.offset();
     tela::iniciar(tela::Quadro {
         endereco: quadro.addr(),
+        fisico: quadro.addr() as u64 - deslocamento_hhdm,
         largura: quadro.width() as usize,
         altura: quadro.height() as usize,
         passo: quadro.pitch() as usize,

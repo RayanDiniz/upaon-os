@@ -34,6 +34,7 @@ pub mod bruto;
 mod heap;
 pub mod processo;
 pub mod rede;
+pub mod tela;
 pub mod usuario;
 
 use core::fmt::{self, Write};

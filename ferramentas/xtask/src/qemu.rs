@@ -109,7 +109,12 @@ fn comando(arq: Arq, iso: &Path, disco: &Path, porta_ponte: u16) -> Result<Comma
         ))
         .args(["-device", "virtio-net-pci,netdev=rede,romfile="])
         // A fonte de entropia do computador, para o sorteio do núcleo.
-        .args(["-device", "virtio-rng-pci"]);
+        .args(["-device", "virtio-rng-pci"])
+        // Etapa 10: a placa de vídeo, o teclado e o toque virtio. O tablet
+        // manda a posição absoluta do ponteiro, como uma tela de toque.
+        .args(["-device", "virtio-gpu-pci"])
+        .args(["-device", "virtio-keyboard-pci,id=teclado"])
+        .args(["-device", "virtio-tablet-pci,id=toque"]);
     Ok(cmd)
 }
 
@@ -178,12 +183,18 @@ struct Sessao {
     rx: mpsc::Receiver<Serial>,
     /// Se um pânico do núcleo é o esperado (testes da tela de erro).
     aceita_panico: bool,
+    /// O arquivo do QMP desta máquina (tela, toque e teclado).
+    qmp: PathBuf,
 }
 
 impl Sessao {
     fn abrir(arq: Arq, iso: &Path, disco: &Path, porta_ponte: u16) -> Result<Self, String> {
         let mut cmd = comando(arq, iso, disco, porta_ponte)?;
+        let qmp = caminhos::saida().join(format!("qmp-{arq}.sock"));
+        let _ = fs::remove_file(&qmp);
         cmd.args(["-display", "none", "-monitor", "none", "-serial", "stdio"])
+            .arg("-qmp")
+            .arg(format!("unix:{},server=on,wait=off", qmp.display()))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
         let mut qemu = cmd.spawn().map_err(|e| {
@@ -200,7 +211,13 @@ impl Sessao {
             entrada,
             rx,
             aceita_panico: false,
+            qmp,
         })
+    }
+
+    /// O QMP da máquina, para tocar na tela, apertar teclas e tirar capturas.
+    fn qmp(&self) -> Result<crate::qmp::Qmp, String> {
+        crate::qmp::Qmp::conectar(&self.qmp)
     }
 
     fn digitar(&mut self, texto: &str) -> Result<(), String> {
@@ -442,6 +459,12 @@ pub fn testar_boot(
     drop(sessao);
     conferir_disco(disco)?;
 
+    println!("==> [{arq}] Partida 2b: a tela, o toque e o teclado (vitral e calculadora)");
+    let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
+    sessao.esperar_inicio()?;
+    testar_graficos(&mut sessao)?;
+    drop(sessao);
+
     println!("==> [{arq}] Partida 3: a rede e o ponte shell");
     let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
     sessao.esperar_inicio()?;
@@ -515,6 +538,87 @@ fn elevar(sessao: &mut Sessao, comando: &str, pede_senha: bool) -> Result<(), St
         std::thread::sleep(Duration::from_millis(300));
         sessao.comando(SENHA)?;
     }
+    Ok(())
+}
+
+/// A partida 2b (Etapa 10): o `vitral` pega a tela e abre a calculadora.
+/// O teste toca nas teclas (o tablet do QEMU), usa as setas e o Enter,
+/// confere as contas que a calculadora escreve e as cores da tela numa
+/// captura, fecha com Esc e confere que o console voltou para a tela.
+fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
+    use crate::qmp::Captura;
+    let limite = Duration::from_secs(30);
+    // O console já desenha na tela do virtio-gpu: a linha vermelha da
+    // abertura, embaixo de "ZinidTech".
+    let mut qmp = sessao.qmp()?;
+    let captura = |qmp: &mut crate::qmp::Qmp| -> Result<Captura, String> {
+        qmp.captura(&caminhos::saida().join("captura.ppm"))
+    };
+    let linha_vermelha = |c: &Captura| c.confere(100, 145, 0xe32636);
+    linha_vermelha(&captura(&mut qmp)?)
+        .map_err(|e| format!("o console não apareceu na tela do virtio-gpu: {e}"))?;
+
+    entrar(sessao, USUARIO, SENHA)?;
+    elevar(sessao, "vitral calculadora", true)?;
+    let tela = sessao.esperar_linha("o tamanho da tela do vitral", limite, |l| {
+        l.starts_with("vitral: tela ")
+    })?;
+    let (largura, altura) = tela
+        .trim_start_matches("vitral: tela ")
+        .split_once('x')
+        .and_then(|(l, a)| Some((l.trim().parse::<i32>().ok()?, a.trim().parse::<i32>().ok()?)))
+        .ok_or("o vitral não disse o tamanho da tela")?;
+    let pronta = sessao.esperar_linha("a lista das teclas da calculadora", limite, |l| {
+        l.starts_with("calculadora: pronta; teclas:")
+    })?;
+    sessao.esperar("vitral: calculadora pronto", limite)?;
+    // "7=490,425": o centro de cada tecla, na janela (abaixo da barra de 32).
+    let tecla = |nome: &str| -> Result<(i32, i32), String> {
+        pronta
+            .split_whitespace()
+            .find_map(|campo| {
+                let (n, posicao) = campo.split_once('=')?;
+                let (x, y) = posicao.split_once(',')?;
+                (n == nome).then(|| Some((x.parse().ok()?, y.parse::<i32>().ok()? + 32)))?
+            })
+            .ok_or(format!("a calculadora não disse onde fica a tecla {nome}"))
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    let c = captura(&mut qmp)?;
+    let (ix, iy) = tecla("igual")?;
+    c.confere(ix as usize - 60, iy as usize, 0xe32636)
+        .map_err(|e| format!("a tecla = não apareceu vermelha: {e}"))?;
+    c.confere(4, 4, 0x0b0c0f)
+        .map_err(|e| format!("a barra de status não apareceu: {e}"))?;
+
+    // Toque: 7 + 8 =.
+    for nome in ["7", "mais", "8", "igual"] {
+        let (x, y) = tecla(nome)?;
+        qmp.tocar(x, y, largura, altura)?;
+    }
+    sessao.esperar("calculadora: 7+8 = 15", limite)?;
+    // Setas e Enter: a primeira seta mostra o foco no 7; à direita, o 8 e
+    // Enter; mais duas à direita, o × e Enter; três à esquerda, o 7 e Enter;
+    // e o = do teclado.
+    for codigo in [
+        "right", "right", "ret", "right", "right", "ret", "left", "left", "left", "ret", "equal",
+    ] {
+        qmp.tecla(codigo)?;
+    }
+    sessao.esperar_linha("a conta 8×7 = 56", limite, |l| {
+        l.starts_with("calculadora: 8") && l.ends_with("7 = 56")
+    })?;
+    // Esc fecha a calculadora, o vitral termina e o console volta.
+    qmp.tecla("esc")?;
+    sessao.esperar("vitral: calculadora saiu", limite)?;
+    sessao.esperar("vitral: fim", limite)?;
+    std::thread::sleep(Duration::from_millis(500));
+    linha_vermelha(&captura(&mut qmp)?)
+        .map_err(|e| format!("o console não voltou para a tela depois do vitral: {e}"))?;
+    sessao.comando("quem")?;
+    sessao.esperar_linha("o shell de volta", limite, |l| {
+        l.contains("upaon") && !l.contains('$')
+    })?;
     Ok(())
 }
 
@@ -688,7 +792,7 @@ fn testar_pacotes(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar("recusei exemplo-adulterado-0.1.0", limite)?;
     sessao.comando("upa geracoes")?;
     sessao.esperar_linha("a geração 2 ainda em uso", limite, |l| {
-        l.starts_with("*   2  13 pacotes")
+        l.starts_with("*   2  16 pacotes")
     })?;
     sessao.comando("upa verificar")?;
     sessao.esperar("Tudo certo: os arquivos da geração 2", limite)?;
