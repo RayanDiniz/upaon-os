@@ -54,7 +54,7 @@ Sendo honesto: um editor de vídeo, um motor de jogos e uma suíte de office sã
 
 Decidido em 25/12/2026: o Desktop terá os dois caminhos. Os apps próprios (feitos com a `libtela` e o SDK, instalados pela loja) chegam primeiro, nas Etapas 11, 12 e 15, e servem para o dia a dia. Os programas abertos que já existem chegam pela camada que imita o Linux, na Etapa 21, e servem para o trabalho pesado. Os dois convivem: os programas portados também são pacotes `.upa`, passam pela mesma loja e pedem as mesmas permissões.
 
-Ordem decidida em 25/12/2026: a Desktop vem primeiro, num PC (Etapas 11 e 12), já com periféricos diferentes, como monitor touchscreen; depois a Móvel (Etapa 13) e a TV (Etapa 14). Tablet e Relógio vêm depois (Etapas 16 e 17).
+Ordem decidida em 25/12/2026: a Desktop vem primeiro, num PC (Etapas 11 e 12), já com periféricos diferentes, como monitor touchscreen; depois a Móvel (Etapa 13). Desde 26/12/2026, o Tablet vem antes da TV: Tablet na Etapa 14, TV na Etapa 16 e Relógio na Etapa 17.
 
 ### Como é feita a camada que imita o Linux
 
@@ -80,7 +80,7 @@ Os programas também têm licenças próprias. Para um programa com licença GPL
 | Desenvolvimento | **QEMU `virt` aarch64 e QEMU `q35` x86_64** | De graça, com tela (virtio-gpu), toque e teclado (virtio-input), disco e rede virtuais. Testes automáticos no GitHub. |
 | Primeira máquina real | **Qualquer PC ou notebook x86_64 com UEFI**, com mouse, teclado e, se tiver, monitor touchscreen USB | Boot por pendrive, sem nada travado, e o mesmo x86_64 do QEMU. É onde a Edição Desktop nasce (Etapas 11 e 12). |
 | Celular de verdade | **PinePhone ou PinePhone Pro** | Celulares feitos para sistemas alternativos, com esquemas e documentação públicos e bootloader liberado. É o primeiro aparelho ARM (Etapa 13). |
-| TV de verdade | **Raspberry Pi 4 ou 5** ligado na TV por HDMI | Barato, muito documentado e já faz o papel de uma "TV box". Boot UEFI pelos projetos de firmware da comunidade (Etapa 14). |
+| TV de verdade | **Raspberry Pi 4 ou 5** ligado na TV por HDMI | Barato, muito documentado e já faz o papel de uma "TV box". Boot UEFI pelos projetos de firmware da comunidade (Etapa 16). |
 | Smart TV de verdade | **TV box com chip Amlogic** (família S905) | É o hardware das TV boxes vendidas no Brasil, e boa parte dele tem documentação aberta graças ao Linux. Boot pelo U-Boot, que também oferece UEFI. |
 | x86_64 de verdade | **Mini PC ligado na TV** ou tablet Intel/AMD com UEFI | Boot por pendrive, sem nada travado. Bom para testar a edição TV fora do emulador. |
 | Computador ARM | Notebooks ARM abertos, como o Pinebook Pro | Boot pelo U-Boot com UEFI. A tela começa pelo modo gráfico que o firmware deixa pronto, sem aceleração. |
@@ -211,8 +211,8 @@ Cada edição tem a sua imagem para baixar e testar, publicada pelo GitHub Actio
 | Teste no QEMU (x86_64 e aarch64) | Experimentar sem instalar nada, no QEMU com UEFI | `upaon-qemu-x86_64.iso`, `upaon-qemu-aarch64.iso` | Etapa 9 |
 | Desktop para PC | Pendrive num PC ou notebook com UEFI, e máquinas virtuais (QEMU, VirtualBox, VMware) | `upaon-desktop-x86_64.iso` | Etapa 11 (linha de comando e calculadora); com a área de trabalho, Etapa 12 |
 | Móvel no PinePhone | Cartão microSD | `upaon-movel-pinephone.img.xz` | Etapa 13 |
-| TV no Raspberry Pi 4 ou 5 | Cartão SD | `upaon-tv-raspberrypi.img.xz` | Etapa 14 |
-| Tablet no PineTab 2 | Cartão microSD | `upaon-tablet-pinetab2.img.xz` | Etapa 16 |
+| Tablet no PineTab 2 | Cartão microSD | `upaon-tablet-pinetab2.img.xz` | Etapa 14 |
+| TV no Raspberry Pi 4 ou 5 | Cartão SD | `upaon-tv-raspberrypi.img.xz` | Etapa 16 |
 | Relógio | QEMU com tela pequena | `upaon-relogio-qemu-aarch64.iso` | Etapa 17 |
 | Servidor | VPS, nuvem e máquinas virtuais, sem tela | `upaon-servidor-x86_64.iso` e `upaon-servidor-aarch64.img.xz` | Etapa 22 |
 
