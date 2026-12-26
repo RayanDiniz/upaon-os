@@ -32,6 +32,9 @@ fn pasta_chaves() -> PathBuf {
 
 /// A chave raiz pública, em hexadecimal (cria as chaves na primeira vez).
 pub fn chave_raiz_publica() -> Result<String, String> {
+    if crate::publicar::publicando() {
+        return crate::publicar::chave_raiz();
+    }
     let raiz = upa_assinar::ler_ou_criar(&pasta_chaves().join("raiz.chave"))?;
     Ok(libupa::hex(&upa_assinar::publica(&raiz)))
 }
@@ -222,6 +225,60 @@ fn publicar(
 ) -> Result<Publicado, String> {
     let raiz = upa_assinar::ler_ou_criar(&pasta_chaves().join("raiz.chave"))?;
     let publicacao = upa_assinar::ler_ou_criar(&pasta_chaves().join("publicacao.chave"))?;
+    let chaves = assinatura::texto_chaves(&[Chave {
+        nome: "publicacao-desenvolvimento".into(),
+        publica: upa_assinar::publica(&publicacao),
+    }]);
+    let chaves_sig = upa_assinar::assinar(&raiz, chaves.as_bytes());
+    montar_repositorio(
+        arq,
+        compilados,
+        pasta,
+        versao,
+        ajustar,
+        &publicacao,
+        &chaves,
+        &chaves_sig,
+    )
+}
+
+/// O repositório de verdade: as receitas sem ajuste nem o pacote
+/// adulterado, assinado com a chave de publicação e a lista de chaves de
+/// `pacotes/chaves/` (ver `publicar.rs`).
+pub fn publicar_com_chaves(
+    arq: Arq,
+    compilados: &Path,
+    pasta: &Path,
+    versao: u64,
+    publicacao: &[u8; 32],
+    chaves: &str,
+    chaves_sig: &str,
+) -> Result<(), String> {
+    montar_repositorio(
+        arq,
+        compilados,
+        pasta,
+        versao,
+        |_| {},
+        publicacao,
+        chaves,
+        chaves_sig,
+    )?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn montar_repositorio(
+    arq: Arq,
+    compilados: &Path,
+    pasta: &Path,
+    versao: u64,
+    ajustar: impl Fn(&mut Receita),
+    publicacao: &[u8; 32],
+    chaves: &str,
+    chaves_sig: &str,
+) -> Result<Publicado, String> {
+    let de_verdade = crate::publicar::publicando();
     if pasta.exists() {
         fs::remove_dir_all(pasta).map_err(|e| format!("limpando {}: {e}", pasta.display()))?;
     }
@@ -233,6 +290,9 @@ fn publicar(
     };
     let mut arquivos = Vec::new();
     for mut receita in receitas()? {
+        if de_verdade && receita.adulterado {
+            continue;
+        }
         ajustar(&mut receita);
         let mut upa = montar(&receita, arq, compilados)?;
         let arquivo = format!("{}-{}-{arq}.upa", receita.nome, receita.versao);
@@ -253,19 +313,12 @@ fn publicar(
         }
         arquivos.push((arquivo, upa));
     }
-    let chaves = assinatura::texto_chaves(&[Chave {
-        nome: "publicacao-desenvolvimento".into(),
-        publica: upa_assinar::publica(&publicacao),
-    }]);
     let indice_texto = indice.texto();
-    arquivos.push(("chaves.toml".into(), chaves.clone().into_bytes()));
-    arquivos.push((
-        "chaves.sig".into(),
-        upa_assinar::assinar(&raiz, chaves.as_bytes()).into_bytes(),
-    ));
+    arquivos.push(("chaves.toml".into(), chaves.as_bytes().to_vec()));
+    arquivos.push(("chaves.sig".into(), chaves_sig.as_bytes().to_vec()));
     arquivos.push((
         "indice.sig".into(),
-        upa_assinar::assinar(&publicacao, indice_texto.as_bytes()).into_bytes(),
+        upa_assinar::assinar(publicacao, indice_texto.as_bytes()).into_bytes(),
     ));
     arquivos.push(("indice.toml".into(), indice_texto.into_bytes()));
     let mut total = 0;

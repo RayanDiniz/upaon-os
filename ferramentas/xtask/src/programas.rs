@@ -104,6 +104,14 @@ pub fn gerar_initrd(arq: Arq, release: bool) -> Result<PathBuf, String> {
             0o644,
         ));
     }
+    // A imagem publicada já aponta para o repositório do site.
+    if crate::publicar::publicando() {
+        arquivos.push(Entrada::Arquivo(
+            "raiz/config/upa/repositorio.toml".into(),
+            crate::publicar::repositorio_toml().into_bytes(),
+            0o644,
+        ));
+    }
     let initrd = caminhos::saida().join(format!("initrd-{arq}.tar"));
     fs::create_dir_all(caminhos::saida()).map_err(|e| format!("criando a pasta de saída: {e}"))?;
     fs::write(&initrd, tar::montar(&arquivos)?)
