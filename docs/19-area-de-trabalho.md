@@ -164,4 +164,4 @@ As partidas 2c (PC com PS/2) e 2d e 2e (USB) entram pela tela de entrada com o t
 - Telas de toque USB com vários dedos (hoje, o USB lê um dedo só), e mais de um monitor.
 - Áudio HDA e USB.
 - O notebook: touchpad, bateria e tampa pelo ACPI, brilho da tela.
-- Copiar e colar entre apps, e arrastar uma janela até a borda para ocupar metade da tela.
+- Copiar e colar entre apps, e o encaixe das janelas: entram com o modelo Ilhas e Trilho, na Etapa 12b ([documento 21](21-ilhas-e-trilho.md)).

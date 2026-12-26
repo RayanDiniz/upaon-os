@@ -2,7 +2,7 @@
 
 Cada etapa termina com um marco que dá para testar, nas duas arquiteturas (aarch64 e x86_64). Os testes rodam no QEMU sem janela, dentro do GitHub Actions, lendo o que o sistema escreve na serial. Uma etapa só começa depois da anterior aprovada.
 
-As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas as edições. As etapas 10 a 16 trazem a parte gráfica e as edições na ordem decidida pelo Rayan: primeiro a Desktop, no computador (Etapas 11 e 12), depois a Móvel, no celular (Etapa 13), o Tablet (Etapa 14), os apps de terceiros e a loja (Etapa 15) e a TV (Etapa 16). A Etapa 17 traz o Relógio, e as 18 a 21 a integração, a aceleração gráfica e o Desktop como estação de desenvolvimento e de criação (vídeo, jogos e office).
+As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas as edições. As etapas 10 a 16 trazem a parte gráfica e as edições na ordem decidida pelo Rayan: primeiro a Desktop, no computador (Etapas 11, 12 e 12b), depois a Móvel, no celular (Etapa 13), o Tablet (Etapa 14), os apps de terceiros e a loja (Etapa 15) e a TV (Etapa 16). A Etapa 17 traz o Relógio, e as 18 a 21 a integração, a aceleração gráfica e o Desktop como estação de desenvolvimento e de criação (vídeo, jogos e office).
 
 ## Etapa 0 — Ambiente
 
@@ -230,6 +230,18 @@ Ficou para depois:
 - **Marco:** um PC x86_64 liga pelo pendrive na área de trabalho do Upaon, com dois apps em janelas que se movem pelo mouse e pelo toque num monitor touchscreen.
 - Em partes. A parte 1, feita em 26/12/2026, traz a área de trabalho: janelas que se movem, mudam de tamanho, maximizam, minimizam e fecham, a barra de tarefas com o menu Início e o relógio, os atalhos (Super ou Ctrl+Esc, Alt+Tab, Alt+F4) e o app `terminal`. Ver o [documento da área de trabalho](19-area-de-trabalho.md). A parte 2, também de 26/12/2026, abre a área de trabalho no boot, numa tela de entrada com usuário e senha, roda os apps com a conta de quem entrou (a chamada nova `criar_como`) e põe "Sair" e "Desligar" no menu. A parte 3 traz a tela de toque de vários dedos (o `virtio-multitouch`), com a pinça mudando o tamanho das janelas. A parte 4 traz o som: o driver do Intel HDA (o do VirtualBox e dos PCs), a saída `/disp/som` e o comando `som` ([documento do som](20-som.md)). A parte 5 traz o botão de energia do ACPI, que desliga o Upaon como o comando `desligar` (no VirtualBox, **Desligar por ACPI**). A bateria, a tampa e o brilho do notebook precisam de um leitor do AML do ACPI, e o QEMU não imita bateria nem tampa, então só dá para testar num notebook (ou no VirtualBox, que mostra a bateria do computador). Também ficam abertos o touchpad de precisão, o som pelo USB, as telas de toque USB com vários dedos e mais de um monitor.
 - Fechada em 26/12/2026 com a versão 0.12, a primeira beta (decisão do Rayan): a bateria, a tampa e o brilho do notebook entram quando houver um notebook para testar.
+
+## Etapa 12b — Refinamento do Desktop: Ilhas e Trilho
+
+O modelo de área de trabalho da ZinidTech para o `vitral`, aprovado pelo Rayan em 26/12/2026 ([documento 21](21-ilhas-e-trilho.md)). Fica entre a 12 e a 13 porque a primeira parte refina o que a Etapa 12 acabou de entregar e não precisa de hardware novo, enquanto a 13 começa um aparelho novo. As peças que esperam outras etapas entram quando elas chegarem.
+
+- Parte 1, antes da Etapa 13: o trilho com as colunas nos quatro tamanhos fixos (1/3, 1/2, 2/3 e tela inteira), as ilhas empilhadas, as zonas de encaixe ao arrastar, a pinça trocando entre os tamanhos e os atalhos com Super.
+- Parte 2, antes da Etapa 13: a camada flutuante e os diálogos presos à janela (tipo de janela nas mensagens da `libtela`), as animações no nível leve, com "Reduzir movimento" desde o começo, e a busca única.
+- Parte 3: as notificações, a área de transferência e o arrastar entre ilhas. Como o Arquipélago (Etapa 18) também usa a área de transferência e as notificações, essa parte pode ir para depois da 13 se o PinePhone apertar.
+- Quando a `zinidtech-desenho` 0.2 estiver pronta: o texto TrueType, os cantos e as sombras suavizados.
+- Na Etapa 19: o nível cheio, com escala suave, desfoque e 120 Hz pela GPU.
+- A árvore de acessibilidade da `libtela`, para o leitor de tela, não depende de hardware e entra assim que o trilho estiver estável.
+- **Marco:** no QEMU, três apps abrem lado a lado no trilho sem nenhum redimensionamento à mão, uma janela vai de uma ilha para outra pelo teclado, pelo mouse e pelo toque, e o teste confere as posições das colunas pelo registro do `vitral`.
 
 ## Etapa 13 — Edição Upaon Móvel
 
