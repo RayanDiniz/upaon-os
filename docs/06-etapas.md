@@ -217,7 +217,9 @@ Ficou para depois:
 - Drivers de PC: PCI Express, USB (xHCI) com teclado, mouse e telas de toque USB (HID), NVMe e SATA (AHCI), tela pelo modo gráfico que o UEFI deixa pronto.
 - Vários processadores ao mesmo tempo (ver a Etapa 3), porque o PC já tem vários núcleos.
 - Imagem para baixar: `upaon-desktop-x86_64.iso`, para pendrive e máquinas virtuais.
+- Instalador: a partir da imagem, prepara um disco vazio (SATA, NVMe ou o disco de uma máquina virtual) com a partição do sistema e o disco de dados `upaon-dados`, instala os pacotes essenciais e o gerenciador de boot, e o aparelho passa a ligar pelo disco, sem o pendrive. Pergunta antes de apagar qualquer coisa. Pedido do Rayan em 26/12/2026.
 - **Marco:** um PC liga pelo pendrive no Upaon, mostra a tela da ZinidTech e abre a calculadora pelo mouse, pelo teclado e, num monitor touchscreen USB, pelo toque.
+- Em partes, a pedido do Rayan, que quer testar no VirtualBox: a parte 1 traz o que o VirtualBox usa (a tela do UEFI, o teclado e o mouse PS/2, o disco SATA e a placa de rede Intel PRO/1000, que entrou porque é a placa padrão das máquinas virtuais), a parte 2 o USB e o NVMe, a parte 3 os vários processadores e a parte 4 o instalador. Parte 1 feita em 26/12/2026: ver o [documento do PC e do VirtualBox](18-pc-e-virtualbox.md).
 
 ## Etapa 12 — Edição Upaon Desktop
 

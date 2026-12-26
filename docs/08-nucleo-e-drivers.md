@@ -28,7 +28,7 @@ Intel e AMD usam o mesmo conjunto de instruções (x86_64), então a maior parte
 |---|---|---|
 | Base em todo hardware | Serial, temporizador, interrupções, memória, tela simples do UEFI | Etapas 0 a 2 |
 | Virtuais (QEMU) | virtio-blk, virtio-net, virtio-gpu, virtio-input, virtio-sound | Etapas 5 a 10 |
-| PC | PCI Express, USB (xHCI), telas de toque USB (HID), NVMe, SATA (AHCI), áudio HDA, ACPI (bateria, tampa, botões) | Etapas 11 e 12 |
+| PC | Teclado e mouse PS/2, SATA (AHCI), rede Intel PRO/1000 (também a do VirtualBox), PCI Express, USB (xHCI), telas de toque USB (HID), NVMe, áudio HDA, ACPI (bateria, tampa, botões) | Etapas 11 e 12 (PS/2, AHCI e PRO/1000 feitos na parte 1 da 11) |
 | ARM | Allwinner e Rockchip (PinePhone, PineTab, Pinebook), Raspberry Pi (VideoCore, SD, USB), Amlogic | Etapas 13, 14 e 16 |
 | Rede sem fio | Wi-Fi e Bluetooth (chips Realtek, Intel, Broadcom), com firmware do fabricante | Depois da Etapa 15 |
 | GPU | Ver seção 8.4 | Em fases, das Etapas 10 a 19 |

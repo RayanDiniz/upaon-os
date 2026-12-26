@@ -235,7 +235,7 @@ extern "C" fn tratar_interrupcao(quadro: &mut Quadro) {
     let irq = vetor - pic::VETOR_BASE;
     match irq {
         0 => crate::tempo::tique(),
-        1 => teclado::ao_receber(),
+        1 | 12 => teclado::ao_receber(),
         4 => serial::ao_receber(),
         _ => {}
     }

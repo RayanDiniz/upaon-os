@@ -1,8 +1,11 @@
 //! Drivers dentro do núcleo. Por enquanto: o barramento PCI, o disco
 //! virtio do QEMU (Etapa 5), a placa de rede virtio (Etapa 6), a fonte de
-//! entropia virtio (Etapa 9) e a placa de vídeo, o teclado e o toque
-//! virtio (Etapa 10).
+//! entropia virtio (Etapa 9), a placa de vídeo, o teclado e o toque
+//! virtio (Etapa 10) e, para os PCs e o VirtualBox, os discos SATA (AHCI)
+//! e a placa de rede Intel PRO/1000 (Etapa 11).
 
+mod ahci;
+mod e1000;
 pub mod pci;
 mod virtio;
 mod virtio_blk;
@@ -21,21 +24,18 @@ pub fn iniciar() {
     for funcao in pci::funcoes() {
         if virtio_blk::reconhece(&funcao) {
             match virtio_blk::ligar(&funcao) {
-                Ok(disco) => {
-                    let nome = crate::hal::armazenamento::registrar(disco);
-                    if let Some(disco) = crate::hal::armazenamento::achar(&nome) {
-                        crate::logln!(
-                            "Disco {nome}: virtio, {} MiB{}",
-                            disco.setores() / 2048,
-                            if disco.so_leitura() {
-                                ", só leitura"
-                            } else {
-                                ""
-                            }
-                        );
+                Ok(disco) => registrar_disco(disco, "virtio"),
+                Err(e) => crate::logln!("Aviso: o disco virtio em {funcao} não ligou: {e}"),
+            }
+        }
+        if ahci::reconhece(&funcao) {
+            match ahci::ligar(&funcao) {
+                Ok(discos) => {
+                    for disco in discos {
+                        registrar_disco(disco, "SATA");
                     }
                 }
-                Err(e) => crate::logln!("Aviso: o disco virtio em {funcao} não ligou: {e}"),
+                Err(e) => crate::logln!("Aviso: o controlador SATA em {funcao} não ligou: {e}"),
             }
         }
         if virtio_rng::reconhece(&funcao) {
@@ -63,17 +63,33 @@ pub fn iniciar() {
                 }
             }
         }
-        if virtio_net::reconhece(&funcao) {
+        let rede = if virtio_net::reconhece(&funcao) {
+            Some(("virtio", virtio_net::ligar as fn(&pci::Funcao) -> _))
+        } else if e1000::reconhece(&funcao) {
+            Some(("Intel PRO/1000", e1000::ligar as fn(&pci::Funcao) -> _))
+        } else {
+            None
+        };
+        if let Some((tipo, ligar)) = rede {
             if crate::rede::tem_placa() {
                 crate::logln!(
                     "Aviso: a placa de rede em {funcao} ficou de fora (o Upaon usa uma só, por enquanto)"
                 );
                 continue;
             }
-            match virtio_net::ligar(&funcao) {
-                Ok(placa) => crate::rede::iniciar(placa),
-                Err(e) => crate::logln!("Aviso: a placa de rede virtio em {funcao} não ligou: {e}"),
+            match ligar(&funcao) {
+                Ok(placa) => crate::rede::iniciar(placa, tipo),
+                Err(e) => crate::logln!("Aviso: a placa de rede {tipo} em {funcao} não ligou: {e}"),
             }
         }
     }
+}
+
+fn registrar_disco(disco: alloc::sync::Arc<dyn crate::hal::armazenamento::Disco>, tipo: &str) {
+    let (mib, so_leitura) = (disco.setores() / 2048, disco.so_leitura());
+    let nome = crate::hal::armazenamento::registrar(disco);
+    crate::logln!(
+        "Disco {nome}: {tipo}, {mib} MiB{}",
+        if so_leitura { ", só leitura" } else { "" }
+    );
 }

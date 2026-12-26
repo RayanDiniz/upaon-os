@@ -7,6 +7,10 @@
 //!
 //! - o toque, ou o botão esquerdo do mouse, vira `Toque` com começo,
 //!   movimento e fim, já nas coordenadas da tela;
+//! - o mouse que manda quanto andou (o PS/2, Etapa 11) move uma seta que
+//!   começa no meio da tela: cada movimento vira `Ponteiro`, para o
+//!   `vitral` desenhar a seta, e o botão esquerdo vira `Toque` onde a seta
+//!   está;
 //! - as teclas viram `Tecla`: setas, Enter (OK), Esc (Voltar), Backspace e
 //!   os caracteres do mapa americano (o ABNT2 vem depois);
 //! - a cada segundo sem eventos, `Tique`, para o relógio do `vitral`.
@@ -36,10 +40,11 @@ fn principal() -> i32 {
     let mut estado = Estado {
         largura,
         altura,
-        x: 0,
-        y: 0,
+        x: (largura / 2) as i32,
+        y: (altura / 2) as i32,
         apertado: false,
         mudou_posicao: false,
+        mudou_ponteiro: false,
         mudou_botao: false,
         shift: false,
     };
@@ -73,6 +78,8 @@ struct Estado {
     y: i32,
     apertado: bool,
     mudou_posicao: bool,
+    /// O mouse relativo andou desde a última sincronia.
+    mudou_ponteiro: bool,
     mudou_botao: bool,
     shift: bool,
 }
@@ -94,6 +101,19 @@ impl Estado {
                     _ => {}
                 }
             }
+            evento::RELATIVO => {
+                match e.codigo {
+                    evento::EIXO_X => {
+                        self.x = (self.x as i64 + e.valor as i64).clamp(0, self.largura - 1) as i32
+                    }
+                    evento::EIXO_Y => {
+                        self.y = (self.y as i64 + e.valor as i64).clamp(0, self.altura - 1) as i32
+                    }
+                    _ => return Ok(()),
+                }
+                self.mudou_posicao = true;
+                self.mudou_ponteiro = true;
+            }
             evento::TECLA if matches!(e.codigo, evento::BOTAO_ESQUERDO | evento::BOTAO_TOQUE) => {
                 let apertado = e.valor != 0;
                 if apertado != self.apertado {
@@ -114,8 +134,16 @@ impl Estado {
                 } else {
                     None
                 };
+                if self.mudou_ponteiro {
+                    Mensagem::Ponteiro {
+                        x: self.x,
+                        y: self.y,
+                    }
+                    .enviar(SAIDA)?;
+                }
                 self.mudou_botao = false;
                 self.mudou_posicao = false;
+                self.mudou_ponteiro = false;
                 if let Some(fase) = fase {
                     Mensagem::Toque {
                         fase,

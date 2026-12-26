@@ -208,7 +208,7 @@ Cada edição tem a sua imagem para baixar e testar, publicada pelo GitHub Actio
 
 | Imagem | Para quê | Arquivo | A partir da |
 |---|---|---|---|
-| Teste no QEMU (x86_64 e aarch64) | Experimentar sem instalar nada, no QEMU com UEFI | `upaon-qemu-x86_64.iso`, `upaon-qemu-aarch64.iso` | Etapa 9 |
+| Teste no QEMU (aarch64) | Experimentar sem instalar nada, no QEMU com UEFI. No x86_64, a imagem do Desktop faz esse papel desde a Etapa 11 | `upaon-qemu-aarch64.iso` | Etapa 9 |
 | Desktop para PC | Pendrive num PC ou notebook com UEFI, e máquinas virtuais (QEMU, VirtualBox, VMware) | `upaon-desktop-x86_64.iso` | Etapa 11 (linha de comando e calculadora); com a área de trabalho, Etapa 12 |
 | Móvel no PinePhone | Cartão microSD | `upaon-movel-pinephone.img.xz` | Etapa 13 |
 | Tablet no PineTab 2 | Cartão microSD | `upaon-tablet-pinetab2.img.xz` | Etapa 14 |

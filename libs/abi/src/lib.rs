@@ -210,10 +210,11 @@ pub struct InfoTela {
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct EventoBruto {
-    /// `evento::SINCRONIA`, `TECLA` ou `ABSOLUTO`.
+    /// `evento::SINCRONIA`, `TECLA`, `RELATIVO` ou `ABSOLUTO`.
     pub tipo: u16,
     pub codigo: u16,
-    /// Tecla: 1 apertada, 0 solta, 2 repetindo. Absoluto: de 0 a
+    /// Tecla: 1 apertada, 0 solta, 2 repetindo. Relativo: quanto o mouse
+    /// andou, em pontos (y cresce para baixo). Absoluto: de 0 a
     /// `evento::MAXIMO_ABSOLUTO`, qualquer que seja o aparelho.
     pub valor: i32,
 }
@@ -223,8 +224,10 @@ pub mod evento {
     /// Fim de um grupo de eventos que acontecem juntos.
     pub const SINCRONIA: u16 = 0;
     pub const TECLA: u16 = 1;
+    /// O mouse andou (os eixos são os mesmos de `ABSOLUTO`).
+    pub const RELATIVO: u16 = 2;
     pub const ABSOLUTO: u16 = 3;
-    /// Eixos de `ABSOLUTO`.
+    /// Eixos de `RELATIVO` e `ABSOLUTO`.
     pub const EIXO_X: u16 = 0;
     pub const EIXO_Y: u16 = 1;
     /// O botão do toque ou do mouse (`BTN_LEFT` e `BTN_TOUCH`).

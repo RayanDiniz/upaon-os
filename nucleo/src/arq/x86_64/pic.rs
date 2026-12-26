@@ -33,6 +33,23 @@ pub fn iniciar() {
     }
 }
 
+/// Liga mais uma IRQ (a 12 do mouse PS/2, por exemplo). As do segundo
+/// 8259 passam pela IRQ 2 do primeiro, que também é ligada.
+pub fn ligar(irq: u8) {
+    // SEGURANÇA: leitura e escrita das máscaras do 8259 já iniciado.
+    unsafe {
+        if irq < 8 {
+            let mascara = ler_u8(PIC1_DADOS);
+            escrever_u8(PIC1_DADOS, mascara & !(1 << irq));
+        } else {
+            let mascara = ler_u8(PIC2_DADOS);
+            escrever_u8(PIC2_DADOS, mascara & !(1 << (irq - 8)));
+            let mascara = ler_u8(PIC1_DADOS);
+            escrever_u8(PIC1_DADOS, mascara & !(1 << 2));
+        }
+    }
+}
+
 /// Avisa o 8259 que a interrupção foi atendida.
 pub fn fim_de_interrupcao(irq: u8) {
     // SEGURANÇA: 0x20 é o comando "fim de interrupção" do 8259.

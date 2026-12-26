@@ -9,6 +9,7 @@
 //! | Mensagem | De quem para quem |
 //! |---|---|
 //! | `Toque`, `Tecla`, `Tique` | `entrada` para o `vitral`, e o `vitral` repassa ao app da frente |
+//! | `Ponteiro` | `entrada` para o `vitral`: o mouse andou, desenhe a seta aqui |
 //! | `Janela` | `vitral` para o app: a memória da janela e o tamanho |
 //! | `Quadro` | app para o `vitral`: mostre este retângulo da janela |
 //! | `Pronto` | app para o `vitral`: a janela já tem o primeiro desenho |
@@ -57,6 +58,11 @@ pub enum Mensagem {
         apertada: bool,
     },
     Tique,
+    /// O mouse andou: a posição da seta na tela. O clique vem como `Toque`.
+    Ponteiro {
+        x: i32,
+        y: i32,
+    },
     Janela {
         id: u32,
         largura: u32,
@@ -137,6 +143,11 @@ impl Mensagem {
                 b[2] = apertada as u8;
             }
             Mensagem::Tique => b[0] = 3,
+            Mensagem::Ponteiro { x, y } => {
+                por(4, x as u32);
+                por(8, y as u32);
+                b[0] = 4;
+            }
             Mensagem::Janela {
                 id,
                 largura,
@@ -192,6 +203,10 @@ impl Mensagem {
                 apertada: b[2] != 0,
             },
             3 => Mensagem::Tique,
+            4 => Mensagem::Ponteiro {
+                x: palavra(b, 4) as i32,
+                y: palavra(b, 8) as i32,
+            },
             10 => Mensagem::Janela {
                 id: palavra(b, 4),
                 largura: palavra(b, 8),

@@ -59,7 +59,24 @@ const PORTA_CAIS: u16 = 5555;
 /// A rede é a "user" do QEMU: o Upaon fica em 10.0.2.15 (pelo DHCP), o
 /// computador aparece como 10.0.2.2 e o DNS do QEMU é 10.0.2.3. A porta
 /// `porta_ponte` do computador (só em 127.0.0.1) leva à 5555 do Upaon.
-fn comando(arq: Arq, iso: &Path, disco: &Path, porta_ponte: u16) -> Result<Command, String> {
+/// Os dispositivos da máquina emulada.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hardware {
+    /// Os do QEMU: disco, rede, entropia, vídeo, teclado e toque virtio.
+    Virtio,
+    /// Os de um PC e do VirtualBox (Etapa 11, só no x86_64): a tela que o
+    /// UEFI deixa pronta, o disco SATA (AHCI), a placa Intel PRO/1000 e o
+    /// teclado e o mouse PS/2.
+    Pc,
+}
+
+fn comando(
+    arq: Arq,
+    iso: &Path,
+    disco: &Path,
+    porta_ponte: u16,
+    hardware: Hardware,
+) -> Result<Command, String> {
     let (codigo, vars_original) = achar_firmware(arq)?;
     let vars = caminhos::saida().join(format!("uefi-vars-{arq}.fd"));
     static COPIADAS: std::sync::Mutex<Vec<Arq>> = std::sync::Mutex::new(Vec::new());
@@ -82,13 +99,26 @@ fn comando(arq: Arq, iso: &Path, disco: &Path, porta_ponte: u16) -> Result<Comma
         .arg("-drive")
         .arg(format!("if=pflash,format=raw,file={}", vars.display()))
         .args(arq.argumentos_disco(&iso.display().to_string()))
-        // O disco de dados (ext2), num virtio-blk nas duas arquiteturas.
         .arg("-drive")
         .arg(format!(
             "if=none,id=dados,format=raw,file={}",
             disco.display()
-        ))
-        .args(["-device", "virtio-blk-pci,drive=dados"]);
+        ));
+    if hardware == Hardware::Pc {
+        // A placa de vídeo comum (a tela é a que o UEFI deixa pronta), o
+        // disco de dados no controlador SATA da máquina q35 e a placa
+        // Intel PRO/1000. O teclado e o mouse PS/2 já vêm na máquina.
+        cmd.args(["-vga", "std"])
+            .args(["-device", "ide-hd,drive=dados,bus=ide.1"])
+            .args(["-nic", "none", "-netdev"])
+            .arg(format!(
+                "user,id=rede,hostfwd=tcp:127.0.0.1:{porta_ponte}-:{PORTA_CAIS}"
+            ))
+            .args(["-device", "e1000,netdev=rede,romfile="]);
+        return Ok(cmd);
+    }
+    // O disco de dados (ext2), num virtio-blk nas duas arquiteturas.
+    cmd.args(["-device", "virtio-blk-pci,drive=dados"]);
     // O repositório local de pacotes (ext2, só para leitura), se já foi
     // montado pelo `cargo xtask empacotar` (o `compilar` faz isso).
     let repositorio = crate::pacotes::repositorio(arq);
@@ -120,7 +150,7 @@ fn comando(arq: Arq, iso: &Path, disco: &Path, porta_ponte: u16) -> Result<Comma
 
 /// Abre o Upaon no QEMU com janela. A serial aparece neste terminal.
 pub fn rodar(arq: Arq, iso: &Path, disco: &Path) -> Result<(), String> {
-    let mut cmd = comando(arq, iso, disco, PORTA_PONTE)?;
+    let mut cmd = comando(arq, iso, disco, PORTA_PONTE, Hardware::Virtio)?;
     cmd.args(["-serial", "stdio"]);
     executar(&mut cmd).map_err(|e| format!("{e}\nO QEMU está instalado? {}", arq.dica_instalacao()))
 }
@@ -189,7 +219,17 @@ struct Sessao {
 
 impl Sessao {
     fn abrir(arq: Arq, iso: &Path, disco: &Path, porta_ponte: u16) -> Result<Self, String> {
-        let mut cmd = comando(arq, iso, disco, porta_ponte)?;
+        Self::abrir_com(arq, iso, disco, porta_ponte, Hardware::Virtio)
+    }
+
+    fn abrir_com(
+        arq: Arq,
+        iso: &Path,
+        disco: &Path,
+        porta_ponte: u16,
+        hardware: Hardware,
+    ) -> Result<Self, String> {
+        let mut cmd = comando(arq, iso, disco, porta_ponte, hardware)?;
         let qmp = caminhos::saida().join(format!("qmp-{arq}.sock"));
         let _ = fs::remove_file(&qmp);
         cmd.args(["-display", "none", "-monitor", "none", "-serial", "stdio"])
@@ -465,6 +505,13 @@ pub fn testar_boot(
     testar_graficos(&mut sessao)?;
     drop(sessao);
 
+    if arq == Arq::X86_64 {
+        println!("==> [{arq}] Partida 2c: o hardware de um PC e do VirtualBox");
+        let mut sessao = Sessao::abrir_com(arq, iso, disco, porta, Hardware::Pc)?;
+        testar_pc(&mut sessao)?;
+        drop(sessao);
+    }
+
     println!("==> [{arq}] Partida 3: a rede e o ponte shell");
     let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
     sessao.esperar_inicio()?;
@@ -620,6 +667,83 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
         l.contains("upaon") && !l.contains('$')
     })?;
     Ok(())
+}
+
+/// A partida 2c: a mesma máquina, com o hardware de um PC e do VirtualBox.
+/// O gerenciador de boot lê a geração pelo disco SATA, o núcleo acha o
+/// disco, a placa de rede e o mouse, e a calculadora funciona com o mouse e
+/// o teclado PS/2 na tela que o UEFI deixou pronta.
+fn testar_pc(sessao: &mut Sessao) -> Result<(), String> {
+    let limite = Duration::from_secs(30);
+    // Na ordem do barramento PCI: a placa de rede (slot 2) vem antes do
+    // controlador SATA (slot 31).
+    sessao.esperar("Rede rede0: Intel PRO/1000", TEMPO_LIMITE)?;
+    sessao.esperar("Disco disco0: SATA", limite)?;
+    sessao.esperar("Entrada: mouse PS/2", limite)?;
+    sessao.esperar_inicio()?;
+    entrar(sessao, USUARIO, SENHA)?;
+    // O disco SATA é o mesmo das outras partidas: a nota da partida 2 está lá.
+    sessao.comando("mostra /usuarios/upaon/programas/nota.txt")?;
+    sessao.esperar_linha("a nota pelo disco SATA", limite, |l| {
+        l.trim() == "Ola do disco!"
+    })?;
+    sessao.comando("rede")?;
+    sessao.esperar("(dhcp)", limite)?;
+    sessao.comando("ping -c 2 10.0.2.2")?;
+    sessao.esperar("resposta de 10.0.2.2", limite)?;
+
+    let mut qmp = sessao.qmp()?;
+    elevar(sessao, "vitral calculadora", true)?;
+    let tela = sessao.esperar_linha("o tamanho da tela do vitral", limite, |l| {
+        l.starts_with("vitral: tela ")
+    })?;
+    let (largura, altura) = tela
+        .trim_start_matches("vitral: tela ")
+        .split_once('x')
+        .and_then(|(l, a)| Some((l.trim().parse::<i32>().ok()?, a.trim().parse::<i32>().ok()?)))
+        .ok_or("o vitral não disse o tamanho da tela")?;
+    let pronta = sessao.esperar_linha("a lista das teclas da calculadora", limite, |l| {
+        l.starts_with("calculadora: pronta; teclas:")
+    })?;
+    sessao.esperar("vitral: calculadora pronto", limite)?;
+    let tecla = |nome: &str| -> Result<(i32, i32), String> {
+        pronta
+            .split_whitespace()
+            .find_map(|campo| {
+                let (n, posicao) = campo.split_once('=')?;
+                let (x, y) = posicao.split_once(',')?;
+                (n == nome).then(|| Some((x.parse().ok()?, y.parse::<i32>().ok()? + 32)))?
+            })
+            .ok_or(format!("a calculadora não disse onde fica a tecla {nome}"))
+    };
+    // A seta do mouse começa no meio da tela.
+    let mut seta = (largura / 2, altura / 2);
+    for nome in ["7", "mais", "8", "igual"] {
+        let (x, y) = tecla(nome)?;
+        qmp.mover(x - seta.0, y - seta.1)?;
+        seta = (x, y);
+        qmp.clicar()?;
+    }
+    sessao.esperar("calculadora: 7+8 = 15", limite)?;
+    // A seta aparece na tela: a ponta é preta, com o miolo branco logo abaixo.
+    std::thread::sleep(Duration::from_millis(300));
+    let c = qmp.captura(&caminhos::saida().join("captura.ppm"))?;
+    c.confere(seta.0 as usize + 1, seta.1 as usize + 3, 0xffffff)
+        .map_err(|e| format!("a seta do mouse não apareceu: {e}"))?;
+    // O teclado PS/2: 9 × 3 Enter.
+    for codigo in ["9", "kp_multiply", "3", "ret"] {
+        qmp.tecla(codigo)?;
+    }
+    sessao.esperar_linha("a conta 9×3 = 27", limite, |l| {
+        l.starts_with("calculadora: 9") && l.ends_with("3 = 27")
+    })?;
+    qmp.tecla("esc")?;
+    sessao.esperar("vitral: fim", limite)?;
+    sessao.comando("desligar")?;
+    sessao.esperar("Desligando", limite)?;
+    sessao
+        .esperar_fim_do_qemu(Duration::from_secs(20))
+        .map_err(|e| format!("o comando desligar não funcionou: {e}"))
 }
 
 fn testar_shell(sessao: &mut Sessao) -> Result<(), String> {

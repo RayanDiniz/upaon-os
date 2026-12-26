@@ -14,8 +14,9 @@
 //!
 //! - `<arq>/`: `chaves.toml`, `chaves.sig`, `indice.toml`, `indice.sig` e os
 //!   `.upa` (o `upa` lê de `https://<site>/<arq>`);
-//! - `imagens/`: as imagens de teste no QEMU (`upaon-qemu-<arq>.iso`), o
-//!   `SHA256SUMS` e o `SHA256SUMS.sig`;
+//! - `imagens/`: a imagem do Desktop (`upaon-desktop-x86_64.iso`), a de
+//!   teste no QEMU aarch64 (`upaon-qemu-aarch64.iso`), o `SHA256SUMS` e o
+//!   `SHA256SUMS.sig`;
 //! - `index.html`: a página de baixar, separada por edição.
 
 use std::fs;
@@ -118,7 +119,7 @@ pub fn publicar() -> Result<(), String> {
     let mut somas = String::new();
     for arq in Arq::TODAS {
         let iso = imagem::gerar(arq, true)?;
-        let nome = format!("upaon-qemu-{arq}.iso");
+        let nome = imagem::nome_publicado(arq);
         let dados = fs::read(&iso).map_err(|e| format!("lendo {}: {e}", iso.display()))?;
         somas.push_str(&format!("{}  {nome}\n", libupa::sha256(&dados)));
         fs::write(imagens.join(&nome), &dados).map_err(|e| e.to_string())?;
@@ -154,9 +155,9 @@ fn pagina(versao: u64, raiz: &str) -> String {
     };
     let mut tabela = String::new();
     tabela += &linha(
-        "Teste no QEMU",
-        "QEMU x86_64 com UEFI",
-        Some("upaon-qemu-x86_64.iso"),
+        "Desktop (primeiros passos)",
+        "PC ou notebook com UEFI (pendrive), VirtualBox e QEMU x86_64",
+        Some("upaon-desktop-x86_64.iso"),
         "",
     );
     tabela += &linha(
@@ -166,14 +167,14 @@ fn pagina(versao: u64, raiz: &str) -> String {
         "",
     );
     tabela += &linha(
-        "Desktop",
-        "PC ou notebook (pendrive e máquinas virtuais)",
+        "Desktop completo",
+        "PC ou notebook, com a área de trabalho",
         None,
-        "Etapa 11",
+        "Etapa 12",
     );
     tabela += &linha("Móvel", "PinePhone (cartão microSD)", None, "Etapa 13");
-    tabela += &linha("TV", "Raspberry Pi 4 ou 5 (cartão SD)", None, "Etapa 14");
-    tabela += &linha("Tablet", "PineTab 2 (cartão microSD)", None, "Etapa 16");
+    tabela += &linha("Tablet", "PineTab 2 (cartão microSD)", None, "Etapa 14");
+    tabela += &linha("TV", "Raspberry Pi 4 ou 5 (cartão SD)", None, "Etapa 16");
     tabela += &linha("Relógio", "QEMU com tela pequena", None, "Etapa 17");
     format!(
         r#"<!DOCTYPE html>
