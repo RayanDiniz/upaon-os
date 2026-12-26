@@ -46,8 +46,15 @@ pub struct Tabelas {
     pub ioapics: [IoApic; MAX_IOAPICS],
     pub quantos_ioapics: usize,
     pub processadores: usize,
+    /// O id do APIC local de cada processador ligado (até
+    /// `MAX_PROCESSADORES`), para acordar os outros (Etapa 11).
+    pub ids_apic: [u8; MAX_PROCESSADORES],
+    pub quantos_ids: usize,
     pub energia: Energia,
 }
+
+/// Quantos processadores o Upaon liga, no máximo.
+pub const MAX_PROCESSADORES: usize = 16;
 
 /// Pedaço da memória com leitura por posição, sempre conferindo o limite.
 #[derive(Clone, Copy)]
@@ -148,6 +155,8 @@ pub unsafe fn ler(
         ioapics: [IoApic::default(); MAX_IOAPICS],
         quantos_ioapics: 0,
         processadores: 0,
+        ids_apic: [0; MAX_PROCESSADORES],
+        quantos_ids: 0,
         energia: Energia::default(),
     };
     let mut achou_madt = false;
@@ -184,7 +193,16 @@ fn ler_madt(t: Bytes, tabelas: &mut Tabelas) {
         }
         match tipo {
             // APIC local de um processador: bit 0 = ligado, bit 1 = pode ligar.
-            0 if t.u32(posicao + 4).unwrap_or(0) & 0b11 != 0 => tabelas.processadores += 1,
+            0 if t.u32(posicao + 4).unwrap_or(0) & 0b11 != 0 => {
+                tabelas.processadores += 1;
+                // Só os já ligados (bit 0); os que "podem ligar" ficam de fora.
+                if t.u32(posicao + 4).unwrap_or(0) & 1 != 0
+                    && tabelas.quantos_ids < MAX_PROCESSADORES
+                {
+                    tabelas.ids_apic[tabelas.quantos_ids] = t.u8(posicao + 3).unwrap_or(0);
+                    tabelas.quantos_ids += 1;
+                }
+            }
             1 if tabelas.quantos_ioapics < MAX_IOAPICS => {
                 tabelas.ioapics[tabelas.quantos_ioapics] = IoApic {
                     endereco: t.u32(posicao + 4).unwrap_or(0) as u64,

@@ -206,6 +206,25 @@ pub fn desligar_interrupcoes() {
     unsafe { asm!("msr daifset, #0xf", options(nomem, nostack)) };
 }
 
+/// No ARM o Upaon ainda usa um processador só: os outros núcleos chegam
+/// com o primeiro aparelho ARM de verdade (o PinePhone, Etapa 13).
+pub const MAX_CPUS: usize = 1;
+
+pub fn cpu_atual() -> usize {
+    0
+}
+
+pub fn cpus_ligados() -> usize {
+    1
+}
+
+pub fn ligar_outros_processadores() -> usize {
+    1
+}
+
+/// Com um processador só, não há traduções guardadas em outro lugar.
+pub fn limpar_traducoes() {}
+
 /// Mascara as IRQs e diz se elas estavam ligadas.
 pub fn desligar_interrupcoes_salvando() -> bool {
     let daif: u64;

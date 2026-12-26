@@ -8,6 +8,7 @@
 
 use core::arch::global_asm;
 
+use super::cpus::{self, MAX_CPUS};
 use super::gdt;
 use super::idt::Quadro;
 use super::mmu::{escrever_msr, ler_msr};
@@ -26,7 +27,8 @@ const FLAGS_DESLIGADAS: u64 = 1 << 9 | 1 << 10 | 1 << 8 | 1 << 18 | 1 << 14;
 /// [1] lugar para guardar a pilha do programa durante a entrada.
 #[repr(C, align(16))]
 struct PorProcessador([u64; 2]);
-static mut POR_PROCESSADOR: PorProcessador = PorProcessador([0; 2]);
+static mut POR_PROCESSADOR: [PorProcessador; MAX_CPUS] =
+    [const { PorProcessador([0; 2]) }; MAX_CPUS];
 
 global_asm!(
     ".global upaon_entrada_chamada",
@@ -58,9 +60,12 @@ unsafe extern "C" {
     fn upaon_entrada_chamada();
 }
 
-/// Liga a instrução `syscall` e aponta para a entrada acima.
-pub fn iniciar() {
-    let area = &raw mut POR_PROCESSADOR;
+/// Liga a instrução `syscall` no processador `cpu` e aponta para a entrada
+/// acima.
+pub fn iniciar(cpu: usize) {
+    // SEGURANÇA: só o endereço da área deste processador, sem ler nem
+    // escrever.
+    let area = unsafe { &raw mut POR_PROCESSADOR[cpu] };
     // SEGURANÇA: MSRs da instrução `syscall`, como o manual da Intel e o da
     // AMD descrevem. O STAR diz os segmentos do núcleo (0x08 e 0x10).
     unsafe {
@@ -77,8 +82,10 @@ pub fn iniciar() {
 
 /// Topo da pilha do núcleo do processo que vai rodar.
 pub fn definir_pilha_nucleo(topo: u64) {
-    let area = &raw mut POR_PROCESSADOR;
-    // SEGURANÇA: um processador só, chamado com as interrupções desligadas.
+    // SEGURANÇA: só o endereço da área deste processador.
+    let area = unsafe { &raw mut POR_PROCESSADOR[cpus::atual()] };
+    // SEGURANÇA: a área é deste processador, chamado com as interrupções
+    // desligadas.
     unsafe { (*area).0[0] = topo };
 }
 

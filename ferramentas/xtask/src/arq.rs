@@ -159,6 +159,10 @@ impl Arq {
                 "qemu64,+smep,+smap",
                 "-m",
                 "256M",
+                // Etapa 11: dois processadores, para os testes passarem pelo
+                // agendador com vários processadores.
+                "-smp",
+                "2",
                 // Sem a placa VGA: a tela é a do virtio-gpu.
                 "-vga",
                 "none",

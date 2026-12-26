@@ -8,8 +8,13 @@
 //! A ordem dos segmentos é a que a instrução `syscall` espera (registro
 //! STAR): código do núcleo, dados do núcleo, dados do usuário, código do
 //! usuário.
+//!
+//! Cada processador tem a própria GDT, a própria TSS e a própria pilha da
+//! falha dupla (Etapa 11): a TSS diz a pilha do processo que roda nele.
 
 use core::arch::asm;
+
+use super::cpus::{self, MAX_CPUS};
 
 pub const CODIGO_NUCLEO: u16 = 0x08;
 pub const DADOS_NUCLEO: u16 = 0x10;
@@ -34,7 +39,7 @@ struct Tss {
     mapa_portas: u16,
 }
 
-static mut TSS_UPAON: Tss = Tss {
+const TSS_VAZIA: Tss = Tss {
     reservado0: 0,
     rsp: [0; 3],
     reservado1: 0,
@@ -44,14 +49,16 @@ static mut TSS_UPAON: Tss = Tss {
     // Sem mapa de portas: os programas não acessam portas de E/S.
     mapa_portas: core::mem::size_of::<Tss>() as u16,
 };
+static mut TSS_UPAON: [Tss; MAX_CPUS] = [TSS_VAZIA; MAX_CPUS];
 
 #[repr(C, align(16))]
 struct PilhaFalhaDupla([u8; TAMANHO_PILHA_FALHA_DUPLA]);
-static mut PILHA_FALHA_DUPLA: PilhaFalhaDupla = PilhaFalhaDupla([0; TAMANHO_PILHA_FALHA_DUPLA]);
+static mut PILHA_FALHA_DUPLA: [PilhaFalhaDupla; MAX_CPUS] =
+    [const { PilhaFalhaDupla([0; TAMANHO_PILHA_FALHA_DUPLA]) }; MAX_CPUS];
 
 /// Nulo, código e dados do núcleo, dados e código do usuário, e a TSS (que
 /// ocupa duas entradas).
-static mut GDT: [u64; 7] = [
+const GDT_INICIAL: [u64; 7] = [
     0,
     0x00AF_9A00_0000_FFFF, // código 64 bits, anel 0
     0x00CF_9200_0000_FFFF, // dados, anel 0
@@ -60,6 +67,7 @@ static mut GDT: [u64; 7] = [
     0,
     0,
 ];
+static mut GDT: [[u64; 7]; MAX_CPUS] = [GDT_INICIAL; MAX_CPUS];
 
 #[repr(C, packed)]
 struct Ponteiro {
@@ -67,16 +75,17 @@ struct Ponteiro {
     base: u64,
 }
 
-/// Carrega a GDT e a TSS do Upaon no lugar das do Limine e recarrega os
-/// registros de segmento.
-pub fn carregar() {
-    let tss = &raw mut TSS_UPAON;
-    let gdt = &raw mut GDT;
-    // SEGURANÇA: só este código escreve na TSS e na GDT, antes das
-    // interrupções serem ligadas; depois disso só a pilha do anel 0 muda.
+/// Carrega a GDT e a TSS do processador `cpu` no lugar das do Limine (ou
+/// das do trampolim) e recarrega os registros de segmento.
+pub fn carregar(cpu: usize) {
+    // SEGURANÇA: só os endereços da TSS e da GDT deste processador.
+    let (tss, gdt) = unsafe { (&raw mut TSS_UPAON[cpu], &raw mut GDT[cpu]) };
+    // SEGURANÇA: só este código escreve na TSS e na GDT deste processador,
+    // antes das interrupções serem ligadas nele; depois disso só a pilha do
+    // anel 0 muda.
     unsafe {
         let topo_falha_dupla =
-            (&raw mut PILHA_FALHA_DUPLA) as u64 + TAMANHO_PILHA_FALHA_DUPLA as u64;
+            (&raw mut PILHA_FALHA_DUPLA[cpu]) as u64 + TAMANHO_PILHA_FALHA_DUPLA as u64;
         (*tss).ist[IST_FALHA_DUPLA as usize - 1] = topo_falha_dupla;
 
         let base = tss as u64;
@@ -119,8 +128,9 @@ pub fn carregar() {
 /// Pilha do núcleo que o processador usa quando uma interrupção chega com
 /// um programa rodando.
 pub fn definir_pilha_nucleo(topo: u64) {
-    let tss = &raw mut TSS_UPAON;
-    // SEGURANÇA: um processador só, chamado com as interrupções desligadas;
-    // a TSS fica numa variável estática.
+    // SEGURANÇA: só o endereço da TSS deste processador.
+    let tss = unsafe { &raw mut TSS_UPAON[cpus::atual()] };
+    // SEGURANÇA: a TSS é deste processador, chamado com as interrupções
+    // desligadas; fica numa variável estática.
     unsafe { (&raw mut (*tss).rsp[0]).write_unaligned(topo) };
 }

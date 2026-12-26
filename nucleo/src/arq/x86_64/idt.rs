@@ -7,7 +7,7 @@
 
 use core::arch::{asm, global_asm};
 
-use super::{gdt, pic, serial, teclado};
+use super::{apic, cpus, gdt, pic, serial, teclado};
 
 /// Estado do processador guardado na pilha do núcleo quando chega uma
 /// interrupção, uma exceção ou uma chamada de sistema. Na ordem da pilha.
@@ -87,10 +87,10 @@ macro_rules! entradas {
 
 entradas!(
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
-    26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47
+    26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48
 );
 
-const VETORES: usize = 48;
+const VETORES: usize = 49;
 
 unsafe extern "C" {
     static upaon_tabela_vetores: [u64; VETORES];
@@ -133,8 +133,9 @@ struct Ponteiro {
 /// Vetor da falha dupla, que usa uma pilha só dela (IST 1).
 const FALHA_DUPLA: usize = 8;
 
-/// Preenche a IDT com as 48 entradas e carrega com `lidt`. Chamar depois de
-/// `gdt::carregar`.
+/// Preenche a IDT com as 49 entradas (as exceções, as 16 interrupções do
+/// 8259 e o tique entre processadores) e carrega com `lidt`. Chamar depois
+/// de `gdt::carregar`.
 pub fn carregar() {
     let seletor = gdt::CODIGO_NUCLEO;
     let idt = &raw mut IDT;
@@ -158,12 +159,19 @@ pub fn carregar() {
                 reservado: 0,
             };
         }
-        let ponteiro = Ponteiro {
-            limite: (core::mem::size_of::<Tabela>() - 1) as u16,
-            base: idt as u64,
-        };
-        asm!("lidt [{}]", in(reg) &ponteiro, options(readonly, nostack, preserves_flags));
     }
+    usar();
+}
+
+/// Carrega a IDT já preenchida (nos outros processadores, Etapa 11).
+pub fn usar() {
+    let ponteiro = Ponteiro {
+        limite: (core::mem::size_of::<Tabela>() - 1) as u16,
+        base: (&raw const IDT) as u64,
+    };
+    // SEGURANÇA: a IDT é estática e já foi preenchida pelo primeiro
+    // processador.
+    unsafe { asm!("lidt [{}]", in(reg) &ponteiro, options(readonly, nostack, preserves_flags)) };
 }
 
 const NOMES_EXCECOES: [&str; 32] = [
@@ -232,6 +240,13 @@ extern "C" fn tratar_interrupcao(quadro: &mut Quadro) {
             vetor, nome, quadro.codigo_erro, quadro.rip, endereco_falha
         );
     }
+    if vetor == cpus::VETOR_TIQUE {
+        // O primeiro processador repassou o tique: talvez seja a vez de
+        // outro processo neste.
+        apic::fim_de_interrupcao();
+        crate::proc::tique_outro();
+        return;
+    }
     let irq = vetor - pic::VETOR_BASE;
     match irq {
         0 => crate::tempo::tique(),
@@ -241,7 +256,11 @@ extern "C" fn tratar_interrupcao(quadro: &mut Quadro) {
     }
     pic::fim_de_interrupcao(irq);
     if irq == 0 {
-        // Fim da fatia de tempo: talvez seja a vez de outro processo.
+        // Fim da fatia de tempo: talvez seja a vez de outro processo, aqui
+        // e nos outros processadores.
+        if cpus::ligados() > 1 {
+            apic::para_os_outros(cpus::VETOR_TIQUE);
+        }
         crate::proc::tique();
     }
 }

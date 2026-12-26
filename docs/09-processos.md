@@ -35,7 +35,8 @@ O núcleo nunca executa código de programa (PXN no ARM; no x86_64 isso vem com 
 - Estados: pronto, rodando, dormindo (até um tique), esperando (uma linha do console, um canal ou um filho terminar) e terminado (esperando ser recolhido).
 - Cada processo tem uma pilha de 32 KiB dentro do núcleo, com uma área sem mapa embaixo. Interrupções e chamadas de sistema do processo rodam nela, e o estado dele fica guardado nela enquanto ele não roda.
 - Trocar de processo é trocar de pilha no núcleo (`arq/*/contexto.rs`). No x86_64, a TSS e a área do `syscall` passam a apontar para a pilha do processo novo; no ARM, a pilha do processo já é o SP_EL1.
-- As travas do núcleo desligam as interrupções enquanto estão pegas, então o relógio nunca tira a vez de quem segura uma trava.
+- As travas do núcleo desligam as interrupções enquanto estão pegas, então o relógio nunca tira a vez de quem segura uma trava. Com vários processadores, a trava também espera o outro processador soltar (o bit dela é atômico).
+- Vários processadores (Etapa 11, por enquanto no x86_64): a fila é uma só, e cada processador tem o próprio processo atual e um ocioso só dele (o 0 no primeiro). O primeiro recebe o relógio e as interrupções dos dispositivos e, a cada tique, repassa o tique aos outros pelo APIC. Um processo marca em que processador está desde que é escolhido até a troca seguinte terminar de guardar o contexto dele (`terminar_troca`); antes disso, nenhum outro processador o escolhe e o pai não o recolhe. Como um aviso de outro processador pode chegar entre a conferência e o `bloquear`, quem bloqueia acorda sozinho depois de dois tiques e confere de novo.
 
 ## 9.4 Chamadas de sistema
 

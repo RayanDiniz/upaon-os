@@ -9,8 +9,8 @@ Intel. A Etapa 11 traz esses drivers em partes:
 |---|---|---|
 | 1 | Tela do UEFI, teclado e mouse PS/2, disco SATA (AHCI), rede Intel PRO/1000 e a imagem `upaon-desktop-x86_64.iso` | Feita em 26/12/2026 |
 | 2 | USB (xHCI) com teclado, mouse e telas de toque USB, discos NVMe e as pontes PCI Express | Feita em 26/12/2026 |
-| 3 | Vários processadores ao mesmo tempo | Próxima |
-| 4 | Instalador: prepara um disco vazio e instala o Upaon nele, para ligar sem a imagem | Depois da 3 |
+| 3 | Vários processadores ao mesmo tempo (no x86_64) | Feita em 26/12/2026 |
+| 4 | Instalador: prepara um disco vazio e instala o Upaon nele, para ligar sem a imagem | Próxima |
 
 Com a parte 1, a imagem liga no VirtualBox com as configurações deste
 documento e abre a calculadora pelo mouse e pelo teclado. Com a parte 2,
@@ -119,6 +119,31 @@ direto nas portas do controlador (sem hubs USB) e só HID.
   de 0 a 32767, como o virtio-tablet. É o caso do tablet USB do QEMU e do
   VirtualBox e dos monitores touchscreen.
 
+### Vários processadores (`nucleo/src/arq/x86_64/cpus.rs`)
+
+O firmware entrega o PC com um processador rodando; os outros ficam
+parados até receberem pelo APIC a sequência INIT, SIPI, SIPI. O SIPI faz o
+processador começar no modo de 16 bits, numa página abaixo de 1 MiB que o
+Upaon reserva logo no começo: é o trampolim, um pedaço de assembly que
+passa pelo modo de 32 bits, liga a paginação com as tabelas do núcleo e
+salta para o modo de 64 bits, já na pilha e na função que o primeiro
+processador deixou escritas nele. Os processadores vêm da tabela MADT do
+ACPI, até 16.
+
+- Cada processador tem a própria GDT, TSS e área do `syscall`, e liga as
+  mesmas proteções do primeiro (NX, SMEP e SMAP).
+- As interrupções dos dispositivos continuam todas no primeiro. A cada
+  tique do relógio, ele repassa o tique aos outros (o vetor 48), e cada um
+  troca de processo quando é a vez.
+- O agendador tem uma fila só e um processo atual por processador (ver o
+  documento 9).
+- Com vários processadores, cada um joga fora as traduções de página
+  guardadas a cada tique, e uma pilha do núcleo liberada só volta a ser
+  usada depois que todos fizeram isso.
+
+O ARM continua com um processador só até o primeiro aparelho ARM de
+verdade (o PinePhone, Etapa 13), onde entram o PSCI e os outros núcleos.
+
 ### A imagem do Desktop
 
 O `cargo xtask compilar` gera, além da `upaon-x86_64.iso`, uma cópia com o
@@ -145,8 +170,8 @@ ou AMD.
 2. Nome: `Upaon`. Em **Imagem ISO**, escolha a `upaon-desktop-x86_64.iso`.
 3. Tipo: **Other**. Versão: **Other/Unknown (64-bit)**.
 4. Marque **Pular instalação desassistida**, se aparecer.
-5. Em **Hardware**: memória de **1024 MB** (512 MB é o mínimo), **1
-   processador** (o Upaon ainda usa um só) e marque **Habilitar EFI**.
+5. Em **Hardware**: memória de **1024 MB** (512 MB é o mínimo), até
+   **4 processadores** e marque **Habilitar EFI**.
 6. Em **Disco rígido**: **Não adicionar um disco rígido virtual**. O Upaon
    ainda não formata discos sozinho (ver 18.3).
 7. **Finalizar**.
@@ -198,8 +223,6 @@ já ajuda a achar o problema.
   telas de toque ligados direto nas portas do computador. Um monitor
   touchscreen com hub USB embutido ainda não funciona pelo USB.
 - **Controladoras USB 1.1 e 2.0** do VirtualBox: só a 3.0 (xHCI).
-- **Vários processadores**: parte 3. Com mais de um, o Upaon usa só o
-  primeiro.
 - **Mudar a resolução** e as **Guest Additions** do VirtualBox: não fazem
   parte da Etapa 11.
 - **Som**: Etapa 12.
@@ -239,4 +262,5 @@ dados num NVMe e o controlador USB `qemu-xhci`:
   o clique para o tablet.
 
 E o teste do núcleo "USB: lê o descritor do tablet (HID)" confere a leitura
-do descritor de relatório.
+do descritor de relatório. Desde a parte 3, todas as partidas do x86_64
+rodam com dois processadores (`-smp 2`).

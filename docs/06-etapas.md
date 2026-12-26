@@ -64,7 +64,7 @@ Como ficou (detalhes no [documento de processos](09-processos.md)):
 
 Ficou para depois:
 
-- Vários processadores ao mesmo tempo: APIC completo e I/O APIC no x86_64, GIC v3 no ARM, uma pilha e uma TSS por processador e travas que funcionem entre processadores. Entra antes do primeiro aparelho real (o PC da Etapa 11), que já tem vários núcleos. Até lá o Upaon usa um processador só.
+- Vários processadores ao mesmo tempo: APIC completo e I/O APIC no x86_64, GIC v3 no ARM, uma pilha e uma TSS por processador e travas que funcionem entre processadores. Entra antes do primeiro aparelho real (o PC da Etapa 11), que já tem vários núcleos. Até lá o Upaon usa um processador só. Feito no x86_64 na Etapa 11 (parte 3), com o APIC local de cada processador; as interrupções dos dispositivos seguem no 8259 do primeiro processador, e o I/O APIC fica para quando um dispositivo precisar de interrupções próprias. No ARM, entra com o PinePhone (Etapa 13).
 - Reaproveitar a memória que o Limine usou: o processo 0 ainda roda na pilha que o Limine deu. Vai junto com os vários processadores, quando cada processador ganha a pilha dele.
 - Registros de ponto flutuante na troca de processo: os programas ainda não usam ponto flutuante por hardware. Entra quando um programa precisar, no máximo na Etapa 10 (calculadora).
 - Números de espaço de endereços (ASID no ARM, PCID no x86_64), para não limpar a cache de traduções a cada troca: é só desempenho, fica para quando houver muitos processos.
@@ -219,7 +219,7 @@ Ficou para depois:
 - Imagem para baixar: `upaon-desktop-x86_64.iso`, para pendrive e máquinas virtuais.
 - Instalador: a partir da imagem, prepara um disco vazio (SATA, NVMe ou o disco de uma máquina virtual) com a partição do sistema e o disco de dados `upaon-dados`, instala os pacotes essenciais e o gerenciador de boot, e o aparelho passa a ligar pelo disco, sem o pendrive. Pergunta antes de apagar qualquer coisa. Pedido do Rayan em 26/12/2026.
 - **Marco:** um PC liga pelo pendrive no Upaon, mostra a tela da ZinidTech e abre a calculadora pelo mouse, pelo teclado e, num monitor touchscreen USB, pelo toque.
-- Em partes, a pedido do Rayan, que quer testar no VirtualBox: a parte 1 traz o que o VirtualBox usa (a tela do UEFI, o teclado e o mouse PS/2, o disco SATA e a placa de rede Intel PRO/1000, que entrou porque é a placa padrão das máquinas virtuais), a parte 2 o USB e o NVMe, a parte 3 os vários processadores e a parte 4 o instalador. Partes 1 e 2 feitas em 26/12/2026: ver o [documento do PC e do VirtualBox](18-pc-e-virtualbox.md). Na parte 2, o USB começa sem hubs e só com HID.
+- Em partes, a pedido do Rayan, que quer testar no VirtualBox: a parte 1 traz o que o VirtualBox usa (a tela do UEFI, o teclado e o mouse PS/2, o disco SATA e a placa de rede Intel PRO/1000, que entrou porque é a placa padrão das máquinas virtuais), a parte 2 o USB e o NVMe, a parte 3 os vários processadores e a parte 4 o instalador. Partes 1, 2 e 3 feitas em 26/12/2026: ver o [documento do PC e do VirtualBox](18-pc-e-virtualbox.md). Na parte 2, o USB começa sem hubs e só com HID. Na parte 3, os vários processadores entram no x86_64; no ARM, entram com o PinePhone (Etapa 13), o primeiro aparelho ARM de verdade.
 
 ## Etapa 12 — Edição Upaon Desktop
 

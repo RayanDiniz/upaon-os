@@ -31,11 +31,22 @@ global_asm!(
     "ldp x29, x30, [sp, #80]",
     "add sp, sp, #96",
     "ret",
+    // Primeira vez de um processo: termina a troca (o agendador solta o
+    // processo anterior) e entra no programa.
+    ".global upaon_primeira_vez",
+    "upaon_primeira_vez:",
+    "bl {terminar}",
+    "b upaon_retorno_excecao",
+    terminar = sym terminar_troca,
 );
+
+extern "C" fn terminar_troca() {
+    crate::proc::terminar_troca();
+}
 
 unsafe extern "C" {
     fn upaon_trocar(guardar_sp: *mut usize, novo_sp: usize);
-    fn upaon_retorno_excecao();
+    fn upaon_primeira_vez();
 }
 
 /// Guarda o contexto atual em `*guardar_sp` e passa a rodar o contexto
@@ -52,7 +63,8 @@ pub unsafe fn trocar(guardar_sp: *mut usize, novo_sp: usize) {
 /// Monta, no topo de uma pilha do núcleo nova, o contexto de um processo
 /// que ainda não rodou: um `Quadro` que entra no programa em EL0 e, abaixo
 /// dele, o que `upaon_trocar` espera desempilhar, com o x30 (endereço de
-/// volta) apontando para `upaon_retorno_excecao`. Devolve o `sp` da troca.
+/// volta) apontando para `upaon_primeira_vez`, que termina a troca e segue
+/// para `upaon_retorno_excecao`. Devolve o `sp` da troca.
 /// Os `argumentos` chegam ao programa no `x0` e no `x1`.
 ///
 /// # Segurança
@@ -86,7 +98,7 @@ pub unsafe fn preparar_processo(
         // x30, o endereço de volta do `ret` em `upaon_trocar`.
         registros
             .add(11)
-            .write(upaon_retorno_excecao as *const () as u64);
+            .write(upaon_primeira_vez as *const () as u64);
     }
     sp as usize
 }

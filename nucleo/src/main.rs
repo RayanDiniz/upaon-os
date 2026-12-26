@@ -231,6 +231,10 @@ extern "C" fn inicio() -> ! {
     proc::iniciar();
     arq::ligar_interrupcoes();
     logln!("Proteções do núcleo: {}", arq::ligar_protecoes().join(", "));
+    let processadores = arq::ligar_outros_processadores();
+    if processadores > 1 {
+        logln!("Processadores: {processadores} ligados");
+    }
     logln!("Upaon iniciado");
 
     let pediu_monitor = linha_de_comando()

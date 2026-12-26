@@ -202,6 +202,13 @@ pub unsafe fn ativar_espaco(processo: Option<&Tabela>) {
     unsafe { crate::arq::mmu::trocar_espaco(raiz) };
 }
 
+/// A tabela de páginas do processo 0 (no x86_64, com as duas metades): a
+/// que os outros processadores usam ao acordar.
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))] // só os vários processadores do x86_64
+pub fn raiz_do_nucleo() -> u64 {
+    RAIZ_BAIXA_NUCLEO.load(Ordering::Relaxed)
+}
+
 /// Mapeia `tamanho` bytes de páginas físicas novas (não precisam ser
 /// seguidas) a partir de `virtual_`.
 pub fn mapear_novas(virtual_: u64, tamanho: u64) -> Result<(), Erro> {

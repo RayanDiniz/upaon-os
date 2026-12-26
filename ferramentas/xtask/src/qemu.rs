@@ -711,6 +711,8 @@ fn testar_pc(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar("Rede rede0: Intel PRO/1000", TEMPO_LIMITE)?;
     sessao.esperar("Disco disco0: SATA", limite)?;
     sessao.esperar("Entrada: mouse PS/2", limite)?;
+    // Parte 3: os dois processadores da máquina ligados.
+    sessao.esperar("Processadores: 2 ligados", limite)?;
     sessao.esperar_inicio()?;
     entrar(sessao, USUARIO, SENHA)?;
     // O disco SATA é o mesmo das outras partidas: a nota da partida 2 está lá.

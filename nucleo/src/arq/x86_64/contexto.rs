@@ -30,11 +30,22 @@ global_asm!(
     "pop rbx",
     "pop rbp",
     "ret",
+    // Primeira vez de um processo: termina a troca (o agendador solta o
+    // processo anterior) e entra no programa.
+    ".global upaon_primeira_vez",
+    "upaon_primeira_vez:",
+    "call {terminar}",
+    "jmp upaon_retorno_interrupcao",
+    terminar = sym terminar_troca,
 );
+
+extern "C" fn terminar_troca() {
+    crate::proc::terminar_troca();
+}
 
 unsafe extern "C" {
     fn upaon_trocar(guardar_sp: *mut usize, novo_sp: usize);
-    fn upaon_retorno_interrupcao();
+    fn upaon_primeira_vez();
 }
 
 /// Guarda o contexto atual em `*guardar_sp` e passa a rodar o contexto
@@ -51,6 +62,7 @@ pub unsafe fn trocar(guardar_sp: *mut usize, novo_sp: usize) {
 /// Monta, no topo de uma pilha do núcleo nova, o contexto de um processo
 /// que ainda não rodou: um `Quadro` que entra no programa em modo usuário
 /// e, abaixo dele, o que `upaon_trocar` espera desempilhar, voltando para
+/// `upaon_primeira_vez`, que termina a troca e segue para
 /// `upaon_retorno_interrupcao`. Devolve o `rsp` a usar na troca. Os
 /// `argumentos` chegam ao programa no `rdi` e no `rsi`.
 ///
@@ -90,7 +102,7 @@ pub unsafe fn preparar_processo(
         }
         topo_troca
             .add(6)
-            .write(upaon_retorno_interrupcao as *const () as u64);
+            .write(upaon_primeira_vez as *const () as u64);
     }
     sp as usize
 }

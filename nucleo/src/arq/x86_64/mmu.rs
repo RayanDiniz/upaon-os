@@ -139,6 +139,26 @@ pub unsafe fn ativar(raiz: u64, _raiz_baixa: u64) {
     }
 }
 
+/// Nos outros processadores (Etapa 11): a mesma tabela PAT do primeiro. O
+/// trampolim já ligou o bit de não executar, a proteção de escrita e as
+/// páginas globais.
+pub fn preparar_outro_processador() {
+    // SEGURANÇA: o mesmo valor que `ativar` pôs no primeiro processador.
+    unsafe { escrever_msr(MSR_PAT, PAT) };
+}
+
+/// Joga fora todas as traduções guardadas, até as globais (as do núcleo):
+/// desliga e liga o PGE.
+pub fn limpar_traducoes() {
+    let cr4: u64;
+    // SEGURANÇA: só lê e reescreve o CR4, desligando e religando o PGE.
+    unsafe {
+        asm!("mov {}, cr4", out(reg) cr4, options(nomem, nostack));
+        asm!("mov cr4, {}", in(reg) cr4 & !CR4_PGE, options(nostack));
+        asm!("mov cr4, {}", in(reg) cr4, options(nostack));
+    }
+}
+
 /// Troca o espaço de endereços: `raiz` é a tabela do processo (ou a do
 /// núcleo, para o processo 0). As páginas do núcleo são globais e ficam na
 /// cache de traduções; as do processo anterior saem.
