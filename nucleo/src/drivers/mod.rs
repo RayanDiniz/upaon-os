@@ -1,8 +1,10 @@
 //! Drivers dentro do núcleo. Por enquanto: o barramento PCI, o disco
 //! virtio do QEMU (Etapa 5), a placa de rede virtio (Etapa 6), a fonte de
-//! entropia virtio (Etapa 9) e a placa de vídeo, o teclado e o toque
-//! virtio (Etapa 10).
+//! entropia virtio (Etapa 9), a placa de vídeo, o teclado e o toque
+//! virtio (Etapa 10) e, para os PCs e o VirtualBox, os discos SATA (AHCI)
+//! e a placa de rede Intel PRO/1000 (Etapa 11).
 
+mod ahci;
 pub mod pci;
 mod virtio;
 mod virtio_blk;
@@ -21,21 +23,18 @@ pub fn iniciar() {
     for funcao in pci::funcoes() {
         if virtio_blk::reconhece(&funcao) {
             match virtio_blk::ligar(&funcao) {
-                Ok(disco) => {
-                    let nome = crate::hal::armazenamento::registrar(disco);
-                    if let Some(disco) = crate::hal::armazenamento::achar(&nome) {
-                        crate::logln!(
-                            "Disco {nome}: virtio, {} MiB{}",
-                            disco.setores() / 2048,
-                            if disco.so_leitura() {
-                                ", só leitura"
-                            } else {
-                                ""
-                            }
-                        );
+                Ok(disco) => registrar_disco(disco, "virtio"),
+                Err(e) => crate::logln!("Aviso: o disco virtio em {funcao} não ligou: {e}"),
+            }
+        }
+        if ahci::reconhece(&funcao) {
+            match ahci::ligar(&funcao) {
+                Ok(discos) => {
+                    for disco in discos {
+                        registrar_disco(disco, "SATA");
                     }
                 }
-                Err(e) => crate::logln!("Aviso: o disco virtio em {funcao} não ligou: {e}"),
+                Err(e) => crate::logln!("Aviso: o controlador SATA em {funcao} não ligou: {e}"),
             }
         }
         if virtio_rng::reconhece(&funcao) {
@@ -76,4 +75,13 @@ pub fn iniciar() {
             }
         }
     }
+}
+
+fn registrar_disco(disco: alloc::sync::Arc<dyn crate::hal::armazenamento::Disco>, tipo: &str) {
+    let (mib, so_leitura) = (disco.setores() / 2048, disco.so_leitura());
+    let nome = crate::hal::armazenamento::registrar(disco);
+    crate::logln!(
+        "Disco {nome}: {tipo}, {mib} MiB{}",
+        if so_leitura { ", só leitura" } else { "" }
+    );
 }
