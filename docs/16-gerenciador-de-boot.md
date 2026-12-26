@@ -24,7 +24,7 @@ A partição EFI é FAT16 com o rótulo `UPAON BOOT`, montada pelo `xtask` (`fer
 
 ## 16.2 Do firmware ao núcleo
 
-1. O firmware liga o `arranque`, que escreve `Upaon: gerenciador de boot 0.11.0` e mostra a tela da ZinidTech.
+1. O firmware liga o `arranque`, que escreve `Upaon: gerenciador de boot 0.12.0` e mostra a tela da ZinidTech.
 2. O `arranque` procura o disco de dados: a partição ext2 com o rótulo `upaon-dados`, lida pelo próprio UEFI (somente leitura, `src/ext2.rs`). Ele lê:
    - `sistema/geracao`, a geração em uso;
    - `sistema/partida-ok`, o último boot confirmado;
