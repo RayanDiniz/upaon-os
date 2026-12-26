@@ -36,7 +36,7 @@ Para quem vai compilar: veja [Como compilar e rodar](#como-compilar-e-rodar).
 
 ## Versões
 
-Proposta, para o Rayan decidir: até a Edição Desktop ficar completa, cada versão é uma **prévia de desenvolvimento (alfa)**, numerada `0.<etapa>.<correção>`.
+Até a Edição Desktop ficar completa, cada versão é uma **prévia de desenvolvimento (alfa)**, numerada `0.<etapa>.<correção>`. A atual é a **0.11.0**.
 
 | Versão | O que traz | Tipo |
 |---|---|---|
@@ -44,7 +44,7 @@ Proposta, para o Rayan decidir: até a Edição Desktop ficar completa, cada ver
 | 0.12 | Etapa 12: a Edição Desktop, com janelas, áudio e notebook | Beta, a primeira com cara de sistema para o dia a dia |
 | 1.0 | O Desktop com a loja e os apps próprios | A primeira versão estável |
 
-O sistema ainda se apresenta como `0.0.1`. Se a proposta for aprovada, o número muda junto, e cada versão ganha uma tag (`v0.11.0`), que publica a imagem nos Releases quando as chaves de publicação existirem.
+O número sai na abertura do sistema e do gerenciador de boot. Cada versão ganha uma tag (`v0.11.0`), que publica a imagem nos Releases quando as chaves de publicação existirem; sem as chaves, a imagem fica nos artefatos do GitHub Actions.
 
 ## O plano em uma página
 
