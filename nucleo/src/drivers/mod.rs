@@ -25,6 +25,18 @@ pub fn sondar_entrada() {
     virtio_input::sondar();
     xhci::sondar();
     hda::sondar();
+    if crate::arq::botao_de_energia() {
+        BOTAO_DE_ENERGIA.store(true, core::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// O botão de energia foi apertado: o núcleo ocioso roda o `desligar`.
+static BOTAO_DE_ENERGIA: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+
+/// Diz se o botão de energia foi apertado (uma vez só).
+pub fn botao_de_energia_apertado() -> bool {
+    BOTAO_DE_ENERGIA.swap(false, core::sync::atomic::Ordering::Relaxed)
 }
 
 /// Procura os dispositivos e liga os que o Upaon conhece.

@@ -195,6 +195,11 @@ pub fn contador_ciclos() -> u64 {
 }
 
 /// Espera a próxima interrupção.
+/// O botão de energia: no ARM, ainda não (vem com o PinePhone, Etapa 13).
+pub fn botao_de_energia() -> bool {
+    false
+}
+
 pub fn esperar_interrupcao() {
     // SEGURANÇA: `wfi` só espera um evento; não lê nem escreve memória.
     unsafe { asm!("wfi", options(nomem, nostack)) };

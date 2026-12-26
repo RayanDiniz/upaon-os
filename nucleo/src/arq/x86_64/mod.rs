@@ -75,6 +75,47 @@ pub fn iniciar_dispositivos() {
     );
     apic::definir_base(APIC.load(Ordering::Relaxed));
     ligar_modo_acpi(&t.energia);
+    ligar_botao_de_energia(&t.energia);
+}
+
+/// O bit do botão de energia nos registros de eventos PM1.
+const BOTAO_DE_ENERGIA: u16 = 1 << 8;
+
+/// Liga o aviso do botão de energia fixo do ACPI (Etapa 12). O núcleo olha
+/// o aviso a cada tique, sem interrupção.
+fn ligar_botao_de_energia(energia: &crate::acpi::Energia) {
+    if !energia.botao_fixo || energia.pm1a_evento == 0 || energia.pm1_evento_tamanho < 4 {
+        return;
+    }
+    let habilitar = energia.pm1a_evento + energia.pm1_evento_tamanho as u16 / 2;
+    // SEGURANÇA: portas dos registros PM1 informadas pelo FADT. O aviso se
+    // limpa escrevendo 1 nele.
+    unsafe {
+        porta::escrever_u16(energia.pm1a_evento, BOTAO_DE_ENERGIA);
+        porta::escrever_u16(habilitar, porta::ler_u16(habilitar) | BOTAO_DE_ENERGIA);
+    }
+    BOTAO_LIGADO.store(true, Ordering::Relaxed);
+}
+
+static BOTAO_LIGADO: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Diz se o botão de energia foi apertado desde a última vez (e limpa o
+/// aviso).
+pub fn botao_de_energia() -> bool {
+    if !BOTAO_LIGADO.load(Ordering::Relaxed) {
+        return false;
+    }
+    let Some(energia) = ACPI.pegar().map(|t| t.energia) else {
+        return false;
+    };
+    // SEGURANÇA: a mesma de `ligar_botao_de_energia`.
+    unsafe {
+        if porta::ler_u16(energia.pm1a_evento) & BOTAO_DE_ENERGIA == 0 {
+            return false;
+        }
+        porta::escrever_u16(energia.pm1a_evento, BOTAO_DE_ENERGIA);
+    }
+    true
 }
 
 /// Em alguns PCs o firmware começa fora do modo ACPI; sem ele, o
