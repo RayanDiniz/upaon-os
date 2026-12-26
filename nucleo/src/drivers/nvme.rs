@@ -113,9 +113,9 @@ impl Par {
         // SEGURANÇA: a campainha é um registro do controlador.
         unsafe { write_volatile(self.campainha_envio as *mut u32, self.fim_envio as u32) };
 
-        let resposta = memoria::fisico_para_virtual(
-            self.respostas + self.comeco_respostas as u64 * 16,
-        ) as *const u32;
+        let resposta =
+            memoria::fisico_para_virtual(self.respostas + self.comeco_respostas as u64 * 16)
+                as *const u32;
         for _ in 0..50_000_000u64 {
             // SEGURANÇA: a fila de respostas é deste par.
             let estado = unsafe { read_volatile(resposta.add(3)) };
@@ -218,7 +218,10 @@ pub fn ligar(funcao: &Funcao) -> Result<Arc<dyn Disco>, &'static str> {
     let (setores, formato) = unsafe {
         let setores = read_volatile(id as *const u64);
         let indice = (read_volatile(id.add(26)) & 0xF) as usize;
-        (setores, read_volatile(id.add(128 + 4 * indice) as *const u32))
+        (
+            setores,
+            read_volatile(id.add(128 + 4 * indice) as *const u32),
+        )
     };
     if (formato >> 16) & 0xFF != 9 {
         return Err("o disco NVMe usa setores que não são de 512 bytes (ainda não aceito)");
@@ -227,10 +230,22 @@ pub fn ligar(funcao: &Funcao) -> Result<Arc<dyn Disco>, &'static str> {
     // O par de filas de leitura e escrita (fila 1).
     let es = Par::novo(registros, 1, passo)?;
     let tamanho = (ENTRADAS as u32 - 1) << 16 | 1;
-    adm.comando(ADM_CRIAR_FILA_RESPOSTAS, 0, es.respostas, 0, [tamanho, 1, 0, 0, 0, 0])
-        .map_err(|_| "o disco NVMe não criou a fila de respostas")?;
-    adm.comando(ADM_CRIAR_FILA_ENVIO, 0, es.envio, 0, [tamanho, 1 << 16 | 1, 0, 0, 0, 0])
-        .map_err(|_| "o disco NVMe não criou a fila de envio")?;
+    adm.comando(
+        ADM_CRIAR_FILA_RESPOSTAS,
+        0,
+        es.respostas,
+        0,
+        [tamanho, 1, 0, 0, 0, 0],
+    )
+    .map_err(|_| "o disco NVMe não criou a fila de respostas")?;
+    adm.comando(
+        ADM_CRIAR_FILA_ENVIO,
+        0,
+        es.envio,
+        0,
+        [tamanho, 1 << 16 | 1, 0, 0, 0, 0],
+    )
+    .map_err(|_| "o disco NVMe não criou a fila de envio")?;
 
     Ok(Arc::new(DiscoNvme {
         setores,
@@ -259,7 +274,14 @@ impl Estado {
             1,
             self.dados,
             prp2,
-            [setor as u32, (setor >> 32) as u32, setores.saturating_sub(1), 0, 0, 0],
+            [
+                setor as u32,
+                (setor >> 32) as u32,
+                setores.saturating_sub(1),
+                0,
+                0,
+                0,
+            ],
         )
     }
 

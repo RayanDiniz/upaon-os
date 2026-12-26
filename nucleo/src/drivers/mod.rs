@@ -2,10 +2,12 @@
 //! virtio do QEMU (Etapa 5), a placa de rede virtio (Etapa 6), a fonte de
 //! entropia virtio (Etapa 9), a placa de vídeo, o teclado e o toque
 //! virtio (Etapa 10) e, para os PCs e o VirtualBox, os discos SATA (AHCI)
-//! e NVMe, e a placa de rede Intel PRO/1000 (Etapa 11).
+//! e NVMe, a placa de rede Intel PRO/1000 e o USB (xHCI) com teclados,
+//! mouses e telas de toque (Etapa 11).
 
 mod ahci;
 mod e1000;
+pub mod hid;
 mod nvme;
 pub mod pci;
 mod virtio;
@@ -14,10 +16,12 @@ pub mod virtio_gpu;
 mod virtio_input;
 mod virtio_net;
 pub mod virtio_rng;
+mod xhci;
 
 /// A cada tique do relógio: os eventos do teclado e do toque.
 pub fn sondar_entrada() {
     virtio_input::sondar();
+    xhci::sondar();
 }
 
 /// Procura os dispositivos e liga os que o Upaon conhece.
@@ -27,6 +31,16 @@ pub fn iniciar() {
             match virtio_blk::ligar(&funcao) {
                 Ok(disco) => registrar_disco(disco, "virtio"),
                 Err(e) => crate::logln!("Aviso: o disco virtio em {funcao} não ligou: {e}"),
+            }
+        }
+        if xhci::reconhece(&funcao) {
+            match xhci::ligar(&funcao) {
+                Ok(nomes) => {
+                    for nome in nomes {
+                        crate::logln!("Entrada: {nome}");
+                    }
+                }
+                Err(e) => crate::logln!("Aviso: o controlador USB em {funcao} não ligou: {e}"),
             }
         }
         if nvme::reconhece(&funcao) {

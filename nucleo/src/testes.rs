@@ -45,6 +45,10 @@ const TESTES: &[Teste] = &[
     ("relógio: datas para segundos e de volta", relogio_datas),
     ("sorteio: ChaCha20 bate com a RFC 8439", sorteio_chacha20),
     (
+        "USB: lê o descritor do tablet (HID)",
+        crate::drivers::hid::teste_descritor,
+    ),
+    (
         "processos: cada um tem a própria metade baixa",
         espacos_separados,
     ),
