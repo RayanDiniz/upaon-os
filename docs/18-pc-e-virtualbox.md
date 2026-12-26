@@ -10,6 +10,7 @@ Intel. A Etapa 11 traz esses drivers em partes:
 | 1 | Tela do UEFI, teclado e mouse PS/2, disco SATA (AHCI), rede Intel PRO/1000 e a imagem `upaon-desktop-x86_64.iso` | Feita em 26/12/2026 |
 | 2 | USB (xHCI) com teclado, mouse e telas de toque USB, e discos NVMe | Próxima |
 | 3 | Vários processadores ao mesmo tempo | Depois da 2 |
+| 4 | Instalador: prepara um disco vazio e instala o Upaon nele, para ligar sem a imagem | Depois da 3 |
 
 Com a parte 1, a imagem liga no VirtualBox com as configurações deste
 documento e abre a calculadora pelo mouse e pelo teclado.
@@ -131,8 +132,8 @@ já ajuda a achar o problema.
 
 - **Guardar arquivos**: sem um disco com o sistema de arquivos ext2 de
   rótulo `upaon-dados`, o Upaon roda direto da imagem, e os arquivos ficam
-  só na memória até desligar. O driver SATA já lê e escreve, mas o Upaon
-  ainda não tem um instalador que prepare um disco vazio.
+  só na memória até desligar. O driver SATA já lê e escreve, mas o
+  instalador, que prepara um disco vazio, chega na parte 4.
 - **Mouse USB e tablet USB** do VirtualBox: parte 2. Por isso o mouse é o
   PS/2, e é preciso clicar na janela para entregar o mouse.
 - **Vários processadores**: parte 3. Com mais de um, o Upaon usa só o
