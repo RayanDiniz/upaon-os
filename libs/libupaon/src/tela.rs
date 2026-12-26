@@ -59,3 +59,9 @@ pub fn compartilhar(nome: &str, tamanho: usize, convidado: Option<u32>) -> Resul
     })
     .map(|endereco| endereco as *mut u8)
 }
+
+/// Tira do processo um mapa de [`compartilhar`] (o endereço que ele deu).
+pub fn desmapear(endereco: *mut u8) -> Result<(), Erro> {
+    // SEGURANÇA: quem chama não usa mais a memória desse endereço.
+    resultado(unsafe { bruto::chamada1(chamada::DESMAPEAR, endereco as usize) }).map(|_| ())
+}

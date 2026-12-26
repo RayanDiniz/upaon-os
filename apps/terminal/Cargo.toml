@@ -1,0 +1,15 @@
+[package]
+name = "terminal"
+description = "Terminal da área de trabalho do Upaon: o shell mare numa janela"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "terminal"
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../../libs/libupaon" }
+libtela = { path = "../../libs/libtela" }

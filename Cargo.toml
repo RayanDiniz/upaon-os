@@ -28,6 +28,7 @@ members = [
     "sistema/vitral",
     "sistema/entrada",
     "apps/calculadora",
+    "apps/terminal",
     "ferramentas/xtask",
     "ferramentas/ponte",
     "ferramentas/upa-assinar",

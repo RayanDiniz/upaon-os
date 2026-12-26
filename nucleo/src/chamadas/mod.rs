@@ -136,6 +136,13 @@ pub fn tratar(numero: usize, argumentos: [u64; 6]) -> isize {
         .map(|_| 0),
         chamada::LER_EVENTOS => ler_eventos(a, b as usize, c),
         chamada::COMPARTILHAR => compartilhar(a, b as usize, c, d),
+        chamada::DESMAPEAR => {
+            if proc::desmapear_emprestada(a) {
+                Ok(0)
+            } else {
+                Err(erro::ARGUMENTO_INVALIDO)
+            }
+        }
         _ => Err(erro::CHAMADA_DESCONHECIDA),
     };
     resposta.unwrap_or_else(|codigo| codigo)

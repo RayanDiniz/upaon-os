@@ -68,7 +68,7 @@ A memória que não é só do processo (a tela, a memória compartilhada) fica n
    - com Esc (Voltar), pede para o app da frente fechar.
 5. Quando o último app termina, o `vitral` encerra o `entrada` e termina, e o núcleo devolve a tela ao console.
 
-Cada app ocupa a área toda, um na frente do outro, como num celular. As janelas que se movem vêm com a edição Desktop (Etapa 12).
+Cada app ocupa a área toda, um na frente do outro, como num celular. Na Etapa 12, o `vitral` passou a ter janelas que se movem, com barra de tarefas: ver o [documento da área de trabalho](19-area-de-trabalho.md).
 
 O `entrada` lê os eventos crus e escreve eventos comuns:
 - o toque, ou o botão esquerdo do mouse, vira começo, movimento e fim, já nas coordenadas da tela;

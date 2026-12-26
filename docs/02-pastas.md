@@ -42,11 +42,11 @@ upaon-os/
 │   ├── cais/                # recebe o ponte shell pela rede (os comandos de rede estão no base)
 │   ├── contas/              # usuários e grupos
 │   ├── editar/              # editor de texto
-│   ├── vitral/              # compositor: junta as telas dos apps
+│   ├── vitral/              # compositor e área de trabalho: janelas, barra de tarefas, menu
 │   ├── entrada/             # toque, botões e controle remoto viram eventos comuns
 │   ├── energia/             # bateria, suspensão e brilho
 │   └── arquipelago/         # integração entre aparelhos do mesmo usuário
-├── apps/                    # apps gráficos feitos com a libtela (a calculadora, desde a Etapa 10)
+├── apps/                    # apps gráficos feitos com a libtela (a calculadora e o terminal)
 ├── drivers/                 # drivers grandes que rodam como processos isolados (GPU, Wi-Fi)
 ├── edicoes/
 │   ├── movel/               # tela inicial de toque, barra de status, sensores
