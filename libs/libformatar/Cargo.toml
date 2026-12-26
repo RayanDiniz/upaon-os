@@ -1,0 +1,12 @@
+[package]
+name = "libformatar"
+description = "Tabela de partições GPT, FAT32 e ext2 vazios: o que o instalador do Upaon grava num disco"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+bench = false
+
+[dev-dependencies]
+fatfs = "0.3"

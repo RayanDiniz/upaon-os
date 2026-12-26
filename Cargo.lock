@@ -770,6 +770,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "instalar"
+version = "0.11.0"
+dependencies = [
+ "libformatar",
+ "libupaon",
+]
+
+[[package]]
 name = "js-sys"
 version = "0.3.108"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -803,6 +811,13 @@ dependencies = [
  "argon2",
  "base64ct",
  "libupaon",
+]
+
+[[package]]
+name = "libformatar"
+version = "0.11.0"
+dependencies = [
+ "fatfs",
 ]
 
 [[package]]
@@ -1943,6 +1958,7 @@ version = "0.11.0"
 dependencies = [
  "fatfs",
  "flate2",
+ "libformatar",
  "libupa",
  "sha2 0.11.3",
  "tar",

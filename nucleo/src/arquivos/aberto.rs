@@ -10,6 +10,7 @@ use upaon_abi::{erro, modo};
 use super::canal::{PontaEscrita, PontaLeitura, Tentativa};
 use super::ramfs::Conteudo;
 use crate::console;
+use crate::hal::armazenamento::{Disco, ErroDisco, TAMANHO_SETOR};
 use crate::proc::Evento;
 use crate::trava::Trava;
 
@@ -51,6 +52,74 @@ pub enum Aberto {
     Escuta(crate::rede::Escuta),
     Leitura(PontaLeitura),
     Escrita(PontaEscrita),
+    /// Um disco ou uma partição inteira (`/disp/disco1`), para o
+    /// instalador. Lê e escreve em setores inteiros.
+    Bloco(Bloco),
+}
+
+/// Disco aberto em `/disp`. Ao fechar um disco inteiro em que se escreveu,
+/// a tabela de partições é lida de novo.
+pub struct Bloco {
+    pub nome: alloc::string::String,
+    pub disco: Arc<dyn Disco>,
+    pub inteiro: bool,
+    pub posicao: u64,
+    pub modo: usize,
+    pub escrito: bool,
+}
+
+impl Bloco {
+    /// Confere posição e tamanho (setores inteiros, dentro do disco) e
+    /// devolve o setor e quantos bytes cabem.
+    fn medir(&self, bytes: usize) -> Result<(u64, usize), isize> {
+        if !self.posicao.is_multiple_of(TAMANHO_SETOR as u64)
+            || !bytes.is_multiple_of(TAMANHO_SETOR)
+        {
+            return Err(erro::ARGUMENTO_INVALIDO);
+        }
+        let setor = self.posicao / TAMANHO_SETOR as u64;
+        let resto = self.disco.setores().saturating_sub(setor) as usize * TAMANHO_SETOR;
+        Ok((setor, bytes.min(resto)))
+    }
+
+    fn ler(&mut self, espaco: &mut [u8]) -> Result<usize, isize> {
+        let (setor, n) = self.medir(espaco.len())?;
+        self.disco
+            .ler(setor, &mut espaco[..n])
+            .map_err(|_| erro::ARGUMENTO_INVALIDO)?;
+        self.posicao += n as u64;
+        Ok(n)
+    }
+
+    fn escrever(&mut self, bytes: &[u8]) -> Result<usize, isize> {
+        if self.modo & modo::ESCREVER == 0 {
+            return Err(erro::DESCRITOR_INVALIDO);
+        }
+        let (setor, n) = self.medir(bytes.len())?;
+        if n == 0 && !bytes.is_empty() {
+            return Err(erro::SEM_ESPACO);
+        }
+        self.disco
+            .escrever(setor, &bytes[..n])
+            .map_err(|e| match e {
+                ErroDisco::SoLeitura => erro::SO_LEITURA,
+                _ => erro::ARGUMENTO_INVALIDO,
+            })?;
+        self.escrito = true;
+        self.posicao += n as u64;
+        Ok(n)
+    }
+}
+
+impl Drop for Bloco {
+    fn drop(&mut self) {
+        if self.escrito {
+            let _ = self.disco.descarregar();
+            if self.inteiro {
+                crate::hal::armazenamento::reler_particoes(&self.nome);
+            }
+        }
+    }
 }
 
 fn da_rede(tentativa: crate::rede::Tentativa<usize>) -> Tentativa {
@@ -112,7 +181,24 @@ impl Aberto {
             Aberto::Escuta(_) => Tentativa::Erro(erro::DESCRITOR_INVALIDO),
             Aberto::Leitura(ponta) => ponta.tentar_ler(espaco),
             Aberto::Escrita(_) => Tentativa::Erro(erro::DESCRITOR_INVALIDO),
+            Aberto::Bloco(b) => match b.ler(espaco) {
+                Ok(n) => Tentativa::Feito(n),
+                Err(e) => Tentativa::Erro(e),
+            },
         }
+    }
+
+    /// Se ler e escrever nunca esperam (arquivos e discos, não console,
+    /// rede ou canal): a chamada pode passar pedaços grandes de uma vez.
+    pub fn nunca_espera(&self) -> bool {
+        matches!(
+            self,
+            Aberto::Ram { .. }
+                | Aberto::Estatico { .. }
+                | Aberto::Gerado { .. }
+                | Aberto::Disco { .. }
+                | Aberto::Bloco(_)
+        )
     }
 
     /// Tenta escrever sem esperar.
@@ -176,6 +262,10 @@ impl Aberto {
             Aberto::Escuta(_) => Tentativa::Erro(erro::DESCRITOR_INVALIDO),
             Aberto::Escrita(ponta) => ponta.tentar_escrever(bytes),
             Aberto::Leitura(_) => Tentativa::Erro(erro::DESCRITOR_INVALIDO),
+            Aberto::Bloco(b) => match b.escrever(bytes) {
+                Ok(n) => Tentativa::Feito(n),
+                Err(e) => Tentativa::Erro(e),
+            },
         }
     }
 
@@ -190,6 +280,7 @@ impl Aberto {
             Aberto::Disco {
                 fs, inode, posicao, ..
             } => (posicao, fs.tamanho(*inode)?),
+            Aberto::Bloco(b) => (&mut b.posicao, b.disco.setores() * TAMANHO_SETOR as u64),
             _ => return Err(erro::DESCRITOR_INVALIDO),
         };
         let base = match de_onde {

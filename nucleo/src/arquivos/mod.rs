@@ -32,7 +32,7 @@ pub mod aberto;
 pub mod caminho;
 pub mod canal;
 pub mod ext2;
-mod infofs;
+pub mod infofs;
 mod ramfs;
 mod tarfs;
 
@@ -187,7 +187,14 @@ pub fn metadados(absoluto: &str) -> Result<Meta, isize> {
         }
         Montagem::Disp => {
             let (t, n) = infofs::info_disp(relativo)?;
-            (t, n, (if t == tipo::PASTA { 0o755 } else { 0o666 }, 0, 0))
+            let modo = if t == tipo::PASTA {
+                0o755
+            } else if e_disco(relativo) {
+                0o600
+            } else {
+                0o666
+            };
+            (t, n, (modo, 0, 0))
         }
         Montagem::Disco(fs) => {
             let (t, n, _) = fs.info(relativo)?;
@@ -317,6 +324,40 @@ fn resolver(absoluto: &str) -> (Montagem, String) {
         return (Montagem::Disco(fs), relativo);
     }
     (Montagem::Ram, String::from(absoluto))
+}
+
+/// Se `relativo` (de `/disp`) é um disco ou uma partição.
+fn e_disco(relativo: &str) -> bool {
+    crate::hal::armazenamento::achar(relativo.trim_matches('/')).is_some()
+}
+
+/// Abre um disco de `/disp` (só a raiz). Para escrever, nem o disco nem
+/// uma partição dele podem estar montados.
+fn abrir_disco(nome: &str, modo: usize) -> Result<Aberto, isize> {
+    use crate::hal::armazenamento;
+    let disco = armazenamento::achar(nome).ok_or(erro::NAO_ENCONTRADO)?;
+    if !crate::proc::credenciais().raiz() {
+        return Err(erro::SEM_PERMISSAO);
+    }
+    let inteiro = armazenamento::e_inteiro(nome);
+    if modo & (modo::ESCREVER | modo::ACRESCENTAR) != 0 {
+        let particao = alloc::format!("{nome}p");
+        if MONTADOS
+            .pegar()
+            .iter()
+            .any(|m| !m.ligacao && (m.disco == nome || (inteiro && m.disco.starts_with(&particao))))
+        {
+            return Err(erro::OCUPADO);
+        }
+    }
+    Ok(Aberto::Bloco(aberto::Bloco {
+        nome: String::from(nome),
+        disco,
+        inteiro,
+        posicao: 0,
+        modo,
+        escrito: false,
+    }))
 }
 
 fn e_ponto_de_montagem(absoluto: &str) -> bool {
@@ -621,6 +662,10 @@ fn abrir_sem_conferir(absoluto: &str, modo: usize) -> Result<Descritor, isize> {
             Err(erro::E_PASTA) => Aberto::Pasta,
             Err(e) => return Err(e),
         },
+        Montagem::Info if infofs::estatico(relativo).is_some() => Aberto::Estatico {
+            dados: infofs::estatico(relativo).unwrap_or(&[]),
+            posicao: 0,
+        },
         Montagem::Info => match infofs::abrir(relativo) {
             Ok(dados) => Aberto::Gerado { dados, posicao: 0 },
             Err(erro::E_PASTA) => Aberto::Pasta,
@@ -630,7 +675,7 @@ fn abrir_sem_conferir(absoluto: &str, modo: usize) -> Result<Descritor, isize> {
             "console" => Aberto::Console,
             "nulo" => Aberto::Nulo,
             "" => Aberto::Pasta,
-            _ => return Err(erro::NAO_ENCONTRADO),
+            nome => abrir_disco(nome, modo)?,
         },
         Montagem::Disco(fs) => match fs.info(relativo) {
             Ok((tipo::PASTA, _, _)) if escrever => return Err(erro::E_PASTA),

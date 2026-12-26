@@ -550,6 +550,36 @@ fn arrancar() -> Result<(), String> {
     let tamanho_initrd = initrd_arquivo.len() as u64;
     drop(initrd_arquivo);
 
+    // Ligando da imagem, o que o instalador grava no disco vai junto, se a
+    // imagem tiver (Etapa 11). Sem ele, o sistema liga igual.
+    let instalacao = match origem {
+        Origem::Imagem => ler("\\boot\\instalacao.tar").ok(),
+        Origem::Geracao(_) => None,
+    };
+    let instalacao = match instalacao {
+        Some(dados) if !dados.is_empty() => {
+            let paginas = (dados.len() as u64).div_ceil(PAGINA) as usize;
+            match arena::reservar_paginas(paginas, arena::MEMORIA_NUCLEO) {
+                Ok(endereco) => {
+                    // SEGURANÇA: as páginas foram reservadas para o tar inteiro.
+                    unsafe {
+                        core::ptr::copy_nonoverlapping(
+                            dados.as_ptr(),
+                            endereco as *mut u8,
+                            dados.len(),
+                        )
+                    };
+                    Some((endereco, dados.len() as u64))
+                }
+                Err(e) => {
+                    dizer!("Upaon: sem memória para a instalação ({e:?}); ligando sem ela");
+                    None
+                }
+            }
+        }
+        _ => None,
+    };
+
     let (rsdp, arvore) = tabelas_do_firmware();
 
     // Até onde vai a memória, para o mapa direto e o mapa no próprio
@@ -583,6 +613,7 @@ fn arrancar() -> Result<(), String> {
         hhdm: HHDM,
         tela: tela_do_nucleo,
         initrd: (initrd, tamanho_initrd),
+        instalacao,
         linha_de_comando: &linha_de_comando,
         rsdp,
         arvore,

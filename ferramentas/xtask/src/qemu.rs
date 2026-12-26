@@ -104,19 +104,28 @@ fn comando(
             codigo.display()
         ))
         .arg("-drive")
-        .arg(format!("if=pflash,format=raw,file={}", vars.display()))
-        .args(arq.argumentos_disco(&iso.display().to_string()))
-        .arg("-drive")
-        .arg(format!(
-            "if=none,id=dados,format=raw,file={}",
-            disco.display()
-        ));
+        .arg(format!("if=pflash,format=raw,file={}", vars.display()));
+    // Sem imagem (o caminho vazio), liga pelo disco: o sistema instalado.
+    if !iso.as_os_str().is_empty() {
+        cmd.args(arq.argumentos_disco(&iso.display().to_string()));
+    }
+    cmd.arg("-drive").arg(format!(
+        "if=none,id=dados,format=raw,file={}",
+        disco.display()
+    ));
     if hardware == Hardware::Pc {
         // A placa de vídeo comum (a tela é a que o UEFI deixa pronta), o
         // disco de dados no controlador SATA da máquina q35 e a placa
         // Intel PRO/1000. O teclado e o mouse PS/2 já vêm na máquina.
+        // Sem a imagem, o disco entra na ordem de boot do firmware, como o
+        // "Disco rígido" na ordem de boot do VirtualBox.
+        let disco_sata = if iso.as_os_str().is_empty() {
+            "ide-hd,drive=dados,bus=ide.1,bootindex=1"
+        } else {
+            "ide-hd,drive=dados,bus=ide.1"
+        };
         cmd.args(["-vga", "std"])
-            .args(["-device", "ide-hd,drive=dados,bus=ide.1"])
+            .args(["-device", disco_sata])
             .args(["-nic", "none", "-netdev"])
             .arg(format!(
                 "user,id=rede,hostfwd=tcp:127.0.0.1:{porta_ponte}-:{PORTA_CAIS}"
@@ -541,6 +550,8 @@ pub fn testar_boot(
         let mut sessao = Sessao::abrir_com(arq, iso, disco, porta, Hardware::UsbMouse)?;
         testar_usb(&mut sessao, true)?;
         drop(sessao);
+
+        testar_instalador(arq, iso, porta)?;
     }
 
     println!("==> [{arq}] Partida 3: a rede e o ponte shell");
@@ -584,6 +595,106 @@ pub fn testar_boot(
         sessao.esperar(esperado, Duration::from_secs(20))?;
         sessao.esperar(SINAL_TELA_DE_ERRO, Duration::from_secs(20))?;
     }
+    Ok(())
+}
+
+/// As partidas 2f, 2g e 2h (Etapa 11, parte 4): como no VirtualBox, a ISO
+/// no leitor de CD e um disco SATA vazio de 1 GiB. O `instalar` instala no
+/// disco; depois o computador liga só pelo disco (sem a ISO), o `farol`
+/// instala os pacotes e cria a geração 1, e no boot seguinte o gerenciador
+/// de boot liga essa geração. O `e2fsck` confere os dois `ext2` no fim.
+fn testar_instalador(arq: Arq, iso: &Path, porta: u16) -> Result<(), String> {
+    // Uma máquina nova: as variáveis do firmware voltam ao começo, sem as
+    // opções de boot das outras partidas. No fim, voltam ao começo de novo:
+    // o boot pelo disco (com a ordem de boot do QEMU) deixa o firmware sem
+    // a opção do CD.
+    let (_, vars_original) = achar_firmware(arq)?;
+    let vars = caminhos::saida().join(format!("uefi-vars-{arq}.fd"));
+    let recomecar = || {
+        fs::copy(&vars_original, &vars)
+            .map(|_| ())
+            .map_err(|e| format!("copiando {}: {e}", vars_original.display()))
+    };
+    recomecar()?;
+    let resultado = instalar_e_ligar(arq, iso, porta);
+    recomecar()?;
+    resultado
+}
+
+fn instalar_e_ligar(arq: Arq, iso: &Path, porta: u16) -> Result<(), String> {
+    let limite = Duration::from_secs(60);
+    let alvo = caminhos::saida().join(format!("instalado-{arq}.img"));
+    let _ = fs::remove_file(&alvo);
+    fs::File::create(&alvo)
+        .and_then(|f| f.set_len(1 << 30))
+        .map_err(|e| format!("criando {}: {e}", alvo.display()))?;
+
+    println!("==> [{arq}] Partida 2f: o instalador, da ISO para um disco vazio");
+    let mut sessao = Sessao::abrir_com(arq, iso, &alvo, porta, Hardware::Pc)?;
+    sessao.esperar("Instalação: ", TEMPO_LIMITE)?;
+    sessao.esperar("Disco disco0: SATA, 1024 MiB", limite)?;
+    sessao.esperar_inicio()?;
+    entrar(&mut sessao, USUARIO, SENHA)?;
+    sessao.comando("instalar")?;
+    sessao.esperar("disco0  1024 MiB", limite)?;
+    // Sem a confirmação, nada muda.
+    elevar(&mut sessao, "instalar disco0", true)?;
+    sessao.esperar_tela("digite \"apagar disco0\"", limite)?;
+    sessao.comando("nao")?;
+    sessao.esperar("Nada foi apagado.", limite)?;
+    elevar(&mut sessao, "instalar disco0", false)?;
+    sessao.esperar_tela("digite \"apagar disco0\"", limite)?;
+    sessao.comando("apagar disco0")?;
+    sessao.esperar("1/5 Gravando a tabela de partições", limite)?;
+    sessao.esperar("5/5 Copiando", Duration::from_secs(300))?;
+    sessao.esperar(
+        "Pronto: o Upaon está instalado no disco0.",
+        Duration::from_secs(300),
+    )?;
+    sessao.comando("instalar")?;
+    sessao.esperar("disco0p3", limite)?;
+    sessao.comando("desligar")?;
+    sessao.esperar_fim_do_qemu(limite)?;
+    drop(sessao);
+
+    println!("==> [{arq}] Partida 2g: ligando pelo disco instalado, sem a ISO");
+    let sem_iso = Path::new("");
+    let mut sessao = Sessao::abrir_com(arq, sem_iso, &alvo, porta, Hardware::Pc)?;
+    sessao.esperar(
+        "ligando a imagem de boot (assinatura conferida)",
+        TEMPO_LIMITE,
+    )?;
+    sessao.esperar("Disco disco0p3", limite)?;
+    sessao.esperar_inicio()?;
+    entrar(&mut sessao, USUARIO, SENHA)?;
+    sessao.comando("mostra /sistema/geracao")?;
+    sessao.esperar_linha("a geração 1", limite, |l| l.trim() == "1")?;
+    sessao.comando("desligar")?;
+    sessao.esperar_fim_do_qemu(limite)?;
+    drop(sessao);
+
+    println!("==> [{arq}] Partida 2h: o boot seguinte liga a geração 1 do disco");
+    let mut sessao = Sessao::abrir_com(arq, sem_iso, &alvo, porta, Hardware::Pc)?;
+    sessao.esperar("ligando a geração 1 (assinatura conferida)", TEMPO_LIMITE)?;
+    sessao.esperar_inicio()?;
+    entrar(&mut sessao, USUARIO, SENHA)?;
+    sessao.comando("desligar")?;
+    sessao.esperar_fim_do_qemu(limite)?;
+    drop(sessao);
+
+    // As partições 2 e 3 (pacotes e dados), pelo plano do instalador.
+    let plano = libformatar::gpt::planejar((1u64 << 30) / 512)?;
+    let imagem = fs::read(&alvo).map_err(|e| format!("lendo {}: {e}", alvo.display()))?;
+    for (nome, (inicio, setores)) in [("pacotes", plano.pacotes), ("dados", plano.dados)] {
+        let pedaco = caminhos::saida().join(format!("instalado-{nome}-{arq}.img"));
+        let (de, ate) = (inicio as usize * 512, (inicio + setores) as usize * 512);
+        fs::write(&pedaco, &imagem[de..ate])
+            .map_err(|e| format!("gravando {}: {e}", pedaco.display()))?;
+        let conferido = conferir_disco(&pedaco);
+        let _ = fs::remove_file(&pedaco);
+        conferido.map_err(|e| format!("partição de {nome}: {e}"))?;
+    }
+    let _ = fs::remove_file(&alvo);
     Ok(())
 }
 

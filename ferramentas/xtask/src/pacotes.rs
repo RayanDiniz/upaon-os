@@ -480,10 +480,10 @@ mod testes {
         let lidas = receitas().unwrap();
         assert!(lidas.iter().any(|r| r.nome == "base" && r.comandos_do_base));
         assert!(lidas.iter().any(|r| r.adulterado && !r.essencial));
-        // Todo programa do sistema (menos os de teste do monitor) tem um
-        // pacote essencial.
+        // Todo programa do sistema (menos os de teste do monitor e o
+        // instalador, que só serve na imagem) tem um pacote essencial.
         for programa in programas::PROGRAMAS {
-            if ["ola", "contar", "provas"].contains(programa) {
+            if ["ola", "contar", "provas", "instalar"].contains(programa) {
                 continue;
             }
             assert!(

@@ -66,6 +66,7 @@ pub enum Erro {
     Recusado,
     TempoEsgotado,
     SemPermissao,
+    Ocupado,
     Outro(isize),
 }
 
@@ -93,6 +94,7 @@ impl Erro {
             erro::RECUSADO => Erro::Recusado,
             erro::TEMPO_ESGOTADO => Erro::TempoEsgotado,
             erro::SEM_PERMISSAO => Erro::SemPermissao,
+            erro::OCUPADO => Erro::Ocupado,
             outro => Erro::Outro(outro),
         }
     }
@@ -122,6 +124,7 @@ impl fmt::Display for Erro {
             Erro::Recusado => "a conexão foi recusada",
             Erro::TempoEsgotado => "não respondeu a tempo",
             Erro::SemPermissao => "sem permissão",
+            Erro::Ocupado => "está em uso",
             Erro::Outro(codigo) => return write!(f, "erro {codigo}"),
         };
         f.write_str(texto)
