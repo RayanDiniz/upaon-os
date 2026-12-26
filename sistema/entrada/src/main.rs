@@ -15,6 +15,10 @@
 //!   Tab, F1 a F12, a tecla do sistema e os caracteres do mapa americano (o
 //!   ABNT2 vem depois), com o Ctrl, o Alt, o Shift e a tecla do sistema que
 //!   estiverem apertados junto (para os atalhos da área de trabalho);
+//! - numa tela de toque com vários dedos (o `virtio-multitouch`), um dedo é
+//!   um `Toque` como os outros, e dois dedos viram `Pinca`, com o ponto
+//!   entre eles e a distância; depois de uma pinça, o dedo que fica é
+//!   ignorado até todos saírem;
 //! - a cada segundo sem eventos, `Tique`, para o relógio do `vitral`.
 //!
 //! Um app não precisa saber se a seta veio do teclado ou, depois, de um
@@ -49,6 +53,11 @@ fn principal() -> i32 {
         mudou_ponteiro: false,
         mudou_botao: false,
         modificadores: 0,
+        dedos: [Dedo::default(); DEDOS],
+        dedo: 0,
+        varios_dedos: false,
+        mudou_dedos: false,
+        gesto: Gesto::Nenhum,
     };
     let mut eventos = [EventoBruto::default(); 64];
     loop {
@@ -85,6 +94,34 @@ struct Estado {
     mudou_botao: bool,
     /// Os bits de `libtela::modificador` apertados agora.
     modificadores: u8,
+    /// A tela de toque com vários dedos.
+    dedos: [Dedo; DEDOS],
+    /// O dedo que os próximos eventos descrevem.
+    dedo: usize,
+    /// O aparelho manda os eventos de vários dedos: os eventos de um dedo
+    /// só (o botão do toque e os eixos X e Y) ficam de lado.
+    varios_dedos: bool,
+    mudou_dedos: bool,
+    gesto: Gesto,
+}
+
+const DEDOS: usize = 2;
+
+#[derive(Clone, Copy, Default)]
+struct Dedo {
+    ativo: bool,
+    x: i32,
+    y: i32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Gesto {
+    Nenhum,
+    /// Um dedo: um toque comum, deste dedo.
+    Um(usize),
+    Pinca,
+    /// Depois de uma pinça, até todos os dedos saírem.
+    Resto,
 }
 
 impl Estado {
@@ -93,6 +130,30 @@ impl Estado {
             evento::ABSOLUTO => {
                 let maximo = evento::MAXIMO_ABSOLUTO as i64 + 1;
                 match e.codigo {
+                    evento::DEDO => {
+                        self.varios_dedos = true;
+                        self.dedo = e.valor.max(0) as usize;
+                    }
+                    evento::DEDO_NUMERO => {
+                        self.varios_dedos = true;
+                        if let Some(d) = self.dedos.get_mut(self.dedo) {
+                            d.ativo = e.valor >= 0;
+                            self.mudou_dedos = true;
+                        }
+                    }
+                    evento::DEDO_X => {
+                        if let Some(d) = self.dedos.get_mut(self.dedo) {
+                            d.x = (e.valor as i64 * self.largura / maximo) as i32;
+                            self.mudou_dedos = true;
+                        }
+                    }
+                    evento::DEDO_Y => {
+                        if let Some(d) = self.dedos.get_mut(self.dedo) {
+                            d.y = (e.valor as i64 * self.altura / maximo) as i32;
+                            self.mudou_dedos = true;
+                        }
+                    }
+                    _ if self.varios_dedos => {}
                     evento::EIXO_X => {
                         self.x = (e.valor as i64 * self.largura / maximo) as i32;
                         self.mudou_posicao = true;
@@ -117,6 +178,7 @@ impl Estado {
                 self.mudou_posicao = true;
                 self.mudou_ponteiro = true;
             }
+            evento::TECLA if e.codigo == evento::BOTAO_TOQUE && self.varios_dedos => {}
             evento::TECLA if matches!(e.codigo, evento::BOTAO_ESQUERDO | evento::BOTAO_TOQUE) => {
                 let apertado = e.valor != 0;
                 if apertado != self.apertado {
@@ -125,6 +187,10 @@ impl Estado {
                 }
             }
             evento::TECLA => self.tecla(e.codigo, e.valor)?,
+            evento::SINCRONIA if self.mudou_dedos => {
+                self.mudou_dedos = false;
+                self.dedos_mudaram()?;
+            }
             evento::SINCRONIA => {
                 let fase = if self.mudou_botao {
                     Some(if self.apertado {
@@ -159,6 +225,59 @@ impl Estado {
             _ => {}
         }
         Ok(())
+    }
+
+    /// Os dedos mudaram: um toque, uma pinça ou o fim deles.
+    fn dedos_mudaram(&mut self) -> Result<(), libupaon::Erro> {
+        let ativos: dedos::Ativos = dedos::ativos(&self.dedos);
+        let toque = |fase, d: Dedo| Mensagem::Toque {
+            fase,
+            x: d.x,
+            y: d.y,
+        };
+        let pinca = |fase, a: Dedo, b: Dedo| {
+            let (dx, dy) = ((a.x - b.x) as i64, (a.y - b.y) as i64);
+            Mensagem::Pinca {
+                fase,
+                x: (a.x + b.x) / 2,
+                y: (a.y + b.y) / 2,
+                distancia: raiz((dx * dx + dy * dy) as u64) as u32,
+            }
+        };
+        let (mensagem, gesto) = match (self.gesto, ativos) {
+            (Gesto::Nenhum, dedos::Ativos::Um(i)) => {
+                (Some(toque(Fase::Comeco, self.dedos[i])), Gesto::Um(i))
+            }
+            (Gesto::Um(i), dedos::Ativos::Um(j)) if i == j => {
+                (Some(toque(Fase::Movendo, self.dedos[i])), Gesto::Um(i))
+            }
+            (Gesto::Um(i), dedos::Ativos::Nenhum) => {
+                (Some(toque(Fase::Fim, self.dedos[i])), Gesto::Nenhum)
+            }
+            (Gesto::Nenhum | Gesto::Um(_), dedos::Ativos::Dois) => (
+                Some(pinca(Fase::Comeco, self.dedos[0], self.dedos[1])),
+                Gesto::Pinca,
+            ),
+            (Gesto::Pinca, dedos::Ativos::Dois) => (
+                Some(pinca(Fase::Movendo, self.dedos[0], self.dedos[1])),
+                Gesto::Pinca,
+            ),
+            (Gesto::Pinca, _) => (
+                Some(pinca(Fase::Fim, self.dedos[0], self.dedos[1])),
+                if ativos == dedos::Ativos::Nenhum {
+                    Gesto::Nenhum
+                } else {
+                    Gesto::Resto
+                },
+            ),
+            (Gesto::Resto, dedos::Ativos::Nenhum) => (None, Gesto::Nenhum),
+            (gesto, _) => (None, gesto),
+        };
+        self.gesto = gesto;
+        match mensagem {
+            Some(m) => m.enviar(SAIDA),
+            None => Ok(()),
+        }
     }
 
     fn tecla(&mut self, codigo: u16, valor: i32) -> Result<(), libupaon::Erro> {
@@ -213,6 +332,41 @@ impl Estado {
         }
         .enviar(SAIDA)
     }
+}
+
+/// Quantos dedos estão na tela.
+mod dedos {
+    use super::{DEDOS, Dedo};
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub enum Ativos {
+        Nenhum,
+        Um(usize),
+        Dois,
+    }
+
+    pub fn ativos(dedos: &[Dedo; DEDOS]) -> Ativos {
+        match (dedos[0].ativo, dedos[1].ativo) {
+            (false, false) => Ativos::Nenhum,
+            (true, false) => Ativos::Um(0),
+            (false, true) => Ativos::Um(1),
+            (true, true) => Ativos::Dois,
+        }
+    }
+}
+
+/// A raiz quadrada inteira (para a distância entre os dedos).
+fn raiz(n: u64) -> u64 {
+    if n < 2 {
+        return n;
+    }
+    let mut x = n;
+    let mut y = x.div_ceil(2);
+    while y < x {
+        x = y;
+        y = (x + n / x) / 2;
+    }
+    x
 }
 
 /// O mapa americano, o mesmo do console do núcleo.

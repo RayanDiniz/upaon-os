@@ -15,6 +15,8 @@ A parte 2 traz:
 - os apps rodando com a conta de quem entrou;
 - "Sair" voltando à tela de entrada, e "Desligar" no menu e na tela de entrada.
 
+A parte 3 traz a tela de toque de vários dedos: a pinça muda o tamanho das janelas.
+
 Tudo funciona com o mouse, com o teclado e com o toque (a tela de toque ou o tablet), porque o `vitral` recebe os três do mesmo jeito.
 
 ```
@@ -38,7 +40,7 @@ Ao ligar, o Upaon mostra a tela de entrada. Entre com o usuário e a senha (na i
 | Abrir um app | Botão "Upaon." da barra, depois o app no menu | Super (a tecla do Windows) ou Ctrl+Esc, as setas e Enter |
 | Trazer uma janela para a frente | Tocar nela ou no botão dela na barra | Alt+Tab |
 | Mover | Arrastar a barra de título | |
-| Mudar o tamanho | Arrastar o canto de baixo à direita | |
+| Mudar o tamanho | Arrastar o canto de baixo à direita, ou pinçar a janela com dois dedos | |
 | Maximizar e voltar | Botão □ ou dois toques na barra de título | |
 | Minimizar | Botão _ ou tocar no botão dela na barra, com ela na frente | |
 | Fechar | Botão × | Alt+F4 |
@@ -64,6 +66,8 @@ O `vitral` agora desenha numa cópia da tela (o quadro de trás) e só manda par
 A janela da frente é a que tem o foco: as teclas vão para ela, e a barra de título fica mais clara.
 
 **Mover.** Enquanto o dedo arrasta a barra de título, a janela vai junto. Ela não sai inteira da tela: a barra de título fica sempre ao alcance.
+
+**Pinçar.** Numa tela de toque de vários dedos, dois dedos na janela mudam o tamanho dela a partir do meio: afastar aumenta, aproximar diminui, na mesma proporção da distância entre os dedos. Como no canto, aparece só o contorno até os dedos saírem. Se um dedo já estava tocando o app quando o segundo chegou, o toque do primeiro é cancelado: o app recebe o fim fora da janela, onde nada acontece. Depois da pinça, o dedo que fica é ignorado até todos saírem.
 
 **Mudar o tamanho.** Enquanto o dedo arrasta o canto, aparece só o contorno do tamanho novo, sem redesenhar o app a cada passo. Ao soltar, o `vitral` cria uma memória compartilhada nova e manda ao app uma mensagem `Janela` com o nome dela e o tamanho. A janela tem no mínimo 220 x 140 pontos.
 
@@ -119,6 +123,8 @@ vitral: desligando
 
 **Teclas.** `Evento::Tecla` ganhou `modificadores`, com os bits de `libtela::modificador` (`CTRL`, `ALT`, `SHIFT` e `SISTEMA`). Há teclas novas: `Tab`, `Sistema` (Super) e `F(1)` a `F(12)`. O serviço `entrada` acompanha Shift, Ctrl, Alt e Super apertados no teclado PS/2, USB e virtio.
 
+**Dois dedos.** O núcleo passa os eventos de vários dedos do `virtio-multitouch` (os códigos `ABS_MT_SLOT`, `ABS_MT_TRACKING_ID` e `ABS_MT_POSITION_X/Y` do Linux, em `libs/abi` como `DEDO`, `DEDO_NUMERO`, `DEDO_X` e `DEDO_Y`), com as posições levadas para de 0 a 32767 como as outras. O serviço `entrada` acompanha dois dedos: um dedo vira `Toque`, como antes, e dois viram a mensagem nova `Pinca` (código 5), com o ponto entre eles e a distância. Os apps não recebem a pinça: ela é do `vitral`.
+
 **Texto.** A mensagem nova `Texto` (código 20) leva até 28 bytes de texto de uma vez. Ela chega ao app como `Evento::Texto(bytes)`. Por enquanto só o terminal usa, para a saída do shell.
 
 ## 19.5 O terminal
@@ -147,13 +153,15 @@ A partida 2b do `cargo xtask testar` agora faz, no QEMU com virtio-gpu e tablet:
 7. fecha a calculadora com Alt+F4 e sai pelo menu, com Ctrl+Esc, seta para cima e Enter;
 8. confere que a tela de entrada voltou e que o login do console segue funcionando pela serial.
 
+A partida 2i liga o QEMU com uma tela de toque de vários dedos (`virtio-multitouch-pci`) no lugar do tablet, nas duas arquiteturas. Ela faz 4+5 = 9 na calculadora com um dedo, pinça a janela de 300 para 180 pontos entre os dedos e confere que a janela ficou com 60% do tamanho, e desliga com um toque no botão Desligar da tela de entrada.
+
 As partidas 2c (PC com PS/2) e 2d e 2e (USB) entram pela tela de entrada com o teclado da máquina, usam a posição da janela e saem com Alt+F4 e o menu. A 2c desliga pelo botão Desligar da tela de entrada, com o mouse.
 
 ## 19.7 Ficou para as próximas partes
 
 - Um teclado na tela, para entrar só com o toque (vem com a Edição Móvel, na Etapa 13).
 - Trocar de usuário sem sair, e bloquear a tela.
-- Pinçar com dois dedos para mudar o tamanho, e mais de um monitor.
+- Telas de toque USB com vários dedos (hoje, o USB lê um dedo só), e mais de um monitor.
 - Áudio HDA e USB.
 - O notebook: touchpad, bateria e tampa pelo ACPI, brilho da tela.
 - Copiar e colar entre apps, e arrastar uma janela até a borda para ocupar metade da tela.

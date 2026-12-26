@@ -75,6 +75,9 @@ enum Hardware {
     /// O mesmo, com teclado e mouse USB. O QEMU manda o clique para o tablet
     /// quando os dois estão ligados, então o mouse fica numa partida própria.
     UsbMouse,
+    /// Os do QEMU com uma tela de toque de vários dedos
+    /// (`virtio-multitouch-pci`, Etapa 12) no lugar do tablet.
+    VariosDedos,
 }
 
 fn comando(
@@ -173,8 +176,12 @@ fn comando(
         // Etapa 10: a placa de vídeo, o teclado e o toque virtio. O tablet
         // manda a posição absoluta do ponteiro, como uma tela de toque.
         .args(["-device", "virtio-gpu-pci"])
-        .args(["-device", "virtio-keyboard-pci,id=teclado"])
-        .args(["-device", "virtio-tablet-pci,id=toque"]);
+        .args(["-device", "virtio-keyboard-pci,id=teclado"]);
+    if hardware == Hardware::VariosDedos {
+        cmd.args(["-device", "virtio-multitouch-pci,id=toque"]);
+    } else {
+        cmd.args(["-device", "virtio-tablet-pci,id=toque"]);
+    }
     Ok(cmd)
 }
 
@@ -562,6 +569,11 @@ pub fn testar_boot(
     testar_graficos(&mut sessao)?;
     drop(sessao);
 
+    println!("==> [{arq}] Partida 2i: a tela de toque de vários dedos (a pinça)");
+    let mut sessao = Sessao::abrir_com(arq, iso, disco, porta, Hardware::VariosDedos)?;
+    testar_pinca(&mut sessao)?;
+    drop(sessao);
+
     if arq == Arq::X86_64 {
         println!("==> [{arq}] Partida 2c: o hardware de um PC e do VirtualBox");
         let mut sessao = Sessao::abrir_com(arq, iso, disco, porta, Hardware::Pc)?;
@@ -857,7 +869,9 @@ fn entrar_na_area_de_trabalho(
     qmp: &mut crate::qmp::Qmp,
     limite: Duration,
 ) -> Result<(i32, i32), String> {
-    let tela = tamanho_da_tela(sessao, limite)?;
+    // Num disco novo, o upa instala o sistema antes de o farol abrir a
+    // área de trabalho.
+    let tela = tamanho_da_tela(sessao, Duration::from_secs(240))?;
     TelaDeEntrada::esperar(sessao, limite)?;
     std::thread::sleep(Duration::from_millis(300));
     qmp.digitar(USUARIO)?;
@@ -1067,6 +1081,52 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
         l.contains("upaon") && !l.contains('$')
     })?;
     Ok(())
+}
+
+/// A partida 2i (Etapa 12): uma tela de toque de vários dedos. Um dedo faz
+/// contas na calculadora como um toque comum; dois dedos que se aproximam
+/// diminuem a janela, a partir do meio dela; e um toque no botão Desligar
+/// da tela de entrada desliga.
+fn testar_pinca(sessao: &mut Sessao) -> Result<(), String> {
+    let limite = Duration::from_secs(30);
+    sessao.esperar_linha("a tela de toque de vários dedos", TEMPO_LIMITE, |l| {
+        l.contains("Entrada:") && l.to_lowercase().contains("touch")
+    })?;
+    sessao.esperar_inicio()?;
+    let mut qmp = sessao.qmp()?;
+    let (largura, altura) = entrar_na_area_de_trabalho(sessao, &mut qmp, limite)?;
+    let (teclas, (jx, jy, jl, ja)) = abrir_calculadora(sessao, &mut qmp, limite)?;
+    for nome in ["4", "mais", "5", "igual"] {
+        let (x, y) = teclas.tecla(nome)?;
+        qmp.tocar_com_dedo(x, y, largura, altura)?;
+    }
+    sessao.esperar("calculadora: 4+5 = 9", limite)?;
+
+    // A pinça: dois dedos a 300 pontos um do outro, no meio da janela,
+    // chegam a 180 pontos: a janela fica com 60% do tamanho.
+    let (cx, cy) = (jx + jl / 2, jy + ja / 2);
+    qmp.pincar((cx, cy), 300, 180, largura, altura)?;
+    sessao.esperar("vitral: pinça em calculadora", limite)?;
+    let (_, _, nl, na) = janela_do_vitral(sessao, "calculadora", "redimensionada para", limite)?;
+    let perto = |a: i32, b: i32| (a - b).abs() <= 4;
+    if !perto(nl, jl * 180 / 300) || !perto(na, ja * 180 / 300) {
+        return Err(format!(
+            "depois da pinça, a janela devia ter perto de {}x{} e tem {nl}x{na}",
+            jl * 180 / 300,
+            ja * 180 / 300
+        ));
+    }
+    Teclas::esperar(sessao, (0, 0), limite)?;
+
+    let entrada = sair_do_vitral(sessao, &mut qmp, limite)?;
+    let (dx, dy) = entrada.lugar("desligar")?;
+    // O QEMU pode fechar antes de o dedo sair.
+    let _ = qmp.tocar_com_dedo(dx, dy, largura, altura);
+    sessao.esperar("vitral: desligando", limite)?;
+    sessao.esperar("Desligando", limite)?;
+    sessao
+        .esperar_fim_do_qemu(Duration::from_secs(20))
+        .map_err(|e| format!("o botão Desligar não desligou: {e}"))
 }
 
 /// A partida 2c: a mesma máquina, com o hardware de um PC e do VirtualBox.
