@@ -10,6 +10,42 @@ O nome vem de Upaon-Açu, o nome tupi da ilha de São Luís.
 
 > **Situação:** projeto de estudo. Etapa 11, partes 1 e 2: a imagem do Desktop (`upaon-desktop-x86_64.iso`) liga no VirtualBox e em PCs com UEFI, com a tela que o firmware deixa pronta, o teclado e o mouse PS/2 (com a seta do mouse no `vitral`), teclados, mouses e telas de toque USB (xHCI), discos SATA e NVMe e a placa de rede Intel PRO/1000; o passo a passo está no [documento 18](docs/18-pc-e-virtualbox.md). Etapa 10: o Upaon tem tela gráfica e toque no QEMU (virtio-gpu e virtio-input), o compositor `vitral`, a biblioteca `libtela` e o primeiro app gráfico, a calculadora da ZinidTech, com a mesma cara da versão web, que responde ao toque e às setas. Etapa 9: o Upaon liga por um gerenciador de boot próprio, em Rust, que mostra as gerações num menu, só liga um núcleo assinado e volta sozinho para a geração anterior quando uma atualização não liga três vezes seguidas; os programas e o núcleo vão para endereços sorteados a cada boot (ASLR e KASLR); o Upaon lê a data do relógio do aparelho, sorteia números bons para criptografia (virtio-rng e ChaCha20), baixa por HTTPS com TLS 1.3 e certificados raiz embutidos e atualiza os pacotes de um repositório na internet com `upa atualizar`. Até a Etapa 8: o Upaon liga no QEMU em aarch64 e x86_64, e o núcleo inicia o `farol` (processo 1). O `farol` monta o disco de dados, liga a geração do sistema em uso, pede endereço de rede pelo DHCP e abre o `login`. O sistema fica instalado no disco em pacotes `.upa`: no primeiro boot, o `upa` instala os pacotes essenciais de um repositório local, conferindo as assinaturas Ed25519 e o SHA-256 de cada pacote, e depois instala, remove e volta versões (`upa voltar`) montando gerações; um pacote adulterado é recusado. Cada pessoa entra com usuário e senha (a imagem de teste vem com a conta `upaon`, senha `upaon`), e as contas ficam no disco; arquivos têm dono e permissões, uma conta comum não lê `/config/senhas` nem escreve em `/sistema`, e o `elevar` roda como raiz o que `/config/elevar.toml` deixa. Pela rede, o Upaon responde ao `ping`, procura nomes no DNS, baixa arquivos por HTTP e HTTPS e abre o shell para o computador com o `ponte shell`. Os comandos têm nome em português, com os nomes do Unix como atalhos (`lista` ou `ls`, `mostra` ou `cat`, `procs` ou `ps`), e são programas em modo usuário. Um erro no núcleo mostra a tela de erro.
 
+## Baixar e testar
+
+O Upaon já liga, tem login, shell com comandos em português, arquivos no disco, rede, pacotes assinados e a primeira tela gráfica (a calculadora). Ainda não tem a área de trabalho com janelas, o instalador nem os apps do dia a dia: é uma prévia para testar, não para usar no lugar de outro sistema.
+
+### No VirtualBox (Windows, Linux ou macOS)
+
+1. **Baixar a imagem:** na aba [Actions](https://github.com/RayanDiniz/upaon-os/actions/workflows/ci.yml?query=branch%3Amain), abra a execução mais recente do **CI** que passou e baixe, no fim da página, o artefato **upaon-desktop-x86_64**. O arquivo `upaon-desktop-x86_64.iso` vem dentro do zip. Depois que as chaves de publicação existirem, a imagem também vai estar nos Releases e na página de baixar.
+2. **Criar a máquina:** **Máquina > Nova**, com a ISO escolhida. Tipo **Other**, versão **Other/Unknown (64-bit)**. Use 1024 MB de memória e até 4 processadores, marque **Habilitar EFI** e não adicione disco rígido.
+3. **Ajustar antes de ligar:**
+   - Em **Sistema**, escolha **Tablet USB** como dispositivo de apontamento e deixe o Secure Boot desmarcado.
+   - Em **USB**, escolha a **Controladora USB 3.0 (xHCI)**.
+   - Tela e rede podem ficar como vêm.
+4. **Ligar:** entre com o usuário `upaon` e a senha `upaon`. Experimente `ajuda`, `procs`, `rede` e `ping 10.0.2.2`. Para a calculadora, rode `elevar vitral calculadora`, com a senha `upaon` de novo. **Esc** fecha a calculadora, e `desligar` desliga a máquina.
+
+Sem disco, os arquivos ficam só na memória até desligar; o instalador chega na parte 4 da Etapa 11. Os detalhes e o que ainda não funciona estão no [documento 18](docs/18-pc-e-virtualbox.md).
+
+### Num PC de verdade
+
+Grave a mesma ISO num pendrive com o [Rufus](https://rufus.ie) (modo de imagem DD) ou o [balenaEtcher](https://etcher.balena.io), desligue o Secure Boot e ligue o PC pelo pendrive, no modo UEFI. A tela, o teclado e o mouse (PS/2 ou USB, ligados direto no PC), os discos SATA e NVMe e a placa de rede Intel PRO/1000 já funcionam. Outras placas de rede e de vídeo ainda não.
+
+### No QEMU
+
+Para quem vai compilar: veja [Como compilar e rodar](#como-compilar-e-rodar).
+
+## Versões
+
+Proposta, para o Rayan decidir: até a Edição Desktop ficar completa, cada versão é uma **prévia de desenvolvimento (alfa)**, numerada `0.<etapa>.<correção>`.
+
+| Versão | O que traz | Tipo |
+|---|---|---|
+| 0.11 (a atual) | Etapa 11: PC e VirtualBox, USB, NVMe, vários processadores e o instalador | Prévia de desenvolvimento (alfa) |
+| 0.12 | Etapa 12: a Edição Desktop, com janelas, áudio e notebook | Beta, a primeira com cara de sistema para o dia a dia |
+| 1.0 | O Desktop com a loja e os apps próprios | A primeira versão estável |
+
+O sistema ainda se apresenta como `0.0.1`. Se a proposta for aprovada, o número muda junto, e cada versão ganha uma tag (`v0.11.0`), que publica a imagem nos Releases quando as chaves de publicação existirem.
+
 ## O plano em uma página
 
 | Decisão | Escolha | Por quê |
@@ -74,7 +110,7 @@ Entre com o usuário `upaon` e a senha `upaon`. No prompt, experimente `ajuda`, 
 
 ## Próxima meta
 
-Etapa 9: atualização pela internet. Detalhes nas [etapas](docs/06-etapas.md#etapa-9--atualização-pela-internet).
+Etapa 11, partes 3 e 4: vários processadores e o instalador. Depois, a Etapa 12, a Edição Desktop. Detalhes nas [etapas](docs/06-etapas.md).
 
 ## Para estudar
 
