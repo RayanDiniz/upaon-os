@@ -297,8 +297,12 @@ Este é o caminho dos apps próprios do Upaon. O outro caminho, rodar programas 
 
 O Desktop é a edição mais completa (seção 7.1 das [plataformas](07-plataformas.md#desktop-a-mais-completa-e-a-mais-difícil)). O Upaon segue os dois caminhos ao mesmo tempo (decisão do Rayan em 25/12/2026): os apps próprios, feitos com a `libtela` e o SDK e instalados pela loja, entram nas Etapas 11, 12 e 15; os programas abertos que já existem entram aqui, por uma camada que imita o jeito Unix (e Linux) de chamar o sistema. Os dois convivem no mesmo Desktop, e o usuário escolhe qual usar.
 
-- Camada de compatibilidade POSIX completa, numa libc própria por cima das chamadas de sistema do Upaon (como o relibc do Redox OS), com o mesmo isolamento e as mesmas permissões dos apps próprios (arquivos, processos, sinais, threads, memória compartilhada, sockets) e uma ponte do `vitral` para os programas desenhados com SDL, e depois com Qt e GTK.
-- Programas portados, nesta ordem: Git, FFmpeg (vídeo e áudio), Godot (jogos), Blender (3D e edição de vídeo), LibreOffice (office).
+- A camada que imita o Linux ([seção 7.1](07-plataformas.md#como-é-feita-a-camada-que-imita-o-linux)):
+  - a tradução das chamadas de sistema do Linux para as do Upaon, escrita do zero em Rust, sem código do núcleo do Linux: arquivos, processos, sinais, threads, memória compartilhada e sockets;
+  - um carregador para os programas ELF do Linux, que roda cada um com o mesmo isolamento e as mesmas permissões dos apps próprios;
+  - as bibliotecas que esses programas esperam (musl ou glibc, e a Mesa para os gráficos), reaproveitadas como são;
+  - uma ponte do `vitral` para os programas desenhados com SDL, e depois com Qt e GTK.
+- Programas, nesta ordem: Git, FFmpeg (vídeo e áudio), Godot (jogos), Blender (3D e edição de vídeo), LibreOffice (office).
 - Áudio com pouco atraso e vários canais; impressão.
 - **Marco:** no Desktop do Upaon num PC com GPU Intel, um vídeo é cortado e exportado, um projeto do Godot roda e um `.docx` é aberto, editado e salvo.
 
@@ -307,6 +311,8 @@ O Desktop é a edição mais completa (seção 7.1 das [plataformas](07-platafor
 Mini PC x86_64 na TV, TV box Amlogic, Wi-Fi e Bluetooth nos aparelhos reais, câmera, chamadas pelo modem do celular, GPUs NVIDIA e Adreno. Cada um é um projeto do tamanho de várias etapas.
 
 ## Decisões em aberto
+
+(Decidido em 26/12/2026: a camada que imita o Linux na Etapa 21 traduz as chamadas de sistema do Linux para as do Upaon com código escrito do zero em Rust, sem código do núcleo do Linux, e pode ficar com o código fechado. As bibliotecas que os programas esperam, como a musl ou a glibc e a Mesa, são reaproveitadas como são, seguindo as licenças delas. Ver a seção 7.1 das [plataformas](07-plataformas.md#como-é-feita-a-camada-que-imita-o-linux).)
 
 (Decidido em 26/12/2026: falhas de segurança nas bibliotecas dos apps são tratadas em camadas, com a lista do que vai dentro de cada pacote, a lista assinada de falhas conhecidas, a conferência no `upa atualizar` pela gravidade e a recompilação automática dos apps da ZinidTech. Bloquear o app fica só para falha crítica já explorada. Entra na Etapa 15.)
 
