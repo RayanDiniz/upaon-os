@@ -195,7 +195,10 @@ pelo menos 1 GiB.
 
 O `cargo xtask compilar` gera, além da `upaon-x86_64.iso`, uma cópia com o
 nome `upaon-desktop-x86_64.iso`. É a mesma imagem: serve para o QEMU, para
-o VirtualBox e para gravar num pendrive. O GitHub Actions guarda essa
+o VirtualBox e para gravar num pendrive. Ela é híbrida: o UEFI liga o
+`arranque`, e um computador sem UEFI (ou o VirtualBox com o EFI
+desmarcado) liga o Limine pelo catálogo El Torito do CD, que lê o núcleo e
+o initrd do próprio CD. O GitHub Actions guarda essa
 imagem em cada execução (artefato `upaon-desktop-x86_64`), e a página de
 baixar a publica quando as chaves de verdade existirem (documento 15).
 
@@ -267,6 +270,30 @@ Em **Configurações** da máquina:
 5. As janelas se movem pela barra de título e mudam de tamanho pelo
    canto (detalhes no [documento 19](19-area-de-trabalho.md)). **Sair**,
    no menu, volta à tela de entrada, e **Desligar** desliga a máquina.
+
+### Se o UEFI não achar o CD ou a máquina parar com "Guru Meditation"
+
+Quando o Windows usa o Hyper-V (por exemplo, com a Integridade de memória,
+o WSL 2 ou o Docker), o VirtualBox não consegue usar o VT-x e roda por cima
+do Hyper-V, num modo lento. O ícone de uma tartaruga verde aparece na barra
+de baixo da janela da máquina, e o `VBox.log` diz "Snail execution mode".
+Nesse modo, num teste de 26/12/2026 no VirtualBox 7.2.6, o UEFI não achou
+nenhum CD ("failed to load Boot0001 ... Not Found"), nem o do Limine, e a
+máquina parou com "Guru Meditation" quando o Upaon acordou o segundo
+processador.
+
+A imagem também liga sem UEFI, pelo Limine:
+
+1. Em **Sistema > Placa-mãe**, desmarque **Habilitar EFI**.
+2. Em **Sistema > Processador**, deixe **1 processador**, ou escolha
+   **Upaon (um processador só)** no menu do Limine, com as setas.
+3. Ligue. O Upaon chega à tela de entrada como antes.
+
+Sem o UEFI não há a conferência da assinatura do núcleo nem as gerações do
+disco, e o `instalar` não funciona (o sistema instalado liga pelo UEFI).
+Para instalar, o VirtualBox precisa rodar no modo normal: isso pede
+desligar os recursos do Windows que usam o Hyper-V, uma escolha de quem usa
+o computador, porque alguns deles são proteções de segurança.
 
 ### Instalar no disco
 

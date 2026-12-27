@@ -29,6 +29,8 @@ O Upaon já liga numa tela de entrada e abre uma área de trabalho com janelas, 
 
 5. **Instalar no disco:** no Terminal, rode `elevar instalar disco0`, digite a senha `upaon` e, quando ele pedir, `apagar disco0`. Depois, **Desligar**, tire a ISO da máquina em **Configurações > Armazenamento** e ligue de novo: o Upaon liga pelo disco e guarda os arquivos entre um boot e outro.
 
+Se o UEFI do VirtualBox disser "Not Found" ou a máquina parar com "Guru Meditation" (acontece quando o Windows usa o Hyper-V), desmarque **Habilitar EFI** e use **1 processador**: a imagem liga pelo Limine. O [documento 18](docs/18-pc-e-virtualbox.md) explica.
+
 Sem instalar, o Upaon roda direto da imagem, e os arquivos ficam só na memória até desligar. Os detalhes e o que ainda não funciona estão no [documento 18](docs/18-pc-e-virtualbox.md).
 
 ### Num PC de verdade

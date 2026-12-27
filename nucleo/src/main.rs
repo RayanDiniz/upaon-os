@@ -242,7 +242,17 @@ extern "C" fn inicio() -> ! {
     proc::iniciar();
     arq::ligar_interrupcoes();
     logln!("Proteções do núcleo: {}", arq::ligar_protecoes().join(", "));
-    let processadores = arq::ligar_outros_processadores();
+    // `processadores=1` (no menu de boot, "com um processador só"): para
+    // máquinas virtuais em que acordar os outros derruba a máquina.
+    let um_so = linha_de_comando()
+        .split_whitespace()
+        .any(|o| o == "processadores=1");
+    let processadores = if um_so {
+        logln!("Processadores: só o primeiro, como pedido no menu de boot");
+        1
+    } else {
+        arq::ligar_outros_processadores()
+    };
     if processadores > 1 {
         logln!("Processadores: {processadores} ligados");
     }

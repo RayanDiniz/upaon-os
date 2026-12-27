@@ -217,6 +217,9 @@ struct Item {
     origem: Origem,
     monitor: bool,
     limine: bool,
+    /// Liga só o primeiro processador (`processadores=1`), para máquinas
+    /// virtuais em que acordar os outros derruba a máquina.
+    um_processador: bool,
 }
 
 /// Os arquivos de um núcleo: núcleo, initrd, assinatura e lista de chaves.
@@ -447,6 +450,7 @@ fn arrancar() -> Result<(), String> {
             origem: Origem::Geracao(*g),
             monitor: false,
             limine: false,
+            um_processador: false,
         });
     }
     itens.push(Item {
@@ -454,25 +458,35 @@ fn arrancar() -> Result<(), String> {
         origem: Origem::Imagem,
         monitor: false,
         limine: false,
+        um_processador: false,
+    });
+    itens.push(Item {
+        titulo: "Upaon, com um processador só".into(),
+        origem: ordem[0],
+        monitor: false,
+        limine: false,
+        um_processador: true,
     });
     itens.push(Item {
         titulo: "Monitor do núcleo (testes)".into(),
         origem: Origem::Imagem,
         monitor: true,
         limine: false,
+        um_processador: false,
     });
     itens.push(Item {
         titulo: "Limine (reserva)".into(),
         origem: Origem::Imagem,
         monitor: false,
         limine: true,
+        um_processador: false,
     });
     let padrao_indice = match padrao.as_str() {
         "monitor" => itens.iter().position(|i| i.monitor),
         "limine" => itens.iter().position(|i| i.limine),
         _ => itens
             .iter()
-            .position(|i| !i.monitor && !i.limine && i.origem == ordem[0]),
+            .position(|i| !i.monitor && !i.limine && !i.um_processador && i.origem == ordem[0]),
     }
     .unwrap_or(0);
     let escolha = menu(&itens, padrao_indice, espera, tela.as_ref());
@@ -525,6 +539,9 @@ fn arrancar() -> Result<(), String> {
     }
     if item.monitor {
         linha_de_comando += " monitor";
+    }
+    if item.um_processador {
+        linha_de_comando += " processadores=1";
     }
     match origem {
         Origem::Geracao(n) => dizer!("Upaon: ligando a geração {n} (assinatura conferida)"),

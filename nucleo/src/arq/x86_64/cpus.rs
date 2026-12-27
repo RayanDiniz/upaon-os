@@ -54,8 +54,8 @@ global_asm!(
     "movw %cs, %ax",
     "movw %ax, %ds",
     "lgdtl (upaon_tr_gdt_ponteiro - upaon_trampolim_inicio)",
-    "movl %cr0, %eax",
-    "orl $1, %eax",
+    // Modo protegido, com o cache ligado (o INIT deixa CD e NW ligados).
+    "movl $0x11, %eax",
     "movl %eax, %cr0",
     "ljmpl *(upaon_tr_salto32 - upaon_trampolim_inicio)",
     ".code32",
@@ -76,8 +76,11 @@ global_asm!(
     "rdmsr",
     "orl $0x900, %eax",
     "wrmsr",
-    "movl %cr0, %eax",
-    "orl $0x80010001, %eax",
+    // O CR0 inteiro, em vez de somar bits ao que veio do INIT: o INIT deixa
+    // o cache desligado (CD e NW), e o VirtualBox sobre o Hyper-V derruba a
+    // máquina ao ligar a paginação assim. Paginação, proteção de escrita,
+    // erros do coprocessador pelo jeito novo (NE), ET, MP e modo protegido.
+    "movl $0x80010033, %eax",
     "movl %eax, %cr0",
     "ljmpl *(upaon_tr_salto64 - upaon_trampolim_inicio)(%ebx)",
     ".code64",

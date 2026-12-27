@@ -185,17 +185,37 @@ pub fn gerar(arq: Arq, release: bool) -> Result<PathBuf, String> {
         &raiz_iso.join("boot/limine/LICENSE-limine"),
     )?;
 
+    // No x86_64, a imagem também liga em computadores sem UEFI (e no
+    // VirtualBox com o EFI desmarcado): o BIOS liga o Limine, que lê o
+    // núcleo e o initrd do próprio CD (ISO 9660). Pelo BIOS não há a
+    // conferência da assinatura nem as gerações do disco.
+    let bios = arq == Arq::X86_64;
+    if bios {
+        for nome in ["limine-bios-cd.bin", "limine-bios.sys"] {
+            copiar(&limine.join(nome), &raiz_iso.join("boot/limine").join(nome))?;
+        }
+        for (caminho, dados) in &boot {
+            if caminho == "boot/nucleo.elf" || caminho == "boot/initrd.tar" {
+                fs::write(raiz_iso.join(caminho), dados)
+                    .map_err(|e| format!("gravando {caminho}: {e}"))?;
+            }
+        }
+    }
     let gravar_efi = |padrao: &str, conf_limine: &str| -> Result<(), String> {
         let efi = particao_efi(arq, &arranque, &boot, &limine, padrao, conf_limine)?;
+        if bios {
+            fs::write(raiz_iso.join("boot/limine/limine.conf"), conf_limine)
+                .map_err(|e| format!("gravando o limine.conf: {e}"))?;
+        }
         fs::write(raiz_iso.join("boot/efi.img"), efi)
             .map_err(|e| format!("gravando a partição EFI: {e}"))
     };
     gravar_efi("upaon", &conf)?;
     let iso = saida.join(format!("upaon-{arq}.iso"));
-    montar_iso(&raiz_iso, &iso)?;
+    montar_iso(&raiz_iso, &iso, bios)?;
 
     gravar_efi("monitor", &format!("default_entry: 2\n{conf}"))?;
-    montar_iso(&raiz_iso, &iso_monitor(arq))?;
+    montar_iso(&raiz_iso, &iso_monitor(arq), bios)?;
     // Etapa 11: no x86_64, a mesma imagem é a do Desktop, para pendrive,
     // VirtualBox e QEMU.
     if arq == Arq::X86_64 {
@@ -221,11 +241,15 @@ pub fn iso_monitor(arq: Arq) -> PathBuf {
     caminhos::saida().join(format!("upaon-{arq}-monitor.iso"))
 }
 
-fn montar_iso(raiz_iso: &Path, iso: &Path) -> Result<(), String> {
+fn montar_iso(raiz_iso: &Path, iso: &Path, bios: bool) -> Result<(), String> {
+    let mut cmd = Command::new("xorriso");
+    cmd.args(["-as", "mkisofs", "-quiet", "-R", "-r", "-J"]);
+    if bios {
+        cmd.args(["-b", "boot/limine/limine-bios-cd.bin", "-no-emul-boot"])
+            .args(["-boot-load-size", "4", "-boot-info-table"]);
+    }
     executar(
-        Command::new("xorriso")
-            .args(["-as", "mkisofs", "-quiet", "-R", "-r", "-J", "-hfsplus"])
-            .args(["-apm-block-size", "2048"])
+        cmd.args(["-hfsplus", "-apm-block-size", "2048"])
             .args(["--efi-boot", "boot/efi.img"])
             .args([
                 "-efi-boot-part",
