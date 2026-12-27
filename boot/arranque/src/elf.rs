@@ -70,7 +70,7 @@ fn partes(d: &[u8]) -> Option<Vec<Parte>> {
 
 /// Carrega o núcleo com o deslocamento `sorteio % MAIOR_DESLOCAMENTO`
 /// (arredondado para 2 MiB).
-pub fn carregar(d: &[u8], sorteio: u64) -> Result<Nucleo, String> {
+pub fn carregar(d: &[u8], sorteio: u64, passo: &dyn Fn(&str)) -> Result<Nucleo, String> {
     let erro = |o: &str| String::from(o);
     if d.len() < 64 || d[..4] != *b"\x7fELF" || d[4] != 2 || d[5] != 1 {
         return Err(erro("o núcleo não é um ELF de 64 bits"));
@@ -100,9 +100,16 @@ pub fn carregar(d: &[u8], sorteio: u64) -> Result<Nucleo, String> {
     };
     // Páginas seguidas, alinhadas a 2 MiB (sobra um pouco no começo).
     let folga = DOIS_MIB / PAGINA;
+    passo(&alloc::format!(
+        "reservando {} KiB para o núcleo",
+        (tamanho / PAGINA + folga) * 4
+    ));
     let reservado = arena::reservar_paginas((tamanho / PAGINA + folga) as usize, MEMORIA_NUCLEO)
         .map_err(|e| alloc::format!("sem memória para o núcleo: {e:?}"))?;
     let fisico = reservado.next_multiple_of(DOIS_MIB);
+    passo(&alloc::format!(
+        "páginas em {reservado:#x}; copiando as partes"
+    ));
     for p in &carregaveis {
         let origem = d
             .get(p.deslocamento as usize..(p.deslocamento + p.no_arquivo) as usize)
@@ -115,6 +122,7 @@ pub fn carregar(d: &[u8], sorteio: u64) -> Result<Nucleo, String> {
         };
     }
     if pie {
+        passo("aplicando as relocações");
         relocar(d, &partes, base, fisico, tamanho, deslize)?;
     }
     let entrada = u64_em(d, 24).unwrap_or(0) + deslize;
@@ -170,9 +178,12 @@ fn relocar(
         if alvo < base || alvo + 8 > base + tamanho {
             return Err("uma relocação do núcleo cai fora da imagem".into());
         }
-        // SEGURANÇA: o alvo está dentro da imagem copiada acima.
+        // SEGURANÇA: o alvo está dentro da imagem copiada acima. A conta é
+        // `fisico + (alvo - base)`: somar o endereço virtual do núcleo (perto
+        // do topo) ao físico estoura quando o físico passa de 2 GiB, como no
+        // VirtualBox com 4 GiB de memória.
         unsafe {
-            ((fisico + alvo - base) as *mut u64).write_unaligned(somar.wrapping_add(deslize))
+            ((fisico + (alvo - base)) as *mut u64).write_unaligned(somar.wrapping_add(deslize))
         };
     }
     Ok(())

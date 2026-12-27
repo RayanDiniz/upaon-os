@@ -20,6 +20,8 @@ mod assinatura;
 mod elf;
 mod estado;
 mod ext2;
+#[cfg(target_arch = "x86_64")]
+mod faltas;
 mod instalacao;
 mod limine;
 mod paginas;
@@ -61,13 +63,31 @@ macro_rules! dizer {
     }};
 }
 
+/// Quantas linhas de andamento já foram escritas na tela.
+static PASSOS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// Escreve um passo na serial e na tela (ver `tela::Pintor::passo`).
+fn passo(tela: Option<&limine::Tela>, texto: &str) {
+    dizer!("Upaon: {texto}");
+    if let Some(t) = tela {
+        // A hora do relógio do aparelho, para ver se um passo está lento
+        // ou parado.
+        let hora = uefi::runtime::get_time()
+            .map(|h| alloc::format!("{:02}:{:02}:{:02} ", h.hour(), h.minute(), h.second()))
+            .unwrap_or_default();
+        let n = PASSOS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        tela::Pintor::novo(t).passo(n, &alloc::format!("{hora}{texto}"));
+    }
+}
+
 #[entry]
 fn main() -> Status {
     match arrancar() {
         Ok(()) => Status::SUCCESS,
         Err(erro) => {
-            dizer!("Upaon: {erro}");
-            boot::stall(core::time::Duration::from_secs(10));
+            let texto = alloc::format!("erro: {erro}");
+            passo(tela().as_ref(), &texto);
+            boot::stall(core::time::Duration::from_secs(30));
             Status::LOAD_ERROR
         }
     }
@@ -491,6 +511,10 @@ fn arrancar() -> Result<(), String> {
     .unwrap_or(0);
     let escolha = menu(&itens, padrao_indice, espera, tela.as_ref());
     let item = &itens[escolha];
+    passo(
+        tela.as_ref(),
+        &alloc::format!("{}: lendo o núcleo", item.titulo),
+    );
     if item.limine {
         return ligar_limine();
     }
@@ -552,7 +576,16 @@ fn arrancar() -> Result<(), String> {
         initrd: initrd_arquivo,
     } = arquivos;
 
-    let nucleo = elf::carregar(&nucleo_elf, sortear())?;
+    passo(tela.as_ref(), "assinatura conferida; carregando o núcleo");
+    let nucleo = elf::carregar(&nucleo_elf, sortear(), &|t| passo(tela.as_ref(), t))?;
+    passo(
+        tela.as_ref(),
+        &alloc::format!(
+            "núcleo carregado em {:#x}; reservando {} KiB para o initrd",
+            nucleo.fisico,
+            initrd_arquivo.len() / 1024
+        ),
+    );
     drop(nucleo_elf);
     let paginas_initrd = (initrd_arquivo.len() as u64).div_ceil(PAGINA) as usize;
     let initrd = arena::reservar_paginas(paginas_initrd.max(1), arena::MEMORIA_NUCLEO)
@@ -567,11 +600,18 @@ fn arrancar() -> Result<(), String> {
     };
     let tamanho_initrd = initrd_arquivo.len() as u64;
     drop(initrd_arquivo);
+    passo(
+        tela.as_ref(),
+        &alloc::format!("initrd copiado para {initrd:#x}"),
+    );
 
     // Ligando da imagem, o que o instalador grava no disco vai junto, se a
     // imagem tiver (Etapa 11). Sem ele, o sistema liga igual.
     // A imagem traz a lista do que vai no `tar` (ver `instalacao.rs`); uma
     // imagem antiga traz o `tar` pronto.
+    if origem == Origem::Imagem {
+        passo(tela.as_ref(), "montando a instalação");
+    }
     let instalacao = match origem {
         Origem::Imagem => match instalacao::montar(ler) {
             Some(Ok(tar)) => Some(tar),
@@ -631,6 +671,14 @@ fn arrancar() -> Result<(), String> {
         + 4
         + (PILHA / PAGINA) as usize
         + (entradas_uefi + 64) * 32 / PAGINA as usize;
+    passo(
+        tela.as_ref(),
+        &alloc::format!(
+            "memória até {:#x} ({} entradas); montando as tabelas de páginas",
+            fim_memoria,
+            entradas_uefi
+        ),
+    );
     let mut arena = Arena::nova(paginas_arena)
         .map_err(|e| alloc::format!("sem memória para o gerenciador de boot: {e:?}"))?;
 
@@ -673,7 +721,18 @@ fn arrancar() -> Result<(), String> {
     }
     alta.mapear(&mut arena, nucleo.virtual_, nucleo.fisico, nucleo.tamanho);
 
-    dizer!("Upaon: núcleo em {:#x}, saindo do UEFI", nucleo.virtual_);
+    passo(
+        tela.as_ref(),
+        &alloc::format!(
+            "núcleo em {:#x}, saindo do UEFI{}",
+            nucleo.virtual_,
+            if tela_do_nucleo.is_some() {
+                ""
+            } else {
+                " (o núcleo fica sem a tela)"
+            }
+        ),
+    );
     #[cfg(target_arch = "aarch64")]
     pular::sincronizar_caches(nucleo.fisico, nucleo.fisico + nucleo.tamanho);
 
@@ -739,6 +798,8 @@ fn arrancar() -> Result<(), String> {
         entrada: nucleo.entrada,
     };
     core::mem::forget(mapa);
+    #[cfg(target_arch = "x86_64")]
+    faltas::ligar(tela_do_nucleo, HHDM);
     // SEGURANÇA: as tabelas mapeiam este código (memória no próprio
     // endereço), a pilha (mapa direto) e o núcleo.
     unsafe { pular::pular(&pulo) }

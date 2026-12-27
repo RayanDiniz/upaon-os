@@ -248,9 +248,10 @@ fn montar_iso(raiz_iso: &Path, iso: &Path, bios: bool) -> Result<(), String> {
         cmd.args(["-b", "boot/limine/limine-bios-cd.bin", "-no-emul-boot"])
             .args(["-boot-load-size", "4", "-boot-info-table"]);
     }
+    // Sem o mapa de partição da Apple (-hfsplus e -apm-block-size): com
+    // ele, o UEFI do VirtualBox 7.2 não acha o CD ("Not Found").
     executar(
-        cmd.args(["-hfsplus", "-apm-block-size", "2048"])
-            .args(["--efi-boot", "boot/efi.img"])
+        cmd.args(["--efi-boot", "boot/efi.img"])
             .args([
                 "-efi-boot-part",
                 "--efi-boot-image",

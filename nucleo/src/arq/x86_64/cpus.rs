@@ -29,6 +29,14 @@ pub const VETOR_TIQUE: u8 = 48;
 static INDICE: [AtomicU8; 256] = [const { AtomicU8::new(0) }; 256];
 static LIGADOS: AtomicUsize = AtomicUsize::new(1);
 static LIGOU: [AtomicBool; MAX_CPUS] = [const { AtomicBool::new(false) }; MAX_CPUS];
+/// O primeiro desistiu de esperar este processador: se ele acordar depois,
+/// fica parado (ver `entrada_ap`).
+static DESISTI: [AtomicBool; MAX_CPUS] = [const { AtomicBool::new(false) }; MAX_CPUS];
+
+/// Quanto o primeiro espera cada processador avisar que ligou. Numa máquina
+/// virtual lenta (o VirtualBox sobre o Hyper-V do Windows), um processador
+/// leva bem mais que num PC para passar pelo trampolim.
+const ESPERA_POR_PROCESSADOR: u64 = crate::tempo::TIQUES_POR_SEGUNDO * 3;
 
 /// O índice do processador que roda este código.
 pub fn atual() -> usize {
@@ -57,7 +65,15 @@ global_asm!(
     // Modo protegido, com o cache ligado (o INIT deixa CD e NW ligados).
     "movl $0x11, %eax",
     "movl %eax, %cr0",
-    "ljmpl *(upaon_tr_salto32 - upaon_trampolim_inicio)",
+    // Salto longo com o endereço na própria instrução (66 EA, endereço de
+    // 32 bits, seletor), como o trampolim do Linux: o primeiro processador
+    // escreve o endereço em `upaon_tr_salto32`. O VirtualBox sobre o
+    // Hyper-V parou justo no salto pela memória (FF /5) para os 64 bits.
+    ".byte 0x66, 0xea",
+    ".global upaon_tr_salto32",
+    "upaon_tr_salto32:",
+    ".long 0",
+    ".word 0x08",
     ".code32",
     ".global upaon_tr_32",
     "upaon_tr_32:",
@@ -82,7 +98,12 @@ global_asm!(
     // erros do coprocessador pelo jeito novo (NE), ET, MP e modo protegido.
     "movl $0x80010033, %eax",
     "movl %eax, %cr0",
-    "ljmpl *(upaon_tr_salto64 - upaon_trampolim_inicio)(%ebx)",
+    // O mesmo para o modo de 64 bits (EA, endereço, seletor 0x18).
+    ".byte 0xea",
+    ".global upaon_tr_salto64",
+    "upaon_tr_salto64:",
+    ".long 0",
+    ".word 0x18",
     ".code64",
     ".global upaon_tr_64",
     "upaon_tr_64:",
@@ -106,14 +127,6 @@ global_asm!(
     "upaon_tr_gdt_ponteiro:",
     ".word 31",
     ".long 0",
-    ".global upaon_tr_salto32",
-    "upaon_tr_salto32:",
-    ".long 0",
-    ".word 0x08",
-    ".global upaon_tr_salto64",
-    "upaon_tr_salto64:",
-    ".long 0",
-    ".word 0x18",
     ".balign 8",
     // CR3, pilha, função de entrada e índice do processador.
     ".global upaon_tr_dados",
@@ -231,15 +244,24 @@ pub fn ligar_outros(ids: &[u8]) -> usize {
                 break;
             }
         }
-        // Até meio segundo para o processador avisar que ligou.
-        let fim = crate::tempo::tiques() + crate::tempo::TIQUES_POR_SEGUNDO / 2;
+        let fim = crate::tempo::tiques() + ESPERA_POR_PROCESSADOR;
         while !LIGOU[cpu].load(Ordering::Acquire) && crate::tempo::tiques() < fim {
             core::hint::spin_loop();
         }
         if !LIGOU[cpu].load(Ordering::Acquire) {
-            crate::logln!("Aviso: o processador {cpu} (APIC {id}) não ligou");
+            // Ele pode estar só atrasado, no meio do trampolim: tirar a
+            // página do trampolim ou a pilha dele agora derrubaria a máquina
+            // (no VirtualBox, "Guru Meditation"). A página e a pilha ficam,
+            // ele para sozinho se chegar ao `entrada_ap`, e o Upaon segue
+            // com os processadores que já ligaram.
+            DESISTI[cpu].store(true, Ordering::Release);
+            crate::logln!(
+                "Aviso: o processador {cpu} (APIC {id}) não respondeu a tempo; o Upaon segue com {}",
+                ligados()
+            );
             INDICE[id as usize].store(0, Ordering::Relaxed);
-            crate::proc::esquecer_ocioso(cpu);
+            crate::proc::abandonar_ocioso(cpu);
+            return ligados();
         }
     }
     let _ = memoria::desmapear(pagina);
@@ -249,6 +271,12 @@ pub fn ligar_outros(ids: &[u8]) -> usize {
 /// O primeiro código em Rust de cada um dos outros processadores, já no
 /// modo de 64 bits, nas tabelas e na pilha do núcleo.
 extern "C" fn entrada_ap(cpu: usize) -> ! {
+    if DESISTI[cpu].load(Ordering::Acquire) {
+        loop {
+            // SEGURANÇA: só para este processador, sem interrupções.
+            unsafe { core::arch::asm!("cli", "hlt", options(nomem, nostack)) };
+        }
+    }
     super::mmu::preparar_outro_processador();
     gdt::carregar(cpu);
     idt::usar();

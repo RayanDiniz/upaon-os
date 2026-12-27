@@ -118,6 +118,22 @@ impl<'a> Pintor<'a> {
         });
     }
 
+    /// Uma linha de andamento (`n` a partir de 0) na parte de baixo da
+    /// tela, depois da escolha no menu: quem olha a tela vê até onde o
+    /// gerenciador de boot chegou, mesmo sem a serial.
+    pub fn passo(&self, n: usize, texto: &str) {
+        let (largura, altura) = (self.tela.largura as usize, self.tela.altura as usize);
+        let altura_linha = 12;
+        let topo = altura.saturating_sub(MARGEM * 2 + altura_linha * 20);
+        let y = topo + n * altura_linha;
+        if y + altura_linha > altura {
+            return;
+        }
+        self.retangulo(0, y, largura, altura_linha, FUNDO);
+        self.texto(texto, MARGEM * 2, y, 1, CINZA);
+        self.mostrar();
+    }
+
     /// O menu: uma linha por entrada, a escolhida marcada em vermelho.
     pub fn menu(&self, topo: usize, itens: &[&str], escolhido: usize, rodape: &str) {
         let largura = self.tela.largura as usize;
