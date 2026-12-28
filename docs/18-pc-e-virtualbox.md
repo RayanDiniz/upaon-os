@@ -158,6 +158,32 @@ Por enquanto, a procura é só no boot (um dispositivo ligado depois não
 aparece), só a unidade lógica 0 e só blocos de 512 bytes. Os discos USB 3
 que falam UASP também falam o Bulk-Only, que é o que o Upaon usa.
 
+### Rede pelo USB (`nucleo/src/drivers/usb_rede.rs`, Etapa 12c)
+
+O celular ancorado ("Ancoragem USB" no Android) e os adaptadores de rede
+USB, sem driver de fabricante. O `xhci` acha a placa na primeira ou na
+segunda configuração do dispositivo (muitos adaptadores, e a placa do
+QEMU, oferecem duas), liga os pontos bulk e deixa sempre 8 pedidos de
+recepção de 2 KiB no ponto de entrada. O `usb_rede` fala um de três
+padrões:
+
+- **RNDIS**, o do Android: os comandos vão pela interface de controle
+  (iniciar, perguntar o MAC e ligar o filtro de quadros), e cada quadro
+  vai e volta com um cabeçalho de 44 bytes.
+- **CDC-ECM**, o padrão do USB nos adaptadores: o MAC é um texto do
+  aparelho, e os quadros vão sem cabeçalho.
+- **CDC-NCM**, o padrão mais novo, de celulares e adaptadores recentes: o
+  MAC como no ECM, e os quadros em blocos com um índice. O Upaon pede
+  blocos de até 2 KiB e manda um quadro por bloco.
+
+Se houver rede pelo USB e uma placa da placa-mãe, o Upaon usa a do USB
+(quem liga o celular quer usar essa rede); a outra fica de fora, com um
+aviso, até o Upaon usar mais de uma placa. O QEMU imita o RNDIS
+(`usb-net`), que os testes ligam; o ECM e o NCM só dá para testar com um
+adaptador ou um celular de verdade. Os adaptadores com chip próprio (ASIX
+e Realtek RTL8152/8153 no modo do fabricante) ainda não funcionam; os da
+Realtek costumam ter também o modo ECM, que funciona.
+
 ### Teclados, mouses e telas de toque USB (`nucleo/src/drivers/hid.rs`)
 
 - **Teclado**: no protocolo de boot, cada relatório traz os modificadores
@@ -403,9 +429,10 @@ já ajuda a achar o problema.
 - **Ler o pendrive ou o CD de onde a imagem ligou**: o núcleo ainda não
   tem drivers de pendrive USB nem de leitor de CD. O instalador não
   precisa deles (ver o instalador, em 18.1).
-- **Hubs USB, pendrives e outros aparelhos USB**: só teclados, mouses e
-  telas de toque ligados direto nas portas do computador. Um monitor
-  touchscreen com hub USB embutido ainda não funciona pelo USB.
+- **Aparelhos USB ligados depois do boot**: o Upaon só procura os
+  aparelhos USB na partida. Desde a Etapa 12c, funcionam hubs, pendrives e
+  HDs externos e a rede pelo USB, além dos teclados, mouses e telas de
+  toque.
 - **Controladoras USB 1.1 e 2.0** do VirtualBox: só a 3.0 (xHCI).
 - **Mudar a resolução** e as **Guest Additions** do VirtualBox: não fazem
   parte da Etapa 11.
@@ -464,6 +491,13 @@ vazio de 1 GiB, como no VirtualBox:
   partições, o `farol` instala os pacotes e cria a geração 1;
 - a **2h** liga de novo, e o gerenciador de boot liga a geração 1 do
   disco. No fim, o `e2fsck` confere as partições de pacotes e de dados.
+
+E as mesmas três com um pendrive vazio atrás de um hub USB no lugar do
+disco SATA (Etapa 12c): a **2k** instala no pendrive, a **2l** liga por
+ele, sem a ISO (numa porta do controlador, porque nem toda versão do
+firmware do QEMU liga um pendrive atrás de um hub), e pega endereço e responde ao `ping` pela rede do USB (o
+`usb-net` do QEMU, que fala RNDIS, no mesmo hub), e a **2m** liga a geração
+1 do pendrive.
 
 E o teste do núcleo "USB: lê o descritor do tablet (HID)" confere a leitura
 do descritor de relatório. Desde a parte 3, todas as partidas do x86_64

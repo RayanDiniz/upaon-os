@@ -137,11 +137,17 @@ fn comando(
         } else {
             "usb-storage,bus=usb.0,port=1.1,drive=dados"
         };
+        // E a rede pelo USB, no mesmo hub: a placa do QEMU fala RNDIS, como
+        // um celular Android ancorado.
         cmd.args(["-vga", "std"])
             .args(["-device", "qemu-xhci,id=usb"])
             .args(["-device", "usb-hub,bus=usb.0,port=1"])
             .args(["-device", pendrive])
-            .args(["-nic", "none"]);
+            .args(["-nic", "none", "-netdev"])
+            .arg(format!(
+                "user,id=rede,hostfwd=tcp:127.0.0.1:{porta_ponte}-:{PORTA_CAIS}"
+            ))
+            .args(["-device", "usb-net,bus=usb.0,port=1.2,netdev=rede"]);
         return Ok(cmd);
     }
     if hardware == Hardware::Pc {
@@ -792,11 +798,21 @@ fn instalar_e_ligar(arq: Arq, iso: &Path, porta: u16, hardware: Hardware) -> Res
         "ligando a imagem de boot (assinatura conferida)",
         TEMPO_LIMITE,
     )?;
+    if pendrive {
+        sessao.esperar("Rede rede0: USB (RNDIS, celular ancorado)", limite)?;
+    }
     sessao.esperar("Disco disco0p3", limite)?;
     sessao.esperar_inicio()?;
     entrar(&mut sessao, USUARIO, SENHA)?;
     sessao.comando("mostra /sistema/geracao")?;
     sessao.esperar_linha("a geração 1", limite, |l| l.trim() == "1")?;
+    if pendrive {
+        // A rede pelo USB: o endereço pelo DHCP e a resposta do roteador.
+        sessao.comando("rede")?;
+        sessao.esperar("(dhcp)", limite)?;
+        sessao.comando("ping -c 2 10.0.2.2")?;
+        sessao.esperar("resposta de 10.0.2.2", limite)?;
+    }
     sessao.comando("desligar")?;
     sessao.esperar_fim_do_qemu(limite)?;
     drop(sessao);
@@ -1227,10 +1243,10 @@ fn testar_pinca(sessao: &mut Sessao) -> Result<(), String> {
 /// o teclado PS/2 na tela que o UEFI deixou pronta.
 fn testar_pc(sessao: &mut Sessao) -> Result<(), String> {
     let limite = Duration::from_secs(30);
-    // Na ordem do barramento PCI: a placa de rede (slot 2) vem antes do
-    // controlador SATA (slot 31).
-    sessao.esperar("Rede rede0: Intel PRO/1000", TEMPO_LIMITE)?;
-    sessao.esperar("Disco disco0: SATA", limite)?;
+    // Os discos ligam na ordem do barramento PCI; a placa de rede, depois
+    // de todos (a rede pelo USB, se houver, tem a preferência).
+    sessao.esperar("Disco disco0: SATA", TEMPO_LIMITE)?;
+    sessao.esperar("Rede rede0: Intel PRO/1000", limite)?;
     sessao.esperar("Entrada: mouse PS/2", limite)?;
     // Parte 3: os dois processadores da máquina ligados.
     sessao.esperar("Processadores: 2 ligados", limite)?;

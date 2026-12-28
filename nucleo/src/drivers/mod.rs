@@ -5,7 +5,8 @@
 //! e NVMe, a placa de rede Intel PRO/1000 e o USB (xHCI) com teclados,
 //! mouses e telas de toque (Etapa 11). O som pelo Intel HDA (Etapa 12).
 //! Hubs USB e pendrives e as placas de rede dos PCs: Intel I219, I210/I211
-//! e I225/I226 e Realtek RTL8111/8168 e RTL8125 (Etapa 12c).
+//! e I225/I226 e Realtek RTL8111/8168 e RTL8125, e a rede pelo USB (celular
+//! ancorado e adaptadores, Etapa 12c).
 
 mod ahci;
 mod e1000;
@@ -16,6 +17,7 @@ mod nvme;
 pub mod pci;
 mod rtl8168;
 mod usb_armazenamento;
+mod usb_rede;
 mod virtio;
 mod virtio_blk;
 pub mod virtio_gpu;
@@ -49,6 +51,10 @@ pub fn iniciar() {
     // Os pendrives entram por último na lista dos discos, depois dos discos
     // internos: o `disco0` de um PC continua sendo o disco de dentro.
     let mut pendrives = alloc::vec::Vec::new();
+    // A rede pelo USB tem a preferência: quem liga o celular ou um adaptador
+    // quer usar essa rede. A placa do PCI fica para o fim.
+    let mut redes_usb = alloc::vec::Vec::new();
+    let mut placa_pci = None;
     for funcao in pci::funcoes() {
         if virtio_blk::reconhece(&funcao) {
             match virtio_blk::ligar(&funcao) {
@@ -63,6 +69,7 @@ pub fn iniciar() {
                         crate::logln!("Entrada: {nome}");
                     }
                     pendrives.extend(achados.discos);
+                    redes_usb.extend(achados.redes);
                 }
                 Err(e) => crate::logln!("Aviso: o controlador USB em {funcao} não ligou: {e}"),
             }
@@ -130,12 +137,33 @@ pub fn iniciar() {
             None
         };
         if let Some((tipo, ligar)) = rede {
-            if crate::rede::tem_placa() {
+            if placa_pci.is_some() {
                 crate::logln!(
                     "Aviso: a placa de rede em {funcao} ficou de fora (o Upaon usa uma só, por enquanto)"
                 );
                 continue;
             }
+            placa_pci = Some((funcao, tipo, ligar));
+        }
+    }
+    for rede in redes_usb {
+        if crate::rede::tem_placa() {
+            crate::logln!(
+                "Aviso: a placa de rede USB ficou de fora (o Upaon usa uma só, por enquanto)"
+            );
+            continue;
+        }
+        match usb_rede::ligar(rede) {
+            Ok((placa, tipo)) => crate::rede::iniciar(placa, tipo),
+            Err(e) => crate::logln!("Aviso: a placa de rede USB não ligou: {e}"),
+        }
+    }
+    if let Some((funcao, tipo, ligar)) = placa_pci {
+        if crate::rede::tem_placa() {
+            crate::logln!(
+                "Aviso: a placa de rede {tipo} em {funcao} ficou de fora (a rede USB tem a preferência)"
+            );
+        } else {
             match ligar(&funcao) {
                 Ok(placa) => crate::rede::iniciar(placa, tipo),
                 Err(e) => crate::logln!("Aviso: a placa de rede {tipo} em {funcao} não ligou: {e}"),
