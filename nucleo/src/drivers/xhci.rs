@@ -17,8 +17,16 @@
 //! tique do relógio o Upaon olha o anel de eventos (sem interrupções, por
 //! enquanto).
 //!
-//! Por enquanto: só dispositivos ligados direto nas portas do controlador
-//! (sem hubs USB) e só HID. Pendrives e outros tipos vêm depois.
+//! Hubs USB (Etapa 12c): um hub ganha os campos de hub no contexto do
+//! slot, e cada porta dele com algo ligado é reiniciada e vira um
+//! dispositivo novo, com a "route string" (a porta em cada nível) e, para
+//! um teclado ou mouse de velocidade baixa ou plena atrás de um hub de alta
+//! velocidade, o "transaction translator" do hub. Pendrives e discos USB
+//! (classe de armazenamento, só bulk) ficam com os dois pontos bulk ligados
+//! e vão para o `usb_armazenamento`, que fala SCSI com eles.
+//!
+//! Por enquanto, a procura é só no boot: um dispositivo ligado depois não
+//! aparece.
 
 use alloc::vec::Vec;
 use core::ptr::{read_volatile, write_volatile};
@@ -42,11 +50,16 @@ const TRB_LIGAR_SLOT: u32 = 9;
 const TRB_ENDERECO: u32 = 11;
 const TRB_CONFIGURAR_PONTO: u32 = 12;
 const TRB_AVALIAR: u32 = 13;
+const TRB_REINICIAR_PONTO: u32 = 14;
+const TRB_POSICAO_DA_FILA: u32 = 16;
 const EVENTO_TRANSFERENCIA: u32 = 32;
 const EVENTO_COMANDO: u32 = 33;
 
 const SUCESSO: u32 = 1;
+const PARADO: u32 = 6;
 const PACOTE_CURTO: u32 = 13;
+/// Até quantos níveis de hub o xHCI enxerga (a "route string" tem 5).
+const NIVEIS_DE_HUB: u8 = 5;
 
 /// TRBs por anel (uma página); o último é a ligação de volta ao começo.
 const TRBS: usize = 256;
@@ -187,7 +200,74 @@ impl Entrada {
     }
 }
 
+/// Onde um dispositivo está na árvore do USB, para o contexto do slot.
+#[derive(Clone, Copy)]
+struct Rota {
+    /// A porta do controlador de onde a árvore sai.
+    porta_raiz: u8,
+    /// A "route string": 4 bits por nível de hub, com a porta em cada um.
+    caminho: u32,
+    /// Quantos hubs há entre o controlador e o dispositivo.
+    profundidade: u8,
+    /// A velocidade no formato do xHCI: 1 plena, 2 baixa, 3 alta, 4 ou mais
+    /// USB 3.
+    velocidade: u32,
+    /// Para um dispositivo de velocidade baixa ou plena atrás de um hub de
+    /// alta velocidade: o slot desse hub e a porta dele.
+    tradutor: Option<(u8, u8)>,
+}
+
+/// Os campos de hub do contexto do slot.
+#[derive(Clone, Copy)]
+struct CamposHub {
+    portas: u8,
+    /// O "TT think time" do hub de alta velocidade (0 a 3).
+    tempo_tradutor: u8,
+}
+
+/// O que a procura nas portas achou.
+#[derive(Default)]
+pub struct Achados {
+    /// Os teclados, mouses e telas de toque.
+    pub nomes: Vec<&'static str>,
+    pub discos: Vec<Granel>,
+}
+
+/// Um pendrive ou disco USB, para o `usb_armazenamento`.
+pub struct Granel {
+    pub controlador: usize,
+    pub slot: u8,
+    /// Os índices (DCI) dos pontos bulk de entrada e de saída.
+    pub entrada: u8,
+    pub saida: u8,
+}
+
+/// O anel de um ponto bulk de um pendrive.
+struct PontoGranel {
+    slot: u8,
+    ponto: u8,
+    anel: Anel,
+}
+
+/// O que deu errado numa transferência bulk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErroUsb {
+    /// O dispositivo parou o ponto (STALL): é preciso `desbloquear`.
+    Parado,
+    Falhou,
+}
+
+/// A interface de armazenamento de um pendrive: os pontos bulk.
+struct Armazenamento {
+    entrada: u8,
+    pacote_entrada: u16,
+    saida: u8,
+    pacote_saida: u16,
+}
+
 pub struct Xhci {
+    /// A posição dele em `CONTROLADORES`.
+    indice: usize,
     operacionais: usize,
     execucao: usize,
     campainhas: usize,
@@ -198,13 +278,16 @@ pub struct Xhci {
     evento_indice: usize,
     evento_ciclo: bool,
     entradas: Vec<Entrada>,
+    granel: Vec<PontoGranel>,
+    /// Os anéis de controle dos hubs e pendrives, que voltam a ser usados.
+    controles: Vec<(u8, Anel)>,
 }
 
 static CONTROLADORES: Trava<Vec<Xhci>> = Trava::new(Vec::new());
 
-/// Liga o controlador e os dispositivos HID que estiverem nas portas.
-/// Devolve os nomes dos dispositivos.
-pub fn ligar(funcao: &Funcao) -> Result<Vec<&'static str>, &'static str> {
+/// Liga o controlador e os dispositivos que estiverem nas portas e nos
+/// hubs: devolve os teclados, mouses e telas de toque e os pendrives.
+pub fn ligar(funcao: &Funcao) -> Result<Achados, &'static str> {
     let base = funcao
         .janela(0)
         .ok_or("o controlador USB não tem a janela de registros")?;
@@ -266,6 +349,7 @@ pub fn ligar(funcao: &Funcao) -> Result<Vec<&'static str>, &'static str> {
     esperar(|| ler(operacionais + 0x04) & 1 == 0).ok_or("o controlador USB não ligou")?;
 
     let mut xhci = Xhci {
+        indice: CONTROLADORES.pegar().len(),
         operacionais,
         execucao,
         campainhas,
@@ -276,19 +360,44 @@ pub fn ligar(funcao: &Funcao) -> Result<Vec<&'static str>, &'static str> {
         evento_indice: 0,
         evento_ciclo: true,
         entradas: Vec::new(),
+        granel: Vec::new(),
+        controles: Vec::new(),
     };
     // Dá tempo para as portas perceberem o que está ligado.
     pausa(5_000_000);
-    let mut nomes = Vec::new();
+    let mut achados = Achados::default();
     for porta in 1..=portas {
-        match xhci.ligar_porta(porta as u8) {
-            Ok(Some(nome)) => nomes.push(nome),
-            Ok(None) => {}
-            Err(e) => crate::logln!("Aviso: o dispositivo USB da porta {porta} não ligou: {e}"),
+        if let Err(e) = xhci.ligar_porta(porta as u8, &mut achados) {
+            crate::logln!("Aviso: o dispositivo USB da porta {porta} não ligou: {e}");
         }
     }
     CONTROLADORES.pegar().push(xhci);
-    Ok(nomes)
+    Ok(achados)
+}
+
+/// Uma transferência bulk de um pendrive (ver `usb_armazenamento`): põe
+/// `tamanho` bytes a partir do endereço físico `fisico` no ponto `ponto` e
+/// espera. Devolve quantos bytes passaram.
+pub fn transferir(
+    controlador: usize,
+    slot: u8,
+    ponto: u8,
+    fisico: u64,
+    tamanho: u32,
+) -> Result<u32, ErroUsb> {
+    let mut lista = CONTROLADORES.pegar();
+    let xhci = lista.get_mut(controlador).ok_or(ErroUsb::Falhou)?;
+    xhci.transferir(slot, ponto, fisico, tamanho)
+}
+
+/// Solta um ponto que o dispositivo parou (STALL): reinicia o ponto no
+/// controlador, acerta a fila e pede ao dispositivo para soltar.
+pub fn desbloquear(controlador: usize, slot: u8, ponto: u8) -> Result<(), &'static str> {
+    let mut lista = CONTROLADORES.pegar();
+    let xhci = lista
+        .get_mut(controlador)
+        .ok_or("o controlador USB sumiu")?;
+    xhci.desbloquear(slot, ponto)
 }
 
 /// Espera `condicao`, com um limite. `None` se não aconteceu.
@@ -344,6 +453,16 @@ impl Pedido {
     }
 }
 
+fn pedido(tipo: u8, pedido: u8, valor: u16, indice: u16, tamanho: u16) -> Pedido {
+    Pedido {
+        tipo,
+        pedido,
+        valor,
+        indice,
+        tamanho,
+    }
+}
+
 /// O que falta saber de um dispositivo para ligar o ponto de interrupção.
 struct Interface {
     numero: u8,
@@ -389,17 +508,39 @@ impl Xhci {
         Some(evento)
     }
 
-    /// Espera um evento do `tipo` (ignora os outros, como os de porta).
+    /// Espera um evento do `tipo`. Os relatórios dos teclados e mouses que
+    /// chegarem no meio são tratados; os outros eventos (como os de porta),
+    /// ignorados.
     fn esperar_evento(&mut self, tipo: u32) -> Result<Evento, &'static str> {
         for _ in 0..20_000_000u64 {
-            if let Some(e) = self.proximo_evento()
-                && e.tipo() == tipo
-            {
-                return Ok(e);
+            if let Some(e) = self.proximo_evento() {
+                if e.tipo() == tipo {
+                    return Ok(e);
+                }
+                if e.tipo() == EVENTO_TRANSFERENCIA {
+                    self.tratar_relatorio(e);
+                }
             }
             core::hint::spin_loop();
         }
         Err("o controlador USB não respondeu")
+    }
+
+    /// Espera o fim de uma transferência no ponto `ponto` do `slot`,
+    /// tratando os relatórios dos teclados e mouses que chegarem no meio.
+    fn esperar_transferencia(&mut self, slot: u8, ponto: u8) -> Result<Evento, &'static str> {
+        for _ in 0..20_000_000u64 {
+            if let Some(e) = self.proximo_evento()
+                && e.tipo() == EVENTO_TRANSFERENCIA
+            {
+                if e.slot() == slot && e.ponto() == ponto {
+                    return Ok(e);
+                }
+                self.tratar_relatorio(e);
+            }
+            core::hint::spin_loop();
+        }
+        Err("o dispositivo USB não respondeu")
     }
 
     fn comando(&mut self, parametro: u64, controle: u32) -> Result<Evento, &'static str> {
@@ -418,14 +559,16 @@ impl Xhci {
         virtual_(pagina + ((base + indice) * self.tamanho_contexto) as u64)
     }
 
-    fn ligar_porta(&mut self, porta: u8) -> Result<Option<&'static str>, &'static str> {
+    /// Uma porta do controlador: reinicia (USB 2 e 1) e liga o que estiver
+    /// nela.
+    fn ligar_porta(&mut self, porta: u8, achados: &mut Achados) -> Result<(), &'static str> {
         let registro = self.operacionais + 0x400 + 0x10 * (porta as usize - 1);
         // Bits que se limpam escrevendo 1 e o "porta ligada" (PED), que não
         // pode ser escrito com 1: ficam de fora ao mexer no registro.
         const MANTER: u32 = !(0x00FE_0000 | 1 << 1);
         let estado = ler(registro);
         if estado & 1 == 0 {
-            return Ok(None); // nada ligado
+            return Ok(()); // nada ligado
         }
         // USB 2 e 1 precisam de reinício na porta; o USB 3 já vem ligado.
         if estado & (1 << 1) == 0 {
@@ -441,14 +584,51 @@ impl Xhci {
         let velocidade = (estado >> 10) & 0xF;
         // Limpa os avisos de mudança da porta.
         escrever(registro, (estado & MANTER) | 0x00FE_0000);
+        let rota = Rota {
+            porta_raiz: porta,
+            caminho: 0,
+            profundidade: 0,
+            velocidade,
+            tradutor: None,
+        };
+        self.ligar_dispositivo(rota, achados)
+    }
 
+    /// Escreve o contexto do slot num contexto de entrada.
+    ///
+    /// # Segurança
+    /// `entrada` é a página do contexto de entrada deste dispositivo.
+    unsafe fn escrever_slot(&self, entrada: u64, rota: &Rota, pontos: u32, hub: Option<CamposHub>) {
+        let s = self.contexto(entrada, 1, 0);
+        let (e_hub, portas, tempo) = match hub {
+            Some(h) => (1, h.portas as u32, h.tempo_tradutor as u32),
+            None => (0, 0, 0),
+        };
+        let (slot_tradutor, porta_tradutor) = rota.tradutor.unwrap_or((0, 0));
+        // SEGURANÇA: garantida por quem chama.
+        unsafe {
+            write_volatile(
+                s,
+                rota.caminho & 0xF_FFFF | rota.velocidade << 20 | e_hub << 26 | pontos << 27,
+            );
+            write_volatile(s.add(1), (rota.porta_raiz as u32) << 16 | portas << 24);
+            write_volatile(
+                s.add(2),
+                slot_tradutor as u32 | (porta_tradutor as u32) << 8 | tempo << 16,
+            );
+        }
+    }
+
+    /// Dá um endereço ao dispositivo que está em `rota`, lê os descritores e
+    /// liga o que o Upaon conhece: hub, pendrive ou HID.
+    fn ligar_dispositivo(&mut self, rota: Rota, achados: &mut Achados) -> Result<(), &'static str> {
         let slot = self.comando(0, TRB_LIGAR_SLOT << 10)?.slot();
         let saida = pagina()?;
         let entrada = pagina()?;
         // SEGURANÇA: a lista dos contextos tem uma entrada por slot.
         unsafe { write_volatile((virtual_(self.dcbaa) as *mut u64).add(slot as usize), saida) };
 
-        let pacote = match velocidade {
+        let pacote = match rota.velocidade {
             2 => 8,     // baixa velocidade
             3 => 64,    // alta velocidade
             4.. => 512, // USB 3
@@ -459,9 +639,7 @@ impl Xhci {
         // SEGURANÇA: as páginas de contexto são novas e só deste dispositivo.
         unsafe {
             write_volatile(virtual_(entrada).add(1), 0b11);
-            let s = self.contexto(entrada, 1, 0);
-            write_volatile(s, velocidade << 20 | 1 << 27);
-            write_volatile(s.add(1), (porta as u32) << 16);
+            self.escrever_slot(entrada, &rota, 1, None);
             let p = self.contexto(entrada, 1, 1);
             write_volatile(p.add(1), 3 << 1 | 4 << 3 | pacote << 16);
             write_volatile(p.add(2), controle.fisico as u32 | 1);
@@ -471,23 +649,18 @@ impl Xhci {
         self.comando(entrada, TRB_ENDERECO << 10 | (slot as u32) << 24)?;
 
         let espaco = pagina()?;
-        // Os 8 primeiros bytes do descritor do dispositivo: o tamanho do
-        // pacote do ponto 0.
-        self.controle(
-            slot,
-            &mut controle,
-            Pedido {
-                tipo: 0x80,
-                pedido: 6,
-                valor: 0x0100,
-                indice: 0,
-                tamanho: 8,
-            },
-            espaco,
-        )?;
+        // Os 8 primeiros bytes do descritor do dispositivo: a classe e o
+        // tamanho do pacote do ponto 0.
+        self.controle(slot, &mut controle, pedido(0x80, 6, 0x0100, 0, 8), espaco)?;
+        let descritor = virtual_(espaco) as *const u8;
         // SEGURANÇA: o espaço tem uma página e recebeu o descritor.
-        let pacote_real = unsafe { read_volatile((virtual_(espaco) as *const u8).add(7)) } as u32;
-        if velocidade < 3 && pacote_real != 0 && pacote_real != pacote {
+        let (classe, pacote_real) = unsafe {
+            (
+                read_volatile(descritor.add(4)),
+                read_volatile(descritor.add(7)) as u32,
+            )
+        };
+        if rota.velocidade < 3 && pacote_real != 0 && pacote_real != pacote {
             // SEGURANÇA: as mesmas do contexto de entrada acima.
             unsafe {
                 write_volatile(virtual_(entrada).add(1), 0b10);
@@ -499,18 +672,7 @@ impl Xhci {
         }
 
         // A configuração: o cabeçalho (9 bytes) e depois inteira.
-        self.controle(
-            slot,
-            &mut controle,
-            Pedido {
-                tipo: 0x80,
-                pedido: 6,
-                valor: 0x0200,
-                indice: 0,
-                tamanho: 9,
-            },
-            espaco,
-        )?;
+        self.controle(slot, &mut controle, pedido(0x80, 6, 0x0200, 0, 9), espaco)?;
         let config = virtual_(espaco) as *const u8;
         // SEGURANÇA: o espaço recebeu o cabeçalho da configuração.
         let total = unsafe {
@@ -520,13 +682,7 @@ impl Xhci {
         self.controle(
             slot,
             &mut controle,
-            Pedido {
-                tipo: 0x80,
-                pedido: 6,
-                valor: 0x0200,
-                indice: 0,
-                tamanho: total,
-            },
+            pedido(0x80, 6, 0x0200, 0, total),
             espaco,
         )?;
         // SEGURANÇA: a configuração inteira (até uma página) está no espaço.
@@ -534,19 +690,37 @@ impl Xhci {
             .map(|i| unsafe { read_volatile(config.add(i)) })
             .collect();
         let valor_configuracao = bytes.get(5).copied().unwrap_or(1);
+
+        if classe == 9 || tem_interface(&bytes, 9) {
+            return self.ligar_hub(
+                slot,
+                controle,
+                entrada,
+                rota,
+                espaco,
+                valor_configuracao,
+                achados,
+            );
+        }
+        if let Some(armazenamento) = achar_armazenamento(&bytes) {
+            return self.ligar_armazenamento(
+                slot,
+                controle,
+                entrada,
+                rota,
+                espaco,
+                valor_configuracao,
+                armazenamento,
+                achados,
+            );
+        }
         let Some(interface) = achar_hid(&bytes) else {
-            return Ok(None); // não é HID: fica para depois
+            return Ok(()); // um tipo que o Upaon ainda não conhece
         };
         self.controle(
             slot,
             &mut controle,
-            Pedido {
-                tipo: 0x00,
-                pedido: 9,
-                valor: valor_configuracao as u16,
-                indice: 0,
-                tamanho: 0,
-            },
+            pedido(0x00, 9, valor_configuracao as u16, 0, 0),
             espaco,
         )?;
 
@@ -564,25 +738,13 @@ impl Xhci {
             self.controle(
                 slot,
                 &mut controle,
-                Pedido {
-                    tipo: 0x21,
-                    pedido: 0x0B,
-                    valor: 0,
-                    indice,
-                    tamanho: 0,
-                },
+                pedido(0x21, 0x0B, 0, indice, 0),
                 espaco,
             )?;
             let _ = self.controle(
                 slot,
                 &mut controle,
-                Pedido {
-                    tipo: 0x21,
-                    pedido: 0x0A,
-                    valor: 0,
-                    indice,
-                    tamanho: 0,
-                },
+                pedido(0x21, 0x0A, 0, indice, 0),
                 espaco,
             );
         } else {
@@ -590,13 +752,7 @@ impl Xhci {
             self.controle(
                 slot,
                 &mut controle,
-                Pedido {
-                    tipo: 0x81,
-                    pedido: 6,
-                    valor: 0x2200,
-                    indice,
-                    tamanho,
-                },
+                pedido(0x81, 6, 0x2200, indice, tamanho),
                 espaco,
             )?;
             // SEGURANÇA: o descritor de relatório está no espaço.
@@ -605,14 +761,14 @@ impl Xhci {
                 .collect();
             match hid::ler_descritor(&descritor) {
                 Some(formato) => tipo = hid::Tipo::toque(formato),
-                None => return Ok(None),
+                None => return Ok(()),
             }
         }
 
         // Liga o ponto de interrupção de entrada (DCI = 2 x número + 1).
         let ponto = (interface.ponto & 0xF) * 2 + 1;
         let anel = Anel::novo()?;
-        let intervalo = match velocidade {
+        let intervalo = match rota.velocidade {
             // Alta velocidade e USB 3: 2^(bInterval-1) x 125 µs.
             3.. => (interface.intervalo.clamp(1, 16) - 1) as u32,
             // Plena e baixa: bInterval em ms, em potência de 2 de 125 µs.
@@ -626,9 +782,7 @@ impl Xhci {
         unsafe {
             core::ptr::write_bytes(virtual_(entrada) as *mut u8, 0, TAMANHO_PAGINA as usize);
             write_volatile(virtual_(entrada).add(1), 1 | 1 << ponto);
-            let s = self.contexto(entrada, 1, 0);
-            write_volatile(s, velocidade << 20 | (ponto as u32) << 27);
-            write_volatile(s.add(1), (porta as u32) << 16);
+            self.escrever_slot(entrada, &rota, ponto as u32, None);
             let p = self.contexto(entrada, 1, ponto as usize);
             write_volatile(p, intervalo << 16);
             write_volatile(p.add(1), 3 << 1 | 7 << 3 | tamanho_pacote << 16);
@@ -653,7 +807,290 @@ impl Xhci {
         }
         self.tocar(slot, ponto as u32);
         self.entradas.push(e);
-        Ok(Some(nome))
+        achados.nomes.push(nome);
+        Ok(())
+    }
+
+    /// Um hub: os campos de hub no contexto do slot, a energia nas portas e
+    /// um dispositivo novo para cada porta com algo ligado.
+    #[allow(clippy::too_many_arguments)]
+    fn ligar_hub(
+        &mut self,
+        slot: u8,
+        mut controle: Anel,
+        entrada: u64,
+        rota: Rota,
+        espaco: u64,
+        configuracao: u8,
+        achados: &mut Achados,
+    ) -> Result<(), &'static str> {
+        self.controle(
+            slot,
+            &mut controle,
+            pedido(0x00, 9, configuracao as u16, 0, 0),
+            espaco,
+        )?;
+        let usb3 = rota.velocidade >= 4;
+        if usb3 {
+            // SET_HUB_DEPTH: o hub USB 3 precisa saber em que nível está.
+            self.controle(
+                slot,
+                &mut controle,
+                pedido(0x20, 12, rota.profundidade as u16, 0, 0),
+                espaco,
+            )?;
+        }
+        // O descritor do hub: 0x29 (USB 2) ou 0x2A (USB 3).
+        let tipo_descritor: u16 = if usb3 { 0x2A } else { 0x29 };
+        self.controle(
+            slot,
+            &mut controle,
+            pedido(0xA0, 6, tipo_descritor << 8, 0, 12),
+            espaco,
+        )?;
+        let d = virtual_(espaco) as *const u8;
+        // SEGURANÇA: o espaço recebeu o descritor do hub.
+        let (portas, caracteristicas) =
+            unsafe { (read_volatile(d.add(2)), read_volatile(d.add(3))) };
+        let campos = CamposHub {
+            portas,
+            tempo_tradutor: if usb3 { 0 } else { (caracteristicas >> 5) & 3 },
+        };
+        // SEGURANÇA: a página do contexto de entrada é deste dispositivo.
+        unsafe {
+            core::ptr::write_bytes(virtual_(entrada) as *mut u8, 0, TAMANHO_PAGINA as usize);
+            write_volatile(virtual_(entrada).add(1), 1);
+            self.escrever_slot(entrada, &rota, 1, Some(campos));
+        }
+        self.comando(entrada, TRB_CONFIGURAR_PONTO << 10 | (slot as u32) << 24)?;
+        crate::logln!(
+            "USB: hub {}de {portas} portas",
+            if usb3 { "USB 3 " } else { "" }
+        );
+
+        // PORT_POWER em todas as portas e um tempo para a energia firmar.
+        for porta in 1..=portas {
+            self.controle(
+                slot,
+                &mut controle,
+                pedido(0x23, 3, 8, porta as u16, 0),
+                espaco,
+            )?;
+        }
+        pausa(5_000_000);
+        for porta in 1..=portas {
+            match self.ligar_porta_do_hub(slot, &mut controle, espaco, &rota, porta, usb3) {
+                Ok(Some(_)) if rota.profundidade + 1 >= NIVEIS_DE_HUB => {
+                    crate::logln!("Aviso: hubs demais em fila; a porta {porta} ficou de fora");
+                }
+                Ok(Some(filho)) => {
+                    if let Err(e) = self.ligar_dispositivo(filho, achados) {
+                        crate::logln!(
+                            "Aviso: o dispositivo USB da porta {porta} do hub não ligou: {e}"
+                        );
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => crate::logln!("Aviso: a porta {porta} do hub não ligou: {e}"),
+            }
+        }
+        self.controles.push((slot, controle));
+        Ok(())
+    }
+
+    /// O estado de uma porta de um hub (GET_STATUS): os 16 bits de estado e,
+    /// em cima, os 16 de mudança.
+    fn estado_da_porta(
+        &mut self,
+        slot: u8,
+        controle: &mut Anel,
+        espaco: u64,
+        porta: u8,
+    ) -> Result<u32, &'static str> {
+        self.controle(slot, controle, pedido(0xA3, 0, 0, porta as u16, 4), espaco)?;
+        // SEGURANÇA: o espaço recebeu os 4 bytes do estado.
+        Ok(unsafe { read_volatile(virtual_(espaco)) })
+    }
+
+    /// Reinicia uma porta de um hub com algo ligado e devolve a rota do
+    /// dispositivo que está nela.
+    fn ligar_porta_do_hub(
+        &mut self,
+        slot: u8,
+        controle: &mut Anel,
+        espaco: u64,
+        rota: &Rota,
+        porta: u8,
+        usb3: bool,
+    ) -> Result<Option<Rota>, &'static str> {
+        if self.estado_da_porta(slot, controle, espaco, porta)? & 1 == 0 {
+            return Ok(None); // nada ligado
+        }
+        // PORT_RESET, e espera o aviso de fim do reinício (C_PORT_RESET).
+        self.controle(slot, controle, pedido(0x23, 3, 4, porta as u16, 0), espaco)?;
+        let mut estado = 0;
+        for _ in 0..100 {
+            pausa(200_000);
+            estado = self.estado_da_porta(slot, controle, espaco, porta)?;
+            if estado & (1 << 20) != 0 || (estado & (1 << 4) == 0 && estado & (1 << 1) != 0) {
+                break;
+            }
+        }
+        // Limpa os avisos C_PORT_RESET (20) e C_PORT_CONNECTION (16).
+        for aviso in [20, 16] {
+            let _ = self.controle(
+                slot,
+                controle,
+                pedido(0x23, 1, aviso, porta as u16, 0),
+                espaco,
+            );
+        }
+        pausa(1_000_000);
+        if estado & (1 << 1) == 0 {
+            return Err("a porta não ligou depois do reinício");
+        }
+        let velocidade = if usb3 {
+            4
+        } else if estado & (1 << 9) != 0 {
+            2 // baixa
+        } else if estado & (1 << 10) != 0 {
+            3 // alta
+        } else {
+            1 // plena
+        };
+        // Um dispositivo lento atrás de um hub de alta velocidade usa o
+        // tradutor desse hub; atrás de um hub lento, o mesmo do hub.
+        let tradutor = match velocidade {
+            1 | 2 if rota.velocidade == 3 => Some((slot, porta)),
+            1 | 2 => rota.tradutor,
+            _ => None,
+        };
+        Ok(Some(Rota {
+            porta_raiz: rota.porta_raiz,
+            caminho: rota.caminho | (porta.min(15) as u32) << (4 * rota.profundidade as u32),
+            profundidade: rota.profundidade + 1,
+            velocidade,
+            tradutor,
+        }))
+    }
+
+    /// Um pendrive: liga os dois pontos bulk e deixa o resto (SCSI) para o
+    /// `usb_armazenamento`.
+    #[allow(clippy::too_many_arguments)]
+    fn ligar_armazenamento(
+        &mut self,
+        slot: u8,
+        mut controle: Anel,
+        entrada: u64,
+        rota: Rota,
+        espaco: u64,
+        configuracao: u8,
+        a: Armazenamento,
+        achados: &mut Achados,
+    ) -> Result<(), &'static str> {
+        self.controle(
+            slot,
+            &mut controle,
+            pedido(0x00, 9, configuracao as u16, 0, 0),
+            espaco,
+        )?;
+        let ponto_entrada = (a.entrada & 0xF) * 2 + 1;
+        let ponto_saida = (a.saida & 0xF) * 2;
+        let anel_entrada = Anel::novo()?;
+        let anel_saida = Anel::novo()?;
+        // SEGURANÇA: a página do contexto de entrada é deste dispositivo.
+        unsafe {
+            core::ptr::write_bytes(virtual_(entrada) as *mut u8, 0, TAMANHO_PAGINA as usize);
+            write_volatile(
+                virtual_(entrada).add(1),
+                1 | 1 << ponto_entrada | 1 << ponto_saida,
+            );
+            self.escrever_slot(entrada, &rota, ponto_entrada.max(ponto_saida) as u32, None);
+            // Tipo 6: bulk de entrada; tipo 2: bulk de saída.
+            for (ponto, tipo, pacote, anel) in [
+                (ponto_entrada, 6, a.pacote_entrada, &anel_entrada),
+                (ponto_saida, 2, a.pacote_saida, &anel_saida),
+            ] {
+                let p = self.contexto(entrada, 1, ponto as usize);
+                let pacote = (pacote & 0x7FF) as u32;
+                write_volatile(p.add(1), 3 << 1 | tipo << 3 | pacote << 16);
+                write_volatile(p.add(2), anel.fisico as u32 | 1);
+                write_volatile(p.add(3), (anel.fisico >> 32) as u32);
+                write_volatile(p.add(4), 3072);
+            }
+        }
+        self.comando(entrada, TRB_CONFIGURAR_PONTO << 10 | (slot as u32) << 24)?;
+        self.granel.push(PontoGranel {
+            slot,
+            ponto: ponto_entrada,
+            anel: anel_entrada,
+        });
+        self.granel.push(PontoGranel {
+            slot,
+            ponto: ponto_saida,
+            anel: anel_saida,
+        });
+        self.controles.push((slot, controle));
+        achados.discos.push(Granel {
+            controlador: self.indice,
+            slot,
+            entrada: ponto_entrada,
+            saida: ponto_saida,
+        });
+        Ok(())
+    }
+
+    fn transferir(
+        &mut self,
+        slot: u8,
+        ponto: u8,
+        fisico: u64,
+        tamanho: u32,
+    ) -> Result<u32, ErroUsb> {
+        let i = self
+            .granel
+            .iter()
+            .position(|g| g.slot == slot && g.ponto == ponto)
+            .ok_or(ErroUsb::Falhou)?;
+        // Normal, com aviso de pacote curto (bit 2) e de fim (bit 5).
+        self.granel[i]
+            .anel
+            .colocar(fisico, tamanho, TRB_NORMAL << 10 | 1 << 2 | 1 << 5);
+        self.tocar(slot, ponto as u32);
+        let e = self
+            .esperar_transferencia(slot, ponto)
+            .map_err(|_| ErroUsb::Falhou)?;
+        match e.codigo() {
+            // O estado traz quantos bytes faltaram.
+            SUCESSO | PACOTE_CURTO => Ok(tamanho.saturating_sub(e.estado & 0xFF_FFFF)),
+            PARADO => Err(ErroUsb::Parado),
+            _ => Err(ErroUsb::Falhou),
+        }
+    }
+
+    fn desbloquear(&mut self, slot: u8, ponto: u8) -> Result<(), &'static str> {
+        let alvo = (ponto as u32) << 16 | (slot as u32) << 24;
+        self.comando(0, TRB_REINICIAR_PONTO << 10 | alvo)?;
+        let anel = &self
+            .granel
+            .iter()
+            .find(|g| g.slot == slot && g.ponto == ponto)
+            .ok_or("ponto USB desconhecido")?
+            .anel;
+        // A fila recomeça no próximo TRB livre, com o ciclo do anel.
+        let fila = (anel.fisico + 16 * anel.indice as u64) | anel.ciclo as u64;
+        self.comando(fila, TRB_POSICAO_DA_FILA << 10 | alvo)?;
+        // CLEAR_FEATURE(ENDPOINT_HALT) com o endereço do ponto.
+        let endereco = (ponto / 2) as u16 | if ponto % 2 == 1 { 0x80 } else { 0 };
+        let i = self
+            .controles
+            .iter()
+            .position(|(s, _)| *s == slot)
+            .ok_or("ponto USB desconhecido")?;
+        let (s, mut controle) = self.controles.swap_remove(i);
+        let resultado = self.controle(s, &mut controle, pedido(0x02, 1, 0, endereco, 0), 0);
+        self.controles.push((s, controle));
+        resultado
     }
 
     /// Um pedido de controle no ponto 0, com os dados (se houver) no
@@ -686,30 +1123,32 @@ impl Xhci {
         let direcao_status = (tamanho == 0 || !entrada) as u32;
         anel.colocar(0, 0, TRB_STATUS << 10 | direcao_status << 16 | 1 << 5);
         self.tocar(slot, 1);
-        loop {
-            let e = self.esperar_evento(EVENTO_TRANSFERENCIA)?;
-            if e.slot() != slot {
-                continue;
-            }
-            return match e.codigo() {
-                SUCESSO | PACOTE_CURTO => Ok(()),
-                _ => Err("o dispositivo USB recusou um pedido"),
-            };
+        let e = self.esperar_transferencia(slot, 1)?;
+        match e.codigo() {
+            SUCESSO | PACOTE_CURTO => Ok(()),
+            _ => Err("o dispositivo USB recusou um pedido"),
         }
     }
 
     /// A cada tique: os relatórios que chegaram.
     fn sondar(&mut self) {
         while let Some(e) = self.proximo_evento() {
-            if e.tipo() != EVENTO_TRANSFERENCIA {
-                continue;
+            if e.tipo() == EVENTO_TRANSFERENCIA {
+                self.tratar_relatorio(e);
             }
+        }
+    }
+
+    /// Um relatório de um teclado, mouse ou tela de toque: entrega e pede o
+    /// próximo. Um evento de outro ponto é ignorado.
+    fn tratar_relatorio(&mut self, e: Evento) {
+        {
             let Some(entrada) = self
                 .entradas
                 .iter_mut()
                 .find(|x| x.slot == e.slot() && x.ponto == e.ponto())
             else {
-                continue;
+                return;
             };
             let pedido = (e.estado & 0xFF_FFFF) as u64;
             if matches!(e.codigo(), SUCESSO | PACOTE_CURTO) {
@@ -737,6 +1176,63 @@ impl Xhci {
             self.tocar(slot, ponto as u32);
         }
     }
+}
+
+/// Se a configuração tem uma interface da `classe`.
+fn tem_interface(bytes: &[u8], classe: u8) -> bool {
+    descritores(bytes).any(|d| d[1] == 4 && d.len() >= 9 && d[5] == classe)
+}
+
+/// Os descritores de uma configuração, um a um.
+fn descritores(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let mut i = 0;
+    core::iter::from_fn(move || {
+        let tamanho = *bytes.get(i)? as usize;
+        if tamanho < 2 || i + tamanho > bytes.len() {
+            return None;
+        }
+        let d = &bytes[i..i + tamanho];
+        i += tamanho;
+        Some(d)
+    })
+}
+
+/// A interface de armazenamento (classe 8, SCSI, só bulk: "Bulk-Only
+/// Transport") e os dois pontos bulk dela.
+fn achar_armazenamento(bytes: &[u8]) -> Option<Armazenamento> {
+    let mut dentro = false;
+    let (mut entrada, mut saida) = (None, None);
+    for d in descritores(bytes) {
+        match d[1] {
+            4 if d.len() >= 9 => {
+                if entrada.is_some() && saida.is_some() {
+                    break;
+                }
+                // Classe 8, subclasse 6 (SCSI), protocolo 0x50 (BOT), na
+                // configuração principal da interface (alternativa 0).
+                dentro = d[3] == 0 && d[5] == 8 && d[6] == 6 && d[7] == 0x50;
+                entrada = None;
+                saida = None;
+            }
+            // Ponto bulk (tipo 2): de entrada se o bit 7 do endereço vale 1.
+            5 if dentro && d.len() >= 7 && d[3] & 3 == 2 => {
+                let pacote = d[4] as u16 | (d[5] as u16) << 8;
+                if d[2] & 0x80 != 0 {
+                    entrada.get_or_insert((d[2], pacote));
+                } else {
+                    saida.get_or_insert((d[2], pacote));
+                }
+            }
+            _ => {}
+        }
+    }
+    let ((entrada, pacote_entrada), (saida, pacote_saida)) = (entrada?, saida?);
+    dentro.then_some(Armazenamento {
+        entrada,
+        pacote_entrada,
+        saida,
+        pacote_saida,
+    })
 }
 
 /// A primeira interface HID da configuração e o ponto de interrupção de

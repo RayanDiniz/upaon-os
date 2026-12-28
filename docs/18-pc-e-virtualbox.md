@@ -104,8 +104,32 @@ cada porta com algo ligado:
 4. liga o ponto de interrupção de entrada e deixa 8 relatórios pedidos.
 
 A cada tique do relógio, o Upaon lê o anel de eventos, entrega cada
-relatório ao `hid.rs` e pede outro. Por enquanto, só dispositivos ligados
-direto nas portas do controlador (sem hubs USB) e só HID.
+relatório ao `hid.rs` e pede outro.
+
+Na Etapa 12c entraram os hubs e os pendrives:
+
+- **Hub USB**: quando o dispositivo é um hub (classe 9), o Upaon lê o
+  descritor do hub (o 0x29 do USB 2 ou o 0x2A do USB 3, que também pede o
+  SET_HUB_DEPTH), marca o slot como hub, com o número de portas, liga a
+  energia das portas e reinicia cada uma que tem algo ligado. Cada
+  dispositivo atrás do hub ganha a "route string" (a porta em cada nível,
+  até 5 níveis) e a mesma porta do controlador do hub. Um teclado ou mouse
+  de velocidade baixa ou plena atrás de um hub de alta velocidade usa o
+  "transaction translator" do hub, que vai no contexto do slot.
+- **Pendrive e HD externo** (`usb_armazenamento.rs`): a classe de
+  armazenamento (8), com comandos SCSI no "Bulk-Only Transport". Cada
+  comando é um bloco de 31 bytes pelo ponto bulk de saída, os dados e 13
+  bytes de estado pelo ponto de entrada. O Upaon pergunta quem é
+  (INQUIRY), espera ficar pronto (TEST UNIT READY), lê o tamanho (READ
+  CAPACITY, de 10 ou 16 bytes), vê se está travado contra escrita (MODE
+  SENSE) e lê e escreve em pedaços de 64 KiB (READ e WRITE). O pendrive
+  vira um disco como os outros, com as partições GPT, e entra na lista
+  depois dos discos internos: o `disco0` de um PC continua sendo o de
+  dentro.
+
+Por enquanto, a procura é só no boot (um dispositivo ligado depois não
+aparece), só a unidade lógica 0 e só blocos de 512 bytes. Os discos USB 3
+que falam UASP também falam o Bulk-Only, que é o que o Upaon usa.
 
 ### Teclados, mouses e telas de toque USB (`nucleo/src/drivers/hid.rs`)
 

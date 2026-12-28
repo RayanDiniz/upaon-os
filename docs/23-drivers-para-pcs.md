@@ -6,7 +6,7 @@ A conclusão: o que mais rende são padrões abertos, não drivers de fabricante
 
 ## O que o Upaon já tem
 
-Barramento PCI, discos SATA (AHCI) e NVMe, a placa de rede Intel PRO/1000 só nos modelos que as máquinas virtuais imitam (82540EM e 82545, ids `100E` e `100F`), USB xHCI sem hubs com teclado, mouse, tablet e tela de toque HID, teclado e mouse PS/2, a tela que o UEFI deixa pronta, o som Intel HD Audio, o botão de energia e o desligar pelo ACPI, vários processadores e os virtio (disco, rede, vídeo, entrada e sorteio).
+Barramento PCI, discos SATA (AHCI) e NVMe, a placa de rede Intel PRO/1000 só nos modelos que as máquinas virtuais imitam (82540EM e 82545, ids `100E` e `100F`), USB xHCI com teclado, mouse, tablet e tela de toque HID, hubs USB (Etapa 12c) e pendrives e HDs externos pelo Bulk-Only (Etapa 12c), teclado e mouse PS/2, a tela que o UEFI deixa pronta, o som Intel HD Audio, o botão de energia e o desligar pelo ACPI, vários processadores e os virtio (disco, rede, vídeo, entrada e sorteio).
 
 ## Ordem, da que cobre mais máquinas para a que cobre menos
 
