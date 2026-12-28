@@ -38,6 +38,7 @@ pub mod tipo {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Entrada {
     pub base: u64,
     pub tamanho: u64,

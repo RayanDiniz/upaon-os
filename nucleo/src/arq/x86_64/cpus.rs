@@ -19,7 +19,7 @@ use core::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 
 use super::{apic, chamada, gdt, idt};
 use crate::memoria::pilhas::Pilha;
-use crate::memoria::{self, TAMANHO_PAGINA, Tipo, fisica};
+use crate::memoria::{self, TAMANHO_PAGINA, fisica};
 
 pub const MAX_CPUS: usize = crate::acpi::MAX_PROCESSADORES;
 /// O tique que o primeiro processador repassa aos outros.
@@ -114,6 +114,7 @@ global_asm!(
     "movl %ebx, %ebx",
     "movq (upaon_tr_dados + 8 - upaon_trampolim_inicio)(%rbx), %rsp",
     "movq (upaon_tr_dados + 24 - upaon_trampolim_inicio)(%rbx), %rdi",
+    "movq (upaon_tr_dados + 32 - upaon_trampolim_inicio)(%rbx), %rsi",
     "movq (upaon_tr_dados + 16 - upaon_trampolim_inicio)(%rbx), %rax",
     "jmpq *%rax",
     ".balign 8",
@@ -128,10 +129,11 @@ global_asm!(
     ".word 31",
     ".long 0",
     ".balign 8",
-    // CR3, pilha, função de entrada e índice do processador.
+    // As tabelas do trampolim (CR3), a pilha, a função de entrada, o índice
+    // do processador e as tabelas do núcleo.
     ".global upaon_tr_dados",
     "upaon_tr_dados:",
-    ".quad 0, 0, 0, 0",
+    ".quad 0, 0, 0, 0, 0",
     ".global upaon_trampolim_fim",
     "upaon_trampolim_fim:",
     ".popsection",
@@ -185,11 +187,36 @@ pub fn ligar_outros(ids: &[u8]) -> usize {
         );
         return 1;
     }
-    // O trampolim roda no endereço físico: a página fica mapeada no mesmo
-    // endereço virtual enquanto os processadores acordam.
-    if memoria::mapear(pagina, pagina, TAMANHO_PAGINA, Tipo::Codigo).is_err() {
-        crate::logln!("Aviso: não consegui mapear o trampolim dos processadores");
+    // Tabelas só do trampolim, como as do Linux: os primeiros 2 MiB no
+    // próprio endereço (onde fica o trampolim) numa página grande, já com os
+    // bits de acessada e alterada, e a metade alta igual à do núcleo. O
+    // processador liga a paginação com elas e só troca para as tabelas do
+    // núcleo já na metade alta, em `entrada_ap`. Com as tabelas do núcleo
+    // direto, o VirtualBox sobre o Hyper-V derrubava a máquina logo depois
+    // de o processador ligar a paginação.
+    let Some(tabelas) = fisica::alocar(3).filter(|t| t + 3 * TAMANHO_PAGINA <= 1 << 32) else {
+        crate::logln!(
+            "Aviso: sem memória abaixo de 4 GiB para o trampolim; o Upaon usa um processador só"
+        );
         return 1;
+    };
+    // SEGURANÇA: as três páginas acabaram de ser reservadas para isto, e a
+    // tabela do núcleo existe; só se copiam as entradas da metade alta.
+    unsafe {
+        let pml4 = memoria::fisico_para_virtual(tabelas) as *mut u64;
+        let pdpt = memoria::fisico_para_virtual(tabelas + TAMANHO_PAGINA) as *mut u64;
+        let pd = memoria::fisico_para_virtual(tabelas + 2 * TAMANHO_PAGINA) as *mut u64;
+        core::ptr::write_bytes(pml4 as *mut u8, 0, 3 * TAMANHO_PAGINA as usize);
+        // Presente, escrita e acessada; na página grande, também alterada.
+        const TABELA: u64 = 0x23;
+        const GRANDE: u64 = 0xE3;
+        pml4.write((tabelas + TAMANHO_PAGINA) | TABELA);
+        pdpt.write((tabelas + 2 * TAMANHO_PAGINA) | TABELA);
+        pd.write(GRANDE);
+        let nucleo = memoria::fisico_para_virtual(raiz) as *const u64;
+        for i in 256..512 {
+            pml4.add(i).write(nucleo.add(i).read());
+        }
     }
     // SEGURANÇA: os símbolos delimitam o trampolim, que cabe numa página.
     let (inicio, tamanho) = unsafe {
@@ -213,7 +240,8 @@ pub fn ligar_outros(ids: &[u8]) -> usize {
             .write_unaligned(base + deslocamento(&upaon_tr_gdt) as u32);
         escrever32(&upaon_tr_salto32, base + deslocamento(&upaon_tr_32) as u32);
         escrever32(&upaon_tr_salto64, base + deslocamento(&upaon_tr_64) as u32);
-        (destino.add(deslocamento(&upaon_tr_dados)) as *mut u64).write(raiz);
+        (destino.add(deslocamento(&upaon_tr_dados)) as *mut u64).write(tabelas);
+        (destino.add(deslocamento(&upaon_tr_dados) + 32) as *mut u64).write(raiz);
         (destino.add(deslocamento(&upaon_tr_dados) + 16) as *mut u64)
             .write(entrada_ap as *const () as u64);
     }
@@ -249,11 +277,10 @@ pub fn ligar_outros(ids: &[u8]) -> usize {
             core::hint::spin_loop();
         }
         if !LIGOU[cpu].load(Ordering::Acquire) {
-            // Ele pode estar só atrasado, no meio do trampolim: tirar a
-            // página do trampolim ou a pilha dele agora derrubaria a máquina
-            // (no VirtualBox, "Guru Meditation"). A página e a pilha ficam,
-            // ele para sozinho se chegar ao `entrada_ap`, e o Upaon segue
-            // com os processadores que já ligaram.
+            // Ele pode estar só atrasado, no meio do trampolim: a página do
+            // trampolim, as tabelas dele e a pilha ficam, ele para sozinho
+            // se chegar ao `entrada_ap`, e o Upaon segue com os
+            // processadores que já ligaram.
             DESISTI[cpu].store(true, Ordering::Release);
             crate::logln!(
                 "Aviso: o processador {cpu} (APIC {id}) não respondeu a tempo; o Upaon segue com {}",
@@ -264,13 +291,15 @@ pub fn ligar_outros(ids: &[u8]) -> usize {
             return ligados();
         }
     }
-    let _ = memoria::desmapear(pagina);
     ligados()
 }
 
 /// O primeiro código em Rust de cada um dos outros processadores, já no
-/// modo de 64 bits, nas tabelas e na pilha do núcleo.
-extern "C" fn entrada_ap(cpu: usize) -> ! {
+/// modo de 64 bits e na pilha do núcleo, ainda nas tabelas do trampolim.
+extern "C" fn entrada_ap(cpu: usize, raiz: u64) -> ! {
+    // SEGURANÇA: as tabelas do núcleo têm a mesma metade alta que as do
+    // trampolim, de onde este código roda.
+    unsafe { core::arch::asm!("mov cr3, {}", in(reg) raiz, options(nostack)) };
     if DESISTI[cpu].load(Ordering::Acquire) {
         loop {
             // SEGURANÇA: só para este processador, sem interrupções.

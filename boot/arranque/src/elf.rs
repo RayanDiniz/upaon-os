@@ -4,7 +4,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::arena::{self, MEMORIA_NUCLEO, PAGINA};
+use crate::arena::{self, PAGINA, Uso};
 use crate::paginas::DOIS_MIB;
 
 #[cfg(target_arch = "aarch64")]
@@ -104,7 +104,7 @@ pub fn carregar(d: &[u8], sorteio: u64, passo: &dyn Fn(&str)) -> Result<Nucleo, 
         "reservando {} KiB para o núcleo",
         (tamanho / PAGINA + folga) * 4
     ));
-    let reservado = arena::reservar_paginas((tamanho / PAGINA + folga) as usize, MEMORIA_NUCLEO)
+    let reservado = arena::reservar_paginas((tamanho / PAGINA + folga) as usize, Uso::Nucleo)
         .map_err(|e| alloc::format!("sem memória para o núcleo: {e:?}"))?;
     let fisico = reservado.next_multiple_of(DOIS_MIB);
     passo(&alloc::format!(

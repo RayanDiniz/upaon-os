@@ -7,20 +7,53 @@ use core::ptr::NonNull;
 
 use uefi::boot::{self, AllocateType, MemoryType};
 
-/// Os tipos de memória próprios do Upaon no mapa do UEFI, para o mapa que
-/// o núcleo recebe dizer o que é cada pedaço.
-pub const MEMORIA_NUCLEO: MemoryType = MemoryType::custom(0x8000_5501);
-pub const MEMORIA_ARRANQUE: MemoryType = MemoryType::custom(0x8000_5502);
-
 pub const PAGINA: u64 = 4096;
 
-/// Reserva `paginas` páginas zeradas do tipo `tipo` e devolve o endereço
-/// físico (no UEFI, o endereço físico é o mesmo que o virtual).
-pub fn reservar_paginas(paginas: usize, tipo: MemoryType) -> Result<u64, uefi::Error> {
-    let ponteiro: NonNull<u8> = boot::allocate_pages(AllocateType::AnyPages, tipo, paginas)?;
+/// Para que é a memória reservada: no mapa que o núcleo recebe, a do
+/// núcleo (a imagem, o initrd e a instalação) aparece como "núcleo e
+/// módulos", e a do gerenciador de boot como "do carregador".
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Uso {
+    Nucleo,
+    Arranque,
+}
+
+/// Os pedaços reservados para o núcleo, para o mapa de memória.
+///
+/// Toda a memória é pedida ao UEFI como `LOADER_DATA`. Tipos próprios (da
+/// faixa que a especificação deixa para os sistemas, a partir de
+/// 0x8000_0000) seriam mais simples, mas o firmware do VirtualBox usa o tipo
+/// como índice de uma tabela dele ao sair dos serviços de boot e cai numa
+/// falta de página dentro do próprio firmware.
+static mut DO_NUCLEO: [(u64, u64); 8] = [(0, 0); 8];
+static mut QUANTOS_DO_NUCLEO: usize = 0;
+
+/// Reserva `paginas` páginas zeradas e devolve o endereço físico (no UEFI,
+/// o endereço físico é o mesmo que o virtual).
+pub fn reservar_paginas(paginas: usize, uso: Uso) -> Result<u64, uefi::Error> {
+    let ponteiro: NonNull<u8> =
+        boot::allocate_pages(AllocateType::AnyPages, MemoryType::LOADER_DATA, paginas)?;
     // SEGURANÇA: as páginas acabaram de ser reservadas para nós.
     unsafe { core::ptr::write_bytes(ponteiro.as_ptr(), 0, paginas * PAGINA as usize) };
-    Ok(ponteiro.as_ptr() as u64)
+    let endereco = ponteiro.as_ptr() as u64;
+    if uso == Uso::Nucleo {
+        // SEGURANÇA: o gerenciador de boot roda num processador só, sem
+        // interrupções que mexam nisto.
+        unsafe {
+            let n = QUANTOS_DO_NUCLEO;
+            assert!(n < 8, "pedaços demais para o núcleo");
+            DO_NUCLEO[n] = (endereco, paginas as u64 * PAGINA);
+            QUANTOS_DO_NUCLEO = n + 1;
+        }
+    }
+    Ok(endereco)
+}
+
+/// Os pedaços reservados com `Uso::Nucleo` (início e tamanho).
+pub fn do_nucleo() -> impl Iterator<Item = (u64, u64)> {
+    // SEGURANÇA: só lê (por cópia); ver `reservar_paginas`.
+    let (lista, n) = unsafe { (DO_NUCLEO, QUANTOS_DO_NUCLEO) };
+    lista.into_iter().take(n)
 }
 
 pub struct Arena {
@@ -30,7 +63,7 @@ pub struct Arena {
 
 impl Arena {
     pub fn nova(paginas: usize) -> Result<Arena, uefi::Error> {
-        let inicio = reservar_paginas(paginas, MEMORIA_ARRANQUE)?;
+        let inicio = reservar_paginas(paginas, Uso::Arranque)?;
         Ok(Arena {
             fim: inicio + paginas as u64 * PAGINA,
             proximo: inicio,

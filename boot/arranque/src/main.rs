@@ -66,9 +66,188 @@ macro_rules! dizer {
 /// Quantas linhas de andamento já foram escritas na tela.
 static PASSOS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
+/// Um passo depois de sair do UEFI: só na tela, que continua mapeada, sem
+/// os serviços do UEFI (o console e o relógio já não existem).
+fn passo_sem_uefi(tela: Option<&limine::Tela>, texto: &str) {
+    serial(texto);
+    if let Some(t) = tela.filter(|t| !t.copia) {
+        let n = PASSOS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        tela::Pintor::novo(t).passo(n, texto);
+    }
+}
+
+/// O mapa de memória que o UEFI entregou ao sair.
+struct MapaFinal {
+    inicio: *const u8,
+    tamanho: usize,
+    passo: usize,
+}
+
+impl MapaFinal {
+    fn entradas(&self) -> impl Iterator<Item = uefi::mem::memory_map::MemoryDescriptor> + '_ {
+        (0..self.tamanho / self.passo).map(move |i| {
+            // SEGURANÇA: o UEFI escreveu `tamanho` bytes de descritores,
+            // um a cada `passo` bytes.
+            unsafe {
+                (self.inicio.add(i * self.passo) as *const uefi::mem::memory_map::MemoryDescriptor)
+                    .read_unaligned()
+            }
+        })
+    }
+}
+
+/// Sai dos serviços de boot do UEFI, com várias tentativas: o
+/// `ExitBootServices` recusa quando o mapa de memória mudou desde o
+/// `GetMemoryMap`, e numa máquina lenta (o VirtualBox sobre o Hyper-V) os
+/// eventos do próprio firmware mudam o mapa entre as duas chamadas. Cada
+/// recusa aparece na tela; se nenhuma tentativa der certo, a mensagem fica
+/// na tela em vez de a máquina reiniciar.
+fn sair_do_uefi(tela: Option<&limine::Tela>) -> MapaFinal {
+    const TENTATIVAS: usize = 20;
+    // Lugar de sobra para o mapa: ele cresce um pouco entre as tentativas.
+    let paginas = 32;
+    let memoria = boot::allocate_pages(
+        boot::AllocateType::AnyPages,
+        MemoryType::LOADER_DATA,
+        paginas,
+    )
+    .expect("sem memória para o mapa de memória");
+    let buffer = memoria.as_ptr();
+    let st = uefi::table::system_table_raw().expect("sem tabela do sistema");
+    // SEGURANÇA: a tabela do sistema e a dos serviços de boot vêm do
+    // firmware e valem até o `ExitBootServices` dar certo.
+    let bs = unsafe { &*st.as_ref().boot_services };
+    let imagem = boot::image_handle().as_ptr();
+    passo_sem_uefi(
+        tela,
+        "lendo o mapa de memória e saindo dos serviços de boot",
+    );
+    for tentativa in 1..=TENTATIVAS {
+        let mut tamanho = paginas * PAGINA as usize;
+        let mut chave = 0usize;
+        let mut passo = 0usize;
+        let mut versao = 0u32;
+        // SEGURANÇA: o buffer tem `tamanho` bytes, alinhado em página; os
+        // outros ponteiros são variáveis locais. Depois de uma recusa do
+        // `ExitBootServices` só se pode chamar o `GetMemoryMap` e o próprio
+        // `ExitBootServices` de novo, e é só o que se chama aqui (o desenho
+        // na tela é escrita direta na memória de vídeo).
+        let lido = unsafe {
+            (bs.get_memory_map)(
+                &mut tamanho,
+                buffer.cast(),
+                &mut chave,
+                &mut passo,
+                &mut versao,
+            )
+        };
+        if lido != Status::SUCCESS {
+            passo_sem_uefi(
+                tela,
+                &alloc_livre::linha(format_args!(
+                    "GetMemoryMap recusou, tentativa {tentativa} (código {:#x})",
+                    lido.0
+                )),
+            );
+            continue;
+        }
+        if tentativa == 1 {
+            passo_sem_uefi(
+                tela,
+                &alloc_livre::linha(format_args!(
+                    "mapa lido ({} entradas); chamando o ExitBootServices",
+                    tamanho / passo.max(1)
+                )),
+            );
+        }
+        // SEGURANÇA: a chave é do mapa lido logo acima.
+        let saida = unsafe { (bs.exit_boot_services)(imagem, chave) };
+        if saida == Status::SUCCESS {
+            return MapaFinal {
+                inicio: buffer,
+                tamanho,
+                passo,
+            };
+        }
+        passo_sem_uefi(
+            tela,
+            &alloc_livre::linha(format_args!(
+                "ExitBootServices recusou, tentativa {tentativa} (código {:#x})",
+                saida.0
+            )),
+        );
+    }
+    passo_sem_uefi(
+        tela,
+        "erro: o UEFI não deixou sair dos serviços de boot; desligue a máquina",
+    );
+    loop {
+        core::hint::spin_loop();
+    }
+}
+
+/// Texto sem pedir memória (depois de uma recusa do `ExitBootServices` não
+/// dá para usar o alocador do UEFI).
+mod alloc_livre {
+    pub struct Linha {
+        bytes: [u8; 96],
+        usados: usize,
+    }
+
+    impl core::ops::Deref for Linha {
+        type Target = str;
+        fn deref(&self) -> &str {
+            core::str::from_utf8(&self.bytes[..self.usados]).unwrap_or("")
+        }
+    }
+
+    impl core::fmt::Write for Linha {
+        fn write_str(&mut self, s: &str) -> core::fmt::Result {
+            let n = s.len().min(self.bytes.len() - self.usados);
+            self.bytes[self.usados..self.usados + n].copy_from_slice(&s.as_bytes()[..n]);
+            self.usados += n;
+            Ok(())
+        }
+    }
+
+    pub fn linha(texto: core::fmt::Arguments) -> Linha {
+        let mut l = Linha {
+            bytes: [0; 96],
+            usados: 0,
+        };
+        let _ = core::fmt::Write::write_fmt(&mut l, texto);
+        l
+    }
+}
+
+/// Escreve uma linha direto na primeira porta serial (COM1), sem o UEFI:
+/// funciona antes e depois de sair dos serviços de boot. No VirtualBox, com
+/// a porta serial 1 ligada num arquivo, as linhas ficam nesse arquivo,
+/// junto com as do núcleo. Sem porta serial, as escritas se perdem.
+fn serial(texto: &str) {
+    #[cfg(target_arch = "x86_64")]
+    for b in "arranque: ".bytes().chain(texto.bytes()).chain(*b"\r\n") {
+        // SEGURANÇA: só lê o estado e escreve um byte na COM1 (0x3f8); sem
+        // a porta, a leitura dá 0xff e a escrita não faz nada.
+        unsafe {
+            for _ in 0..100_000 {
+                let estado: u8;
+                core::arch::asm!("in al, dx", out("al") estado, in("dx") 0x3fdu16, options(nomem, nostack));
+                if estado & 0x20 != 0 {
+                    break;
+                }
+            }
+            core::arch::asm!("out dx, al", in("dx") 0x3f8u16, in("al") b, options(nomem, nostack));
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = texto;
+}
+
 /// Escreve um passo na serial e na tela (ver `tela::Pintor::passo`).
 fn passo(tela: Option<&limine::Tela>, texto: &str) {
     dizer!("Upaon: {texto}");
+    serial(texto);
     if let Some(t) = tela {
         // A hora do relógio do aparelho, para ver se um passo está lento
         // ou parado.
@@ -137,6 +316,17 @@ fn sortear() -> u64 {
 fn tela() -> Option<limine::Tela> {
     let h = boot::get_handle_for_protocol::<GraphicsOutput>().ok()?;
     let mut gop = boot::open_protocol_exclusive::<GraphicsOutput>(h).ok()?;
+    // Escolhe de novo o modo em uso, como o Limine faz: no VirtualBox
+    // (VMSVGA), sem isso a tela pode parar de mostrar o que o núcleo
+    // desenha depois de sair do UEFI.
+    let atual = gop.current_mode_info();
+    let mesmo = gop.modes().find(|m| {
+        m.info().resolution() == atual.resolution()
+            && m.info().pixel_format() == atual.pixel_format()
+    });
+    if let Some(m) = mesmo {
+        let _ = gop.set_mode(&m);
+    }
     let modo = gop.current_mode_info();
     let (largura, altura) = modo.resolution();
     let (cores, fisico, linha, copia) = match modo.pixel_format() {
@@ -205,8 +395,6 @@ fn tipo_no_protocolo(t: MemoryType) -> u64 {
         | MemoryType::BOOT_SERVICES_CODE
         | MemoryType::BOOT_SERVICES_DATA => tipo::LIVRE,
         MemoryType::LOADER_CODE | MemoryType::LOADER_DATA => tipo::CARREGADOR,
-        arena::MEMORIA_ARRANQUE => tipo::CARREGADOR,
-        arena::MEMORIA_NUCLEO => tipo::NUCLEO_E_MODULOS,
         MemoryType::ACPI_RECLAIM => tipo::ACPI_RECUPERAVEL,
         MemoryType::ACPI_NON_VOLATILE => tipo::ACPI_NVS,
         MemoryType::UNUSABLE => tipo::DEFEITUOSO,
@@ -588,7 +776,7 @@ fn arrancar() -> Result<(), String> {
     );
     drop(nucleo_elf);
     let paginas_initrd = (initrd_arquivo.len() as u64).div_ceil(PAGINA) as usize;
-    let initrd = arena::reservar_paginas(paginas_initrd.max(1), arena::MEMORIA_NUCLEO)
+    let initrd = arena::reservar_paginas(paginas_initrd.max(1), arena::Uso::Nucleo)
         .map_err(|e| alloc::format!("sem memória para o initrd: {e:?}"))?;
     // SEGURANÇA: as páginas foram reservadas para o initrd inteiro.
     unsafe {
@@ -626,7 +814,7 @@ fn arrancar() -> Result<(), String> {
     let instalacao = match instalacao {
         Some(dados) if !dados.is_empty() => {
             let paginas = (dados.len() as u64).div_ceil(PAGINA) as usize;
-            match arena::reservar_paginas(paginas, arena::MEMORIA_NUCLEO) {
+            match arena::reservar_paginas(paginas, arena::Uso::Nucleo) {
                 Ok(endereco) => {
                     // SEGURANÇA: as páginas foram reservadas para o tar inteiro.
                     unsafe {
@@ -739,9 +927,9 @@ fn arrancar() -> Result<(), String> {
     // Lugar para o mapa de memória, antes de sair (depois não dá para
     // pedir memória ao UEFI).
     let mut entradas: Vec<Entrada> = Vec::with_capacity(entradas_uefi + 64);
-    // SEGURANÇA: daqui em diante só a arena e a pilha são usadas.
-    let mapa = unsafe { boot::exit_boot_services(None) };
-    for d in mapa.entries() {
+    let mapa = sair_do_uefi(tela.as_ref());
+    passo_sem_uefi(tela.as_ref(), "saí do UEFI; montando o mapa de memória");
+    for d in mapa.entradas() {
         let entrada = Entrada {
             base: d.phys_start,
             tamanho: d.page_count * PAGINA,
@@ -751,6 +939,39 @@ fn arrancar() -> Result<(), String> {
             break;
         }
         entradas.push(entrada);
+    }
+    // Os pedaços do núcleo vieram do UEFI como `LOADER_DATA`, às vezes
+    // juntos com outros: cada um ganha a sua entrada de "núcleo e módulos".
+    for (base, tamanho) in arena::do_nucleo() {
+        let Some(i) = entradas
+            .iter()
+            .position(|e| e.base <= base && base + tamanho <= e.base + e.tamanho)
+        else {
+            continue;
+        };
+        if entradas.len() + 2 > entradas.capacity() {
+            break;
+        }
+        let e = entradas[i];
+        entradas[i] = Entrada {
+            base,
+            tamanho,
+            tipo: tipo::NUCLEO_E_MODULOS,
+        };
+        if base > e.base {
+            entradas.push(Entrada {
+                base: e.base,
+                tamanho: base - e.base,
+                tipo: e.tipo,
+            });
+        }
+        if base + tamanho < e.base + e.tamanho {
+            entradas.push(Entrada {
+                base: base + tamanho,
+                tamanho: e.base + e.tamanho - (base + tamanho),
+                tipo: e.tipo,
+            });
+        }
     }
     if let Some(t) = tela_do_nucleo
         && entradas.len() < entradas.capacity()
@@ -797,9 +1018,9 @@ fn arrancar() -> Result<(), String> {
         pilha: HHDM + pilha + PILHA,
         entrada: nucleo.entrada,
     };
-    core::mem::forget(mapa);
     #[cfg(target_arch = "x86_64")]
     faltas::ligar(tela_do_nucleo, HHDM);
+    passo_sem_uefi(tela.as_ref(), "pulando para o núcleo");
     // SEGURANÇA: as tabelas mapeiam este código (memória no próprio
     // endereço), a pilha (mapa direto) e o núcleo.
     unsafe { pular::pular(&pulo) }
