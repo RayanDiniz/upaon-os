@@ -127,10 +127,13 @@ fn comando(
         disco.display()
     ));
     if hardware == Hardware::PcPendrive {
-        // O pendrive atrás de um hub; sem a imagem, entra na ordem de boot
-        // do firmware, como o pendrive escolhido no menu de boot de um PC.
+        // O pendrive atrás de um hub para instalar. Sem a imagem, ele vai
+        // para uma porta do controlador e entra na ordem de boot do
+        // firmware, como o pendrive escolhido no menu de boot de um PC (nem
+        // toda versão do firmware do QEMU acha o caminho de boot de um
+        // pendrive atrás de um hub).
         let pendrive = if iso.as_os_str().is_empty() {
-            "usb-storage,bus=usb.0,port=1.1,drive=dados,bootindex=1"
+            "usb-storage,bus=usb.0,port=2,drive=dados,bootindex=1"
         } else {
             "usb-storage,bus=usb.0,port=1.1,drive=dados"
         };
