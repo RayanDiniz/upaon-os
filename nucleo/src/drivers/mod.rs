@@ -178,6 +178,40 @@ pub fn iniciar() {
     }
 }
 
+/// Do núcleo ocioso: os aparelhos USB ligados e tirados com o sistema
+/// rodando. Os teclados e mouses já funcionam; os pendrives entram na lista
+/// dos discos, e a rede pelo USB liga se ainda não houver placa.
+pub fn trabalhar_usb() {
+    for achados in xhci::trabalhar() {
+        for nome in achados.nomes {
+            crate::logln!("Entrada: {nome}");
+        }
+        for rede in achados.redes {
+            if crate::rede::tem_placa() {
+                crate::logln!(
+                    "Aviso: a placa de rede USB ficou de fora (o Upaon usa uma só, por enquanto)"
+                );
+                continue;
+            }
+            match usb_rede::ligar(rede) {
+                Ok((placa, tipo)) => crate::rede::iniciar(placa, tipo),
+                Err(e) => crate::logln!("Aviso: a placa de rede USB não ligou: {e}"),
+            }
+        }
+        for granel in achados.discos {
+            match usb_armazenamento::ligar(granel) {
+                Ok((disco, nome)) => registrar_disco(disco, &alloc::format!("USB, {nome}")),
+                Err(e) => crate::logln!("Aviso: o pendrive USB não ligou: {e}"),
+            }
+        }
+    }
+}
+
+/// A lista dos aparelhos USB (`/info/usb`).
+pub fn listar_usb() -> alloc::string::String {
+    xhci::listar()
+}
+
 fn registrar_disco(disco: alloc::sync::Arc<dyn crate::hal::armazenamento::Disco>, tipo: &str) {
     let (mib, so_leitura) = (disco.setores() / 2048, disco.so_leitura());
     let nome = crate::hal::armazenamento::registrar(disco);

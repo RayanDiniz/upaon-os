@@ -24,6 +24,12 @@ pub fn mem(_args: &[&str]) -> i32 {
     mostrar_arquivo("mem", "/info/memoria")
 }
 
+/// `usb` (lsusb): os aparelhos USB ligados, com a porta (a do controlador
+/// e a de cada hub no caminho), a velocidade, o id e o que cada um é.
+pub fn usb(_args: &[&str]) -> i32 {
+    mostrar_arquivo("usb", "/info/usb")
+}
+
 pub fn data(_args: &[&str]) -> i32 {
     match libupaon::relogio() {
         Some(s) => {

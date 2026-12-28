@@ -39,6 +39,7 @@ const RAIZ: &[&str] = &[
     "processos",
     "rede",
     "tempo",
+    "usb",
 ];
 const DO_PROCESSO: &[&str] = &["estado", "nome", "pai", "usuario"];
 
@@ -121,6 +122,7 @@ fn achar(relativo: &str) -> Result<Coisa, isize> {
             arquivo(format!("{colunas} {linhas}\n"))
         }
         ["rede"] => arquivo(crate::rede::info()),
+        ["usb"] => arquivo(crate::drivers::listar_usb()),
         ["conexoes"] => arquivo(crate::rede::conexoes()),
         ["discos"] => {
             let mut texto = String::new();

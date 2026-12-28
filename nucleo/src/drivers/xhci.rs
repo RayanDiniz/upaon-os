@@ -31,10 +31,15 @@
 //! entrada, como no HID; os quadros que chegam ficam numa fila, e o
 //! `usb_rede` fala o resto do protocolo.
 //!
-//! Por enquanto, a procura é só no boot: um dispositivo ligado depois não
-//! aparece.
+//! Aparelhos ligados e tirados com o sistema rodando (Etapa 12c): o
+//! controlador avisa no anel de eventos quando uma porta dele muda; as
+//! portas dos hubs, o Upaon pergunta a cada segundo. O trabalho de ligar e
+//! tirar fica para o núcleo ocioso (`trabalhar`), fora do tique. A lista
+//! dos aparelhos fica em `/info/usb` (o comando `usb`).
 
 use alloc::collections::VecDeque;
+use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::ptr::{read_volatile, write_volatile};
 use core::sync::atomic::{Ordering, fence};
@@ -59,6 +64,8 @@ const TRB_CONFIGURAR_PONTO: u32 = 12;
 const TRB_AVALIAR: u32 = 13;
 const TRB_REINICIAR_PONTO: u32 = 14;
 const TRB_POSICAO_DA_FILA: u32 = 16;
+const TRB_DESLIGAR_SLOT: u32 = 10;
+const EVENTO_PORTA: u32 = 34;
 const EVENTO_TRANSFERENCIA: u32 = 32;
 const EVENTO_COMANDO: u32 = 33;
 
@@ -232,6 +239,60 @@ struct CamposHub {
     tempo_tradutor: u8,
 }
 
+/// Um aparelho USB ligado, para a lista do `/info/usb`.
+struct Aparelho {
+    slot: u8,
+    rota: Rota,
+    fabricante: u16,
+    produto: u16,
+    /// O fabricante e o produto, como o aparelho escreve.
+    nome: String,
+    /// O que ele é para o Upaon: hub, teclado, pendrive...
+    tipo: String,
+    /// Num hub: o número de portas e se é USB 3.
+    hub: Option<(u8, bool)>,
+}
+
+impl Aparelho {
+    /// A porta como no `usb`: a do controlador e, depois, a de cada hub.
+    fn porta(&self) -> String {
+        let mut texto = format!("{}", self.rota.porta_raiz);
+        for nivel in 0..self.rota.profundidade as u32 {
+            texto += &format!(".{}", (self.rota.caminho >> (4 * nivel)) & 0xF);
+        }
+        texto
+    }
+
+    /// Está atrás da porta `porta` do hub `hub`?
+    fn atras_de(&self, hub: &Rota, porta: u8) -> bool {
+        let nivel = 4 * hub.profundidade as u32;
+        let mascara = (1u32 << nivel) - 1;
+        self.rota.porta_raiz == hub.porta_raiz
+            && self.rota.profundidade > hub.profundidade
+            && self.rota.caminho & mascara == hub.caminho & mascara
+            && (self.rota.caminho >> nivel) & 0xF == porta as u32
+    }
+
+    fn descricao(&self) -> String {
+        if self.nome.is_empty() {
+            self.tipo.clone()
+        } else {
+            format!("{} ({})", self.tipo, self.nome)
+        }
+    }
+}
+
+fn nome_da_velocidade(velocidade: u32) -> &'static str {
+    match velocidade {
+        1 => "USB 1",
+        2 => "USB 1 (lento)",
+        3 => "USB 2",
+        4 => "USB 3",
+        5.. => "USB 3.1",
+        _ => "?",
+    }
+}
+
 /// O que a procura nas portas achou.
 #[derive(Default)]
 pub struct Achados {
@@ -361,6 +422,11 @@ pub struct Xhci {
     /// Os anéis de controle dos hubs e pendrives, que voltam a ser usados.
     controles: Vec<Controle>,
     redes: Vec<PontoRede>,
+    aparelhos: Vec<Aparelho>,
+    /// As portas do controlador que avisaram mudança, para o `trabalhar`.
+    portas_mudaram: Vec<u8>,
+    /// Quando o `trabalhar` olhou as portas dos hubs pela última vez.
+    ultima_olhada: u64,
 }
 
 static CONTROLADORES: Trava<Vec<Xhci>> = Trava::new(Vec::new());
@@ -443,6 +509,9 @@ pub fn ligar(funcao: &Funcao) -> Result<Achados, &'static str> {
         granel: Vec::new(),
         controles: Vec::new(),
         redes: Vec::new(),
+        aparelhos: Vec::new(),
+        portas_mudaram: Vec::new(),
+        ultima_olhada: 0,
     };
     // Dá tempo para as portas perceberem o que está ligado.
     pausa(5_000_000);
@@ -645,9 +714,7 @@ impl Xhci {
                 if e.tipo() == tipo {
                     return Ok(e);
                 }
-                if e.tipo() == EVENTO_TRANSFERENCIA {
-                    self.tratar_relatorio(e);
-                }
+                self.tratar_evento(e);
             }
             core::hint::spin_loop();
         }
@@ -658,13 +725,11 @@ impl Xhci {
     /// tratando os relatórios dos teclados e mouses que chegarem no meio.
     fn esperar_transferencia(&mut self, slot: u8, ponto: u8) -> Result<Evento, &'static str> {
         for _ in 0..20_000_000u64 {
-            if let Some(e) = self.proximo_evento()
-                && e.tipo() == EVENTO_TRANSFERENCIA
-            {
-                if e.slot() == slot && e.ponto() == ponto {
+            if let Some(e) = self.proximo_evento() {
+                if e.tipo() == EVENTO_TRANSFERENCIA && e.slot() == slot && e.ponto() == ponto {
                     return Ok(e);
                 }
-                self.tratar_relatorio(e);
+                self.tratar_evento(e);
             }
             core::hint::spin_loop();
         }
@@ -799,6 +864,37 @@ impl Xhci {
             self.comando(entrada, TRB_AVALIAR << 10 | (slot as u32) << 24)?;
         }
 
+        // O descritor inteiro (18 bytes): quem fez e o que é, para o `usb`.
+        self.controle(slot, &mut controle, pedido(0x80, 6, 0x0100, 0, 18), espaco)?;
+        // SEGURANÇA: o espaço recebeu o descritor do dispositivo.
+        let (fabricante, produto, texto_fabricante, texto_produto) = unsafe {
+            (
+                read_volatile(descritor.add(8)) as u16
+                    | (read_volatile(descritor.add(9)) as u16) << 8,
+                read_volatile(descritor.add(10)) as u16
+                    | (read_volatile(descritor.add(11)) as u16) << 8,
+                read_volatile(descritor.add(14)),
+                read_volatile(descritor.add(15)),
+            )
+        };
+        let mut nome = self.ler_texto(slot, &mut controle, espaco, texto_fabricante);
+        let nome_produto = self.ler_texto(slot, &mut controle, espaco, texto_produto);
+        if !nome_produto.is_empty() {
+            if !nome.is_empty() {
+                nome.push(' ');
+            }
+            nome += &nome_produto;
+        }
+        self.aparelhos.push(Aparelho {
+            slot,
+            rota,
+            fabricante,
+            produto,
+            nome,
+            tipo: format!("aparelho de classe {classe:02x}"),
+            hub: None,
+        });
+
         // A configuração: o cabeçalho (9 bytes) e depois inteira.
         self.controle(slot, &mut controle, pedido(0x80, 6, 0x0200, 0, 9), espaco)?;
         let config = virtual_(espaco) as *const u8;
@@ -818,6 +914,11 @@ impl Xhci {
             .map(|i| unsafe { read_volatile(config.add(i)) })
             .collect();
         let valor_configuracao = bytes.get(5).copied().unwrap_or(1);
+        if classe == 0
+            && let Some(d) = descritores(&bytes).find(|d| d[1] == 4 && d.len() >= 9)
+        {
+            self.marcar(slot, format!("aparelho de classe {:02x}", d[5]));
+        }
 
         if classe == 9 || tem_interface(&bytes, 9) {
             return self.ligar_hub(
@@ -969,6 +1070,7 @@ impl Xhci {
         self.comando(entrada, TRB_CONFIGURAR_PONTO << 10 | (slot as u32) << 24)?;
 
         let nome = tipo.nome();
+        self.marcar(slot, String::from(nome));
         let mut e = Entrada {
             slot,
             ponto,
@@ -1043,6 +1145,10 @@ impl Xhci {
             "USB: hub {}de {portas} portas",
             if usb3 { "USB 3 " } else { "" }
         );
+        self.marcar(slot, format!("hub de {portas} portas"));
+        if let Some(a) = self.aparelhos.iter_mut().find(|a| a.slot == slot) {
+            a.hub = Some((portas, usb3));
+        }
 
         // PORT_POWER em todas as portas e um tempo para a energia firmar.
         for porta in 1..=portas {
@@ -1191,6 +1297,7 @@ impl Xhci {
             entrada: ponto_entrada,
             saida: (a.saida & 0xF) * 2,
         });
+        self.marcar(slot, String::from("pendrive ou HD externo"));
         Ok(())
     }
 
@@ -1293,16 +1400,6 @@ impl Xhci {
             .ok_or("dispositivo USB desconhecido")?;
         let mut c = self.controles.swap_remove(i);
         let resultado = self.controle(slot, &mut c.anel, p, c.espaco);
-        if resultado.is_err() {
-            // Um STALL para o ponto de controle: ele só volta depois de
-            // reiniciado, com a fila no próximo TRB livre. Se o ponto não
-            // tinha parado, o controlador recusa e nada muda.
-            let alvo = 1 << 16 | (slot as u32) << 24;
-            if self.comando(0, TRB_REINICIAR_PONTO << 10 | alvo).is_ok() {
-                let fila = (c.anel.fisico + 16 * c.anel.indice as u64) | c.anel.ciclo as u64;
-                let _ = self.comando(fila, TRB_POSICAO_DA_FILA << 10 | alvo);
-            }
-        }
         let espaco = c.espaco;
         self.controles.push(c);
         resultado.map(|_| espaco)
@@ -1359,6 +1456,14 @@ impl Xhci {
             anel: controle,
             espaco,
         });
+        self.marcar(
+            slot,
+            String::from(match rede.tipo {
+                TipoRede::Rndis => "rede USB (RNDIS)",
+                TipoRede::Ecm { .. } => "rede USB (CDC-ECM)",
+                TipoRede::Ncm { .. } => "rede USB (CDC-NCM)",
+            }),
+        );
         achados.redes.push(RedeUsb {
             controlador: self.indice,
             slot,
@@ -1412,17 +1517,239 @@ impl Xhci {
         let e = self.esperar_transferencia(slot, 1)?;
         match e.codigo() {
             SUCESSO | PACOTE_CURTO => Ok(()),
-            _ => Err("o dispositivo USB recusou um pedido"),
+            _ => {
+                // Um STALL para o ponto de controle: ele só volta depois de
+                // reiniciado, com a fila no próximo TRB livre (muitos
+                // aparelhos param assim num pedido que não conhecem).
+                let alvo = 1 << 16 | (slot as u32) << 24;
+                if self.comando(0, TRB_REINICIAR_PONTO << 10 | alvo).is_ok() {
+                    let fila = (anel.fisico + 16 * anel.indice as u64) | anel.ciclo as u64;
+                    let _ = self.comando(fila, TRB_POSICAO_DA_FILA << 10 | alvo);
+                }
+                Err("o dispositivo USB recusou um pedido")
+            }
         }
     }
 
     /// A cada tique: os relatórios que chegaram.
     fn sondar(&mut self) {
         while let Some(e) = self.proximo_evento() {
-            if e.tipo() == EVENTO_TRANSFERENCIA {
-                self.tratar_relatorio(e);
+            self.tratar_evento(e);
+        }
+    }
+
+    /// Um evento que não era o esperado: o relatório de um teclado, mouse ou
+    /// placa de rede, ou o aviso de que uma porta mudou.
+    fn tratar_evento(&mut self, e: Evento) {
+        match e.tipo() {
+            EVENTO_TRANSFERENCIA => self.tratar_relatorio(e),
+            EVENTO_PORTA => {
+                let porta = ((e.parametro >> 24) & 0xFF) as u8;
+                if !self.portas_mudaram.contains(&porta) {
+                    self.portas_mudaram.push(porta);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// O que a pessoa ligou ou tirou desde a última vez: as portas do
+    /// controlador que avisaram e, a cada segundo, as dos hubs.
+    fn trabalhar(&mut self, achados: &mut Achados) {
+        self.sondar();
+        for porta in core::mem::take(&mut self.portas_mudaram) {
+            let registro = self.operacionais + 0x400 + 0x10 * (porta as usize - 1);
+            const MANTER: u32 = !(0x00FE_0000 | 1 << 1);
+            let estado = ler(registro);
+            let ligado = estado & 1 != 0;
+            let tinha = self.aparelhos.iter().any(|a| a.rota.porta_raiz == porta);
+            if !ligado {
+                escrever(registro, (estado & MANTER) | 0x00FE_0000);
+                if tinha {
+                    self.tirar(|a| a.rota.porta_raiz == porta);
+                }
+            } else if !tinha {
+                // Um tempo para o conector assentar, como no boot.
+                pausa(2_000_000);
+                let antes = self.slots();
+                if let Err(e) = self.ligar_porta(porta, achados) {
+                    crate::logln!("Aviso: o aparelho USB da porta {porta} não ligou: {e}");
+                }
+                self.avisar_novos(&antes);
+            } else {
+                escrever(registro, (estado & MANTER) | 0x00FE_0000);
             }
         }
+        let agora = crate::tempo::tiques();
+        if agora.wrapping_sub(self.ultima_olhada) < crate::tempo::TIQUES_POR_SEGUNDO {
+            return;
+        }
+        self.ultima_olhada = agora;
+        let hubs: Vec<(u8, Rota, u8, bool)> = self
+            .aparelhos
+            .iter()
+            .filter_map(|a| a.hub.map(|(portas, usb3)| (a.slot, a.rota, portas, usb3)))
+            .collect();
+        for (slot, rota, portas, usb3) in hubs {
+            if let Err(e) = self.olhar_hub(slot, &rota, portas, usb3, achados) {
+                crate::logln!("Aviso: não consegui ler as portas do hub USB: {e}");
+            }
+        }
+    }
+
+    /// As portas de um hub: liga o que chegou e tira o que saiu.
+    fn olhar_hub(
+        &mut self,
+        slot: u8,
+        rota: &Rota,
+        portas: u8,
+        usb3: bool,
+        achados: &mut Achados,
+    ) -> Result<(), &'static str> {
+        let i = self
+            .controles
+            .iter()
+            .position(|c| c.slot == slot)
+            .ok_or("hub sem anel de controle")?;
+        let Controle {
+            anel: mut controle,
+            espaco,
+            ..
+        } = self.controles.swap_remove(i);
+        let mut resultado = Ok(());
+        for porta in 1..=portas {
+            let estado = match self.estado_da_porta(slot, &mut controle, espaco, porta) {
+                Ok(e) => e,
+                Err(e) => {
+                    resultado = Err(e);
+                    break;
+                }
+            };
+            // C_PORT_CONNECTION: algo entrou ou saiu.
+            if estado & (1 << 16) == 0 {
+                continue;
+            }
+            let _ = self.controle(
+                slot,
+                &mut controle,
+                pedido(0x23, 1, 16, porta as u16, 0),
+                espaco,
+            );
+            let tinha = self.aparelhos.iter().any(|a| a.atras_de(rota, porta));
+            if tinha {
+                self.tirar(|a| a.atras_de(rota, porta));
+            }
+            if estado & 1 == 0 {
+                continue;
+            }
+            pausa(2_000_000);
+            let antes = self.slots();
+            match self.ligar_porta_do_hub(slot, &mut controle, espaco, rota, porta, usb3) {
+                Ok(Some(_)) if rota.profundidade + 1 >= NIVEIS_DE_HUB => {
+                    crate::logln!("Aviso: hubs demais em fila; a porta {porta} ficou de fora");
+                }
+                Ok(Some(filho)) => {
+                    if let Err(e) = self.ligar_dispositivo(filho, achados) {
+                        crate::logln!(
+                            "Aviso: o aparelho USB da porta {porta} do hub não ligou: {e}"
+                        );
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => crate::logln!("Aviso: a porta {porta} do hub não ligou: {e}"),
+            }
+            self.avisar_novos(&antes);
+        }
+        self.controles.push(Controle {
+            slot,
+            anel: controle,
+            espaco,
+        });
+        resultado
+    }
+
+    fn slots(&self) -> Vec<u8> {
+        self.aparelhos.iter().map(|a| a.slot).collect()
+    }
+
+    /// O diário dos aparelhos que entraram depois de `antes`.
+    fn avisar_novos(&self, antes: &[u8]) {
+        for a in self.aparelhos.iter().filter(|a| !antes.contains(&a.slot)) {
+            crate::logln!("USB: ligado na porta {}: {}", a.porta(), a.descricao());
+        }
+    }
+
+    /// Tira os aparelhos que saíram: o slot é desligado, e os pontos, os
+    /// anéis e os pedidos deles saem das listas.
+    fn tirar(&mut self, quais: impl Fn(&Aparelho) -> bool) {
+        let saindo: Vec<(u8, String, String, bool)> = self
+            .aparelhos
+            .iter()
+            .filter(|a| quais(a))
+            .map(|a| {
+                (
+                    a.slot,
+                    a.porta(),
+                    a.descricao(),
+                    self.granel.iter().any(|g| g.slot == a.slot)
+                        && !self.redes.iter().any(|r| r.slot == a.slot),
+                )
+            })
+            .collect();
+        for (slot, porta, descricao, disco) in saindo {
+            let _ = self.comando(0, TRB_DESLIGAR_SLOT << 10 | (slot as u32) << 24);
+            // SEGURANÇA: a lista dos contextos tem uma entrada por slot.
+            unsafe { write_volatile((virtual_(self.dcbaa) as *mut u64).add(slot as usize), 0) };
+            self.entradas.retain(|e| e.slot != slot);
+            self.granel.retain(|g| g.slot != slot);
+            self.controles.retain(|c| c.slot != slot);
+            self.redes.retain(|r| r.slot != slot);
+            self.aparelhos.retain(|a| a.slot != slot);
+            crate::logln!("USB: tirado da porta {porta}: {descricao}");
+            if disco {
+                crate::logln!(
+                    "Aviso: o disco desse aparelho deixa de responder; desmonte antes de tirar"
+                );
+            }
+        }
+    }
+
+    /// Marca o que o aparelho do `slot` é.
+    fn marcar(&mut self, slot: u8, tipo: String) {
+        if let Some(a) = self.aparelhos.iter_mut().find(|a| a.slot == slot) {
+            a.tipo = tipo;
+        }
+    }
+
+    /// Lê um texto (descritor de string) do aparelho, em português... ou em
+    /// inglês, que é o que quase todos têm (0x0409).
+    fn ler_texto(&mut self, slot: u8, controle: &mut Anel, espaco: u64, indice: u8) -> String {
+        if indice == 0
+            || self
+                .controle(
+                    slot,
+                    controle,
+                    pedido(0x80, 6, 0x0300 | indice as u16, 0x0409, 255),
+                    espaco,
+                )
+                .is_err()
+        {
+            return String::new();
+        }
+        let p = virtual_(espaco) as *const u8;
+        // SEGURANÇA: o espaço recebeu o descritor (até 255 bytes).
+        let tamanho = unsafe { read_volatile(p) } as usize;
+        let mut texto = String::new();
+        for i in (2..tamanho.min(255).saturating_sub(1)).step_by(2) {
+            // SEGURANÇA: a mesma de cima.
+            let c = unsafe {
+                read_volatile(p.add(i)) as u32 | (read_volatile(p.add(i + 1)) as u32) << 8
+            };
+            if let Some(c) = char::from_u32(c).filter(|c| !c.is_control()) {
+                texto.push(c);
+            }
+        }
+        String::from(texto.trim())
     }
 
     /// Um relatório de um teclado, mouse ou tela de toque: entrega e pede o
@@ -1665,6 +1992,49 @@ fn achar_hid(bytes: &[u8]) -> Option<Interface> {
         i += tamanho;
     }
     achada.filter(|a| a.ponto != 0)
+}
+
+/// Os aparelhos ligados e tirados desde a última vez (do núcleo ocioso).
+/// Devolve o que o `drivers` registra: os pendrives e as placas de rede.
+pub fn trabalhar() -> Vec<Achados> {
+    let mut lista = CONTROLADORES.pegar();
+    let mut todos = Vec::new();
+    for xhci in lista.iter_mut() {
+        let mut achados = Achados::default();
+        xhci.trabalhar(&mut achados);
+        if !achados.nomes.is_empty() || !achados.discos.is_empty() || !achados.redes.is_empty() {
+            todos.push(achados);
+        }
+    }
+    todos
+}
+
+/// A lista dos aparelhos USB, para o `/info/usb`.
+pub fn listar() -> String {
+    let lista = CONTROLADORES.pegar();
+    if lista.is_empty() {
+        return String::from("Nenhum controlador USB.\n");
+    }
+    let mut texto = String::from("PORTA    VELOCIDADE     ID         APARELHO\n");
+    for xhci in lista.iter() {
+        let mut aparelhos: Vec<&Aparelho> = xhci.aparelhos.iter().collect();
+        aparelhos.sort_by_key(|a| (a.rota.porta_raiz, a.rota.profundidade, a.rota.caminho));
+        for a in aparelhos {
+            let porta = if lista.len() > 1 {
+                format!("{}-{}", xhci.indice, a.porta())
+            } else {
+                a.porta()
+            };
+            texto += &format!(
+                "{porta:<8} {:<14} {:04x}:{:04x}  {}\n",
+                nome_da_velocidade(a.rota.velocidade),
+                a.fabricante,
+                a.produto,
+                a.descricao()
+            );
+        }
+    }
+    texto
 }
 
 /// A cada tique do relógio: os relatórios dos dispositivos USB.

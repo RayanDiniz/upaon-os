@@ -144,6 +144,7 @@ O `base` é um binário só com os comandos básicos, como o BusyBox: cada coman
 | `monta` | `mount` | Monta um disco numa pasta; sem nada, mostra os montados (Etapa 5) |
 | `desmonta` | `umount` | Desmonta o disco de uma pasta (Etapa 5) |
 | `discos` | `lsblk` | Lista os discos (Etapa 5) |
+| `usb` | `lsusb` | Lista os aparelhos USB, de `/info/usb` (Etapa 12c) |
 | `rede` | `ifconfig` | Interfaces de rede; `rede dhcp`, `fixo` e `desliga` (Etapa 6, seção 12.6) |
 | `ping` | | Testa se outra máquina responde (Etapa 6) |
 | `dns` | `nslookup` | Descobre o IPv4 de um nome (Etapa 6) |

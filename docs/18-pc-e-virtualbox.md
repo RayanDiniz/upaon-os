@@ -154,8 +154,24 @@ Na Etapa 12c entraram os hubs e os pendrives:
   depois dos discos internos: o `disco0` de um PC continua sendo o de
   dentro.
 
-Por enquanto, a procura é só no boot (um dispositivo ligado depois não
-aparece), só a unidade lógica 0 e só blocos de 512 bytes. Os discos USB 3
+Os aparelhos também podem ser ligados e tirados com o sistema rodando. O
+controlador avisa, no anel de eventos, quando uma das portas dele muda; as
+portas dos hubs, o Upaon pergunta a cada segundo (GET_STATUS, o aviso
+C_PORT_CONNECTION). O núcleo ocioso liga o que chegou, como no boot, e
+desliga o slot do que saiu, com uma linha no diário:
+
+```
+USB: ligado na porta 2.2: teclado USB (QEMU QEMU USB Keyboard)
+USB: tirado da porta 2.2: teclado USB (QEMU QEMU USB Keyboard)
+```
+
+O comando `usb` (ou `lsusb`) mostra o que está ligado, de `/info/usb`: a
+porta (a do controlador e, depois, a de cada hub no caminho), a
+velocidade, o id (fabricante:produto) e o que é, com o nome que o aparelho
+dá. Um pendrive tirado sem desmontar deixa de responder (o disco continua
+na lista até desligar), e a rede pelo USB tirada não volta sozinha ao ser
+ligada de novo. Por enquanto, só a unidade lógica 0 dos pendrives e só
+blocos de 512 bytes. Os discos USB 3
 que falam UASP também falam o Bulk-Only, que é o que o Upaon usa.
 
 ### Rede pelo USB (`nucleo/src/drivers/usb_rede.rs`, Etapa 12c)
@@ -429,10 +445,10 @@ já ajuda a achar o problema.
 - **Ler o pendrive ou o CD de onde a imagem ligou**: o núcleo ainda não
   tem drivers de pendrive USB nem de leitor de CD. O instalador não
   precisa deles (ver o instalador, em 18.1).
-- **Aparelhos USB ligados depois do boot**: o Upaon só procura os
-  aparelhos USB na partida. Desde a Etapa 12c, funcionam hubs, pendrives e
-  HDs externos e a rede pelo USB, além dos teclados, mouses e telas de
-  toque.
+- **Tirar um pendrive ou a rede pelo USB**: o teclado e o mouse podem
+  entrar e sair a qualquer hora (Etapa 12c), mas o disco de um pendrive
+  tirado continua na lista até desligar, e a rede pelo USB não volta
+  sozinha ao ser ligada de novo.
 - **Controladoras USB 1.1 e 2.0** do VirtualBox: só a 3.0 (xHCI).
 - **Mudar a resolução** e as **Guest Additions** do VirtualBox: não fazem
   parte da Etapa 11.
@@ -476,7 +492,9 @@ E mais duas, sem o controlador PS/2 (`-machine i8042=off`), com o disco de
 dados num NVMe e o controlador USB `qemu-xhci`:
 
 - a **2d**, com o teclado e o tablet USB: entra no console digitando pelo
-  teclado USB, lê a nota pelo NVMe, toca 7 + 8 no tablet e faz 9 × 3 pelo
+  teclado USB, lê a nota pelo NVMe, confere o hub e o tablet no `usb`,
+  liga e tira dois teclados com o sistema rodando (um numa porta do
+  controlador, outro no hub), toca 7 + 8 no tablet e faz 9 × 3 pelo
   teclado;
 - a **2e**, com o teclado e o mouse USB: 7 + 8 com cliques do mouse. O
   mouse fica numa partida própria porque, com os dois ligados, o QEMU manda

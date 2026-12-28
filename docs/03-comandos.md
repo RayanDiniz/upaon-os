@@ -178,6 +178,7 @@ Editor de tela cheia simples, no estilo do nano: abre, edita, salva (`Ctrl+S`), 
 | `eventos` | Mostra ao vivo os eventos de toque, botões e controle remoto, para testar drivers |
 | `apps` | Lista os apps instalados e as permissões de cada um; `apps permissao <app> camera nao` tira uma permissão |
 | `edicao` | Mostra a edição em uso (movel, tv, desktop, tablet ou relogio) |
+| `usb` (`lsusb`) | Lista os aparelhos USB ligados: a porta (a do controlador e a de cada hub, como `2.1`), a velocidade, o id (fabricante:produto) e o que cada um é. Já existe (Etapa 12c) |
 
 ### `ponte` (no computador de desenvolvimento)
 
