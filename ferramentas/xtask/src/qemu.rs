@@ -80,6 +80,9 @@ enum Hardware {
     VariosDedos,
     /// Os do QEMU, para o `rodar` (com janela): o som não vai para um WAV.
     Janela,
+    /// Os do QEMU, sem o UEFI: o BIOS liga o Limine pelo CD (a imagem do
+    /// x86_64 é híbrida, como pede o VirtualBox com o EFI desmarcado).
+    Bios,
 }
 
 fn comando(
@@ -101,15 +104,16 @@ fn comando(
     drop(copiadas);
 
     let mut cmd = Command::new(arq.qemu());
-    cmd.args(arq.argumentos_maquina())
-        .arg("-no-reboot")
-        .arg("-drive")
-        .arg(format!(
-            "if=pflash,format=raw,readonly=on,file={}",
-            codigo.display()
-        ))
-        .arg("-drive")
-        .arg(format!("if=pflash,format=raw,file={}", vars.display()));
+    cmd.args(arq.argumentos_maquina()).arg("-no-reboot");
+    if hardware != Hardware::Bios {
+        cmd.arg("-drive")
+            .arg(format!(
+                "if=pflash,format=raw,readonly=on,file={}",
+                codigo.display()
+            ))
+            .arg("-drive")
+            .arg(format!("if=pflash,format=raw,file={}", vars.display()));
+    }
     // Sem imagem (o caminho vazio), liga pelo disco: o sistema instalado.
     if !iso.as_os_str().is_empty() {
         cmd.args(arq.argumentos_disco(&iso.display().to_string()));
@@ -588,6 +592,13 @@ pub fn testar_boot(
     drop(sessao);
 
     if arq == Arq::X86_64 {
+        println!("==> [{arq}] Partida 2j: a imagem ligando pelo BIOS (Limine)");
+        let mut sessao = Sessao::abrir_com(arq, iso, disco, porta, Hardware::Bios)?;
+        sessao.esperar("Carregado por Limine", TEMPO_LIMITE)?;
+        sessao.esperar("Processadores: 2 ligados", TEMPO_LIMITE)?;
+        sessao.esperar_inicio()?;
+        drop(sessao);
+
         println!("==> [{arq}] Partida 2c: o hardware de um PC e do VirtualBox");
         let mut sessao = Sessao::abrir_com(arq, iso, disco, porta, Hardware::Pc)?;
         testar_pc(&mut sessao)?;

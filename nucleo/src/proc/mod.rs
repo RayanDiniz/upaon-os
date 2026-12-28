@@ -283,9 +283,11 @@ pub fn registrar_ocioso(cpu: usize, pilha: Pilha) {
     ag.atual[cpu] = pid;
 }
 
-/// O processador `cpu` não ligou: o processo ocioso dele sai.
-#[cfg_attr(target_arch = "aarch64", allow(dead_code))] // só os vários processadores do x86_64
-pub fn esquecer_ocioso(cpu: usize) {
+/// O processador `cpu` não respondeu a tempo: o processo ocioso dele sai,
+/// mas a pilha fica, porque ele pode acordar atrasado e ainda usá-la (ver
+/// `arq::x86_64::cpus`).
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))]
+pub fn abandonar_ocioso(cpu: usize) {
     let processo = {
         let mut ag = AGENDADOR.pegar();
         let Some(pid) = ag.ociosos[cpu].take() else {
@@ -293,7 +295,7 @@ pub fn esquecer_ocioso(cpu: usize) {
         };
         ag.processos.remove(&pid)
     };
-    drop(processo);
+    core::mem::forget(processo);
 }
 
 /// O laço do processo ocioso de um dos outros processadores: espera

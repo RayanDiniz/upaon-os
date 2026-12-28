@@ -127,10 +127,19 @@ O firmware entrega o PC com um processador rodando; os outros ficam
 parados até receberem pelo APIC a sequência INIT, SIPI, SIPI. O SIPI faz o
 processador começar no modo de 16 bits, numa página abaixo de 1 MiB que o
 Upaon reserva logo no começo: é o trampolim, um pedaço de assembly que
-passa pelo modo de 32 bits, liga a paginação com as tabelas do núcleo e
+passa pelo modo de 32 bits, liga a paginação e
 salta para o modo de 64 bits, já na pilha e na função que o primeiro
 processador deixou escritas nele. Os processadores vêm da tabela MADT do
 ACPI, até 16.
+
+O trampolim liga a paginação com tabelas só dele, como o Linux: três
+páginas abaixo de 4 GiB, com os primeiros 2 MiB no próprio endereço (onde
+ele roda) e a metade alta igual à do núcleo. Só no Rust, já na metade
+alta, o processador passa para as tabelas do núcleo. Com as tabelas do
+núcleo direto, o VirtualBox sobre o Hyper-V derrubava a máquina ("Guru
+Meditation") logo na primeira instrução depois de ligar a paginação. Um
+processador que não responde em 3 segundos fica de fora, e o Upaon segue
+com os outros.
 
 - Cada processador tem a própria GDT, TSS e área do `syscall`, e liga as
   mesmas proteções do primeiro (NX, SMEP e SMAP).
@@ -195,7 +204,10 @@ pelo menos 1 GiB.
 
 O `cargo xtask compilar` gera, além da `upaon-x86_64.iso`, uma cópia com o
 nome `upaon-desktop-x86_64.iso`. É a mesma imagem: serve para o QEMU, para
-o VirtualBox e para gravar num pendrive. O GitHub Actions guarda essa
+o VirtualBox e para gravar num pendrive. Ela é híbrida: o UEFI liga o
+`arranque`, e um computador sem UEFI (ou o VirtualBox com o EFI
+desmarcado) liga o Limine pelo catálogo El Torito do CD, que lê o núcleo e
+o initrd do próprio CD. O GitHub Actions guarda essa
 imagem em cada execução (artefato `upaon-desktop-x86_64`), e a página de
 baixar a publica quando as chaves de verdade existirem (documento 15).
 
@@ -267,6 +279,43 @@ Em **Configurações** da máquina:
 5. As janelas se movem pela barra de título e mudam de tamanho pelo
    canto (detalhes no [documento 19](19-area-de-trabalho.md)). **Sair**,
    no menu, volta à tela de entrada, e **Desligar** desliga a máquina.
+
+### Se o UEFI não achar o CD ou a máquina parar com "Guru Meditation"
+
+Quando o Windows usa o Hyper-V (por exemplo, com a Integridade de memória,
+o WSL 2 ou o Docker), o VirtualBox não consegue usar o VT-x e roda por cima
+do Hyper-V, num modo lento. O ícone de uma tartaruga verde aparece na barra
+de baixo da janela da máquina, e o `VBox.log` diz "Snail execution mode".
+Nos testes de 26 a 28/12/2026 no VirtualBox 7.2.6, nesse modo, apareceram
+três problemas, todos já corrigidos:
+
+- O UEFI não achava o CD ("Not Found"): a imagem tinha também um mapa de
+  partições da Apple, que confundia o firmware. A imagem agora tem só o
+  El Torito e a tabela GPT.
+- A máquina parava com "Guru Meditation" ao acordar o segundo processador:
+  ver as tabelas do trampolim, acima.
+- O `arranque` parava em "saindo do UEFI": ele marcava a memória do núcleo
+  com um tipo próprio (que a especificação permite), e o firmware do
+  VirtualBox usa o tipo como posição numa tabela dele e cai numa falta de
+  página dentro do próprio firmware. Agora toda a memória é pedida como
+  `LOADER_DATA`, e o `arranque` guarda à parte quais pedaços são do núcleo.
+
+Para achar problemas assim, o `arranque` escreve cada passo no rodapé da
+tela, com a hora, e na porta serial 1. Para guardar a serial num arquivo:
+em **Configurações > Portas Seriais > Porta 1**, marque **Habilitar Porta
+Serial**, porta **COM1**, modo **Arquivo de saída** (ou **Arquivo Bruto**) e
+um caminho completo. O núcleo também escreve lá. Uma falta entre o
+`arranque` e o núcleo aparece na tela, com o endereço.
+
+Se algo ainda falhar, a imagem também liga sem UEFI, pelo Limine:
+
+1. Em **Sistema > Placa-mãe**, desmarque **Habilitar EFI**.
+2. Ligue. Se a máquina parar ao ligar os processadores, escolha **Upaon (um
+   processador só)** no menu, com as setas (no menu do `arranque`, com o
+   UEFI, é **Upaon, com um processador só**).
+
+Sem o UEFI não há a conferência da assinatura do núcleo nem as gerações do
+disco, e o `instalar` não funciona (o sistema instalado liga pelo UEFI).
 
 ### Instalar no disco
 

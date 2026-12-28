@@ -77,6 +77,7 @@ O menu tem, nesta ordem:
 |---|---|
 | `Upaon, geração N`, uma por geração no disco, da mais nova para a mais velha | O núcleo dessa geração. A em uso diz `(em uso)`; uma que não ligou da última vez diz `(não ligou)`. |
 | `Upaon, da imagem de boot` | O núcleo da partição EFI. No primeiro boot, com o disco vazio, é este que instala a geração 1. |
+| `Upaon, com um processador só` | O mesmo núcleo da entrada padrão, com `processadores=1` na linha de comando: o núcleo não acorda os outros processadores. Serve para máquinas virtuais em que isso derruba a máquina. |
 | `Monitor do núcleo (testes)` | O núcleo da imagem de boot com o prompt `upaon>` |
 | `Limine (reserva)` | O Limine, que liga o núcleo da imagem de boot como antes |
 
