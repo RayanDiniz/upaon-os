@@ -51,6 +51,9 @@ pub enum Tecla {
     Sistema,
     /// F1 a F12.
     F(u8),
+    /// Page Up e Page Down.
+    PaginaCima,
+    PaginaBaixo,
 }
 
 /// As teclas que modificam outra, apertadas junto (`Tecla.modificadores`).
@@ -143,6 +146,8 @@ impl Tecla {
             Tecla::Tab => (11, 0),
             Tecla::Sistema => (12, 0),
             Tecla::F(n) => (13, n as u32),
+            Tecla::PaginaCima => (14, 0),
+            Tecla::PaginaBaixo => (15, 0),
         }
     }
 
@@ -162,6 +167,8 @@ impl Tecla {
             11 => Tecla::Tab,
             12 => Tecla::Sistema,
             13 => Tecla::F(c as u8),
+            14 => Tecla::PaginaCima,
+            15 => Tecla::PaginaBaixo,
             _ => return None,
         })
     }

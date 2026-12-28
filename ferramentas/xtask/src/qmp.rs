@@ -252,6 +252,16 @@ impl Qmp {
         Ok(())
     }
 
+    /// Aperta ou solta o botão esquerdo do mouse (para arrastar com o
+    /// `mover` no meio).
+    pub fn botao(&mut self, apertado: bool) -> Result<(), String> {
+        self.executar(&format!(
+            r#"{{"execute":"input-send-event","arguments":{{"events":[{{"type":"btn","data":{{"down":{apertado},"button":"left"}}}}]}}}}"#
+        ))?;
+        std::thread::sleep(Duration::from_millis(100));
+        Ok(())
+    }
+
     /// Aperta e solta o botão esquerdo do mouse onde a seta está.
     pub fn clicar(&mut self) -> Result<(), String> {
         for apertado in [true, false] {

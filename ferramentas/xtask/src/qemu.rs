@@ -826,6 +826,33 @@ fn janela_do_vitral(
     }
 }
 
+/// O trilho da ilha `ilha` (Etapa 12b), da linha `vitral: trilho da Ilha
+/// 1: calculadora 0+426, terminal 426+640`: o que vem depois dos dois
+/// pontos.
+fn trilho_do_vitral(sessao: &mut Sessao, ilha: usize, limite: Duration) -> Result<String, String> {
+    let prefixo = format!("vitral: trilho da Ilha {ilha}: ");
+    let linha = sessao.esperar_do_vitral(&format!("\"{prefixo}\""), limite, |l| {
+        l.starts_with(&prefixo)
+    })?;
+    Ok(linha[prefixo.len()..].trim().to_string())
+}
+
+/// Espera o trilho da ilha ficar como `esperado`.
+fn conferir_trilho(
+    sessao: &mut Sessao,
+    ilha: usize,
+    esperado: &str,
+    limite: Duration,
+) -> Result<(), String> {
+    let trilho = trilho_do_vitral(sessao, ilha, limite)?;
+    if trilho != esperado {
+        return Err(format!(
+            "o trilho da Ilha {ilha} devia ser \"{esperado}\" e é \"{trilho}\""
+        ));
+    }
+    Ok(())
+}
+
 /// As teclas da calculadora, da linha `calculadora: pronta; teclas: 7=x,y
 /// ...`, já com a posição da janela na tela.
 struct Teclas {
@@ -1011,37 +1038,43 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
         l.starts_with("calculadora: 8") && l.ends_with("7 = 56")
     })?;
 
-    // Mover: arrasta a barra de título 150 pontos para a direita e 30 para
-    // baixo; as teclas vão junto.
-    qmp.arrastar((jx + 60, jy - 15), (jx + 210, jy + 15), largura, altura)?;
-    let (mx, my, _, _) = janela_do_vitral(sessao, "calculadora", "movida para", limite)?;
-    if (mx, my) != (jx + 150, jy + 30) {
+    // O trilho (Etapa 12b): a calculadora abre numa coluna de 1/3 à
+    // esquerda. Super+R passa para 1/2, e as teclas vão junto.
+    let terco = largura / 3;
+    let metade = largura / 2;
+    if (jx, jy, jl) != (1, 31, terco - 2) {
+        // A barra de título tem 30 pontos, e a borda, 1.
         return Err(format!(
-            "a janela devia ir para {},{} e foi para {mx},{my}",
-            jx + 150,
-            jy + 30
+            "a calculadora devia abrir em 1,31 com {} de largura e abriu em {jx},{jy} com {jl}",
+            terco - 2
         ));
     }
-    let movidas = Teclas {
-        linha: teclas.linha.clone(),
-        origem: (mx, my),
-    };
+    qmp.atalho(&["meta_l", "r"])?;
+    sessao.esperar("vitral: calculadora na coluna de 1/2", limite)?;
+    let (mx, my, ml, ma) = janela_do_vitral(sessao, "calculadora", "em", limite)?;
+    if (mx, my, ml, ma) != (jx, jy, metade - 2, ja) {
+        return Err(format!(
+            "com Super+R a janela devia ficar com {}x{ja} e ficou em {mx},{my} com {ml}x{ma}",
+            metade - 2
+        ));
+    }
+    let maiores = Teclas::esperar(sessao, (mx, my), limite)?;
     for nome in ["AC", "2", "mais", "2", "igual"] {
-        let (x, y) = movidas.tecla(nome)?;
+        let (x, y) = maiores.tecla(nome)?;
         qmp.tocar(x, y, largura, altura)?;
     }
     sessao.esperar("calculadora: 2+2 = 4", limite)?;
 
-    // Redimensionar: o canto de baixo à direita, 100 pontos para a
-    // esquerda e 80 para cima.
-    let canto = (mx + jl - 4, my + ja - 4);
-    qmp.arrastar(canto, (canto.0 - 100, canto.1 - 80), largura, altura)?;
-    let (rx, ry, rl, ra) = janela_do_vitral(sessao, "calculadora", "redimensionada para", limite)?;
-    if (rl, ra) != (jl - 100, ja - 80) {
+    // O canto de baixo à direita, 240 pontos para a esquerda: o tamanho
+    // fixo mais perto é 1/3 de novo.
+    let canto = (mx + ml - 4, my + ma - 4);
+    qmp.arrastar(canto, (canto.0 - 240, canto.1 - 40), largura, altura)?;
+    sessao.esperar("vitral: calculadora na coluna de 1/3", limite)?;
+    let (rx, ry, rl, _) = janela_do_vitral(sessao, "calculadora", "em", limite)?;
+    if rl != terco - 2 {
         return Err(format!(
-            "a janela devia ficar com {}x{} e ficou com {rl}x{ra}",
-            jl - 100,
-            ja - 80
+            "pelo canto, a janela devia voltar a {} de largura e ficou com {rl}",
+            terco - 2
         ));
     }
     let menores = Teclas::esperar(sessao, (rx, ry), limite)?;
@@ -1060,6 +1093,22 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
     qmp.tocar(130, menu_y + 8 + 18, largura, altura)?;
     janela_do_vitral(sessao, "terminal", "em", limite)?;
     sessao.esperar("terminal: pronto", limite)?;
+    // O terminal entra à direita da calculadora, lado a lado, sem nenhum
+    // redimensionamento.
+    let lado_a_lado = format!("calculadora 0+{terco}, terminal {terco}+{metade}");
+    conferir_trilho(sessao, 1, &lado_a_lado, limite)?;
+    // Pelo teclado, Super+Shift+PgDn leva o terminal para uma ilha nova, e a
+    // tela vai junto.
+    qmp.atalho(&["meta_l", "shift", "pgdn"])?;
+    sessao.esperar("vitral: terminal levada para a Ilha 2", limite)?;
+    conferir_trilho(sessao, 2, &format!("terminal 0+{metade}"), limite)?;
+    let (tx, ty, _, _) = janela_do_vitral(sessao, "terminal", "em", limite)?;
+    // Pelo toque, arrastar a barra de título até o botão da Ilha 1 na barra
+    // o traz de volta, no fim do trilho de lá.
+    let ilha_1 = (4 + 112 + 8 + 15, altura - 20);
+    qmp.arrastar((tx + 60, ty - 15), ilha_1, largura, altura)?;
+    sessao.esperar("vitral: terminal levada para a Ilha 1", limite)?;
+    conferir_trilho(sessao, 1, &lado_a_lado, limite)?;
     std::thread::sleep(Duration::from_millis(500));
     qmp.digitar("diz ola-do-terminal")?;
     qmp.tecla("ret")?;
@@ -1126,21 +1175,45 @@ fn testar_pinca(sessao: &mut Sessao) -> Result<(), String> {
     }
     sessao.esperar("calculadora: 4+5 = 9", limite)?;
 
-    // A pinça: dois dedos a 300 pontos um do outro, no meio da janela,
-    // chegam a 180 pontos: a janela fica com 60% do tamanho.
+    // A pinça (Etapa 12b): dois dedos que se afastam (de 180 a 300 pontos)
+    // passam a coluna para o tamanho fixo maior, 1/2; que se aproximam, de
+    // volta a 1/3.
     let (cx, cy) = (jx + jl / 2, jy + ja / 2);
-    qmp.pincar((cx, cy), 300, 180, largura, altura)?;
+    qmp.pincar((cx, cy), 180, 300, largura, altura)?;
     sessao.esperar("vitral: pinça em calculadora", limite)?;
-    let (_, _, nl, na) = janela_do_vitral(sessao, "calculadora", "redimensionada para", limite)?;
-    let perto = |a: i32, b: i32| (a - b).abs() <= 4;
-    if !perto(nl, jl * 180 / 300) || !perto(na, ja * 180 / 300) {
+    sessao.esperar("vitral: calculadora na coluna de 1/2", limite)?;
+    let (mx, _, ml, ma) = janela_do_vitral(sessao, "calculadora", "em", limite)?;
+    if ml != largura / 2 - 2 {
         return Err(format!(
-            "depois da pinça, a janela devia ter perto de {}x{} e tem {nl}x{na}",
-            jl * 180 / 300,
-            ja * 180 / 300
+            "depois da pinça, a janela devia ter {} de largura e tem {ml}",
+            largura / 2 - 2
+        ));
+    }
+    qmp.pincar((mx + ml / 2, jy + ma / 2), 300, 180, largura, altura)?;
+    sessao.esperar("vitral: calculadora na coluna de 1/3", limite)?;
+    let (_, _, nl, _) = janela_do_vitral(sessao, "calculadora", "em", limite)?;
+    if nl != largura / 3 - 2 {
+        return Err(format!(
+            "depois da segunda pinça, a janela devia ter {} de largura e tem {nl}",
+            largura / 3 - 2
         ));
     }
     Teclas::esperar(sessao, (0, 0), limite)?;
+
+    // O marco da Etapa 12b: três apps abrem lado a lado no trilho, sem
+    // nenhum redimensionamento à mão.
+    abrir_calculadora(sessao, &mut qmp, limite)?;
+    abrir_calculadora(sessao, &mut qmp, limite)?;
+    let t = largura / 3;
+    conferir_trilho(
+        sessao,
+        1,
+        &format!(
+            "calculadora 0+{t}, calculadora {t}+{t}, calculadora {}+{t}",
+            2 * t
+        ),
+        limite,
+    )?;
 
     let entrada = sair_do_vitral(sessao, &mut qmp, limite)?;
     let (dx, dy) = entrada.lugar("desligar")?;
@@ -1181,7 +1254,7 @@ fn testar_pc(sessao: &mut Sessao) -> Result<(), String> {
     let mut qmp = sessao.qmp()?;
     // O teclado PS/2 na tela de entrada.
     let (largura, altura) = entrar_na_area_de_trabalho(sessao, &mut qmp, limite)?;
-    let (teclas, _) = abrir_calculadora(sessao, &mut qmp, limite)?;
+    let (teclas, (jx, jy, _, _)) = abrir_calculadora(sessao, &mut qmp, limite)?;
     let tecla = |nome: &str| teclas.tecla(nome);
     // A seta do mouse começa no meio da tela.
     let mut seta = (largura / 2, altura / 2);
@@ -1219,6 +1292,16 @@ fn testar_pc(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar_linha("a conta 9×3 = 27", limite, |l| {
         l.starts_with("calculadora: 9") && l.ends_with("3 = 27")
     })?;
+    // Pelo mouse (Etapa 12b): arrastar a barra de título até o "+" das
+    // ilhas, na barra, leva a calculadora para uma ilha nova.
+    let titulo = (jx + 60, jy - 15);
+    qmp.mover(titulo.0 - seta.0, titulo.1 - seta.1)?;
+    qmp.botao(true)?;
+    let mais = (4 + 112 + 8 + 34 + 15, altura - 20);
+    qmp.mover(mais.0 - titulo.0, mais.1 - titulo.1)?;
+    qmp.botao(false)?;
+    seta = mais;
+    sessao.esperar("vitral: calculadora levada para a Ilha 2", limite)?;
     // Sai da sessão e desliga pelo botão Desligar da tela de entrada.
     let entrada = sair_do_vitral(sessao, &mut qmp, limite)?;
     let (dx, dy) = entrada.lugar("desligar")?;

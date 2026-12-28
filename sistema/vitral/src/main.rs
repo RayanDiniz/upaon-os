@@ -10,16 +10,26 @@
 //!   `/config/vitral/apps.toml` e "Sair"), um botão para cada janela aberta
 //!   e o relógio;
 //! - uma janela para cada app, com a barra de título (o nome e os botões de
-//!   minimizar, maximizar e fechar). A janela se move arrastando a barra de
-//!   título e muda de tamanho pelo canto de baixo à direita, com o mouse ou
-//!   com o dedo; dois toques na barra de título maximizam.
+//!   minimizar, maximizar e fechar).
 //!
-//! Com dois dedos numa tela de toque, a pinça muda o tamanho da janela que
-//! está entre os dedos, a partir do meio dela.
+//! As janelas ficam nas Ilhas e no Trilho (Etapa 12b, `trilho.rs`): cada
+//! ilha é uma área de trabalho, com um botão na barra; dentro dela, as
+//! janelas ficam em colunas lado a lado, de 1/3, 1/2, 2/3 ou a tela
+//! inteira, e o trilho rola para mostrar a coluna em foco. A janela nova
+//! entra à direita da janela em foco. Arrastar a barra de título mostra
+//! onde ela vai cair: antes ou depois de uma coluna, em cima ou embaixo
+//! dentro dela, num botão de ilha da barra ou no alto da tela (uma ilha
+//! nova). O canto de baixo à direita e a pinça trocam o tamanho da coluna;
+//! dois toques na barra de título (ou o botão do meio) põem a coluna na
+//! tela inteira e de volta.
 //!
-//! Atalhos: a tecla do sistema (ou Ctrl+Esc) abre o menu, Alt+Tab passa
-//! para a próxima janela e Alt+F4 fecha a janela em foco. O resto das
-//! teclas vai para a janela em foco, e o toque vai para a janela tocada.
+//! Atalhos: a tecla do sistema sozinha (ou Ctrl+Esc) abre o menu, Alt+Tab
+//! passa para a próxima janela e Alt+F4 fecha a janela em foco. Com a tecla
+//! do sistema (Super): ← e → passam de coluna, com Shift levam a coluna; R
+//! troca o tamanho (Shift volta); PgUp e PgDn trocam de ilha, com Shift
+//! levam a janela; 2 e 3 dividem a tela entre as últimas colunas. O resto
+//! das teclas vai para a janela em foco, e o toque vai para a janela
+//! tocada.
 //!
 //! Cada app desenha numa memória compartilhada do tamanho da janela e avisa
 //! o que mudou (`Quadro`); o `vitral` junta o fundo, as janelas (de baixo
@@ -42,6 +52,7 @@ extern crate alloc;
 
 mod catalogo;
 mod entrar;
+mod trilho;
 
 use alloc::format;
 use alloc::string::String;
@@ -57,6 +68,7 @@ use libupaon::eimprimirln;
 use libupaon::processo::{self, HERDAR};
 
 use entrar::{Pedido, Sessao, TelaDeEntrada};
+use trilho::{Encaixe, Tamanho, Trilho};
 
 libupaon::programa!(principal);
 
@@ -66,10 +78,15 @@ const ALTURA_TITULO: i32 = 30;
 const LARGURA_INICIO: i32 = 112;
 const LARGURA_BOTAO_JANELA: i32 = 168;
 const LARGURA_MENU: i32 = 260;
+const LARGURA_BOTAO_ILHA: i32 = 30;
+/// Quanto o dedo anda antes de um arraste começar (acessibilidade: um
+/// toque tremido não move nada).
+const COMECO_DO_ARRASTE: i32 = 8;
+/// A faixa do alto da tela que leva a janela arrastada para uma ilha nova.
+const FAIXA_NOVA_ILHA: i32 = 24;
 const ALTURA_ITEM: i32 = 36;
 /// O canto de baixo à direita que muda o tamanho da janela.
 const CANTO: i32 = 18;
-const MENOR_JANELA: (i32, i32) = (220, 140);
 /// Dois toques na barra de título com menos que isto (ms) maximizam.
 const DUPLO_TOQUE_MS: u64 = 400;
 
@@ -119,8 +136,8 @@ struct App {
     /// A área do app na tela (sem a barra de título e a borda).
     area: Retangulo,
     minimizada: bool,
-    /// Maximizada: onde estava antes.
-    antes: Option<Retangulo>,
+    /// Numa ilha que não é a da tela.
+    fora: bool,
     /// O app ainda não desenhou no tamanho atual.
     sem_desenho: bool,
 }
@@ -185,10 +202,15 @@ fn area_de(moldura: Retangulo) -> Retangulo {
 
 /// O que um toque que começou na barra de título ou no canto está fazendo.
 enum Arraste {
+    /// A barra de título: de onde o dedo saiu, se o arraste já começou, e
+    /// onde a janela vai cair (com o contorno que mostra isso).
     Mover {
         id: u32,
-        dx: i32,
-        dy: i32,
+        x0: i32,
+        y0: i32,
+        comecou: bool,
+        encaixe: Option<Encaixe>,
+        contorno: Option<Retangulo>,
     },
     /// `dx` e `dy`: do dedo até o canto da área, para o canto não pular
     /// para baixo do dedo.
@@ -198,12 +220,13 @@ enum Arraste {
         dx: i32,
         dy: i32,
     },
-    /// Dois dedos na janela: a área do começo, a distância do começo entre
-    /// os dedos e a moldura nova (só o contorno, até os dedos saírem).
+    /// Dois dedos na janela: a distância do começo entre os dedos, o tamanho
+    /// do começo e o que os dedos escolheram, com o contorno dele.
     Pinca {
         id: u32,
-        inicio: Retangulo,
         distancia: u32,
+        inicio: Tamanho,
+        tamanho: Tamanho,
         nova: Retangulo,
     },
 }
@@ -257,6 +280,13 @@ struct Vitral {
     tela_de_entrada: Option<TelaDeEntrada>,
     /// O processo do serviço `entrada`.
     entrada: Option<u32>,
+    /// As ilhas e as colunas de cada uma.
+    trilho: Trilho,
+    /// A tecla do sistema está apertada, sem outra tecla junto: soltar abre
+    /// o menu.
+    sistema_sozinha: bool,
+    /// O que o último `arrumar` escreveu, para não repetir.
+    ultimo_trilho: String,
 }
 
 fn principal() -> i32 {
@@ -332,6 +362,9 @@ fn principal() -> i32 {
         sessao: None,
         tela_de_entrada: modo_sessao.then(TelaDeEntrada::nova),
         entrada: None,
+        trilho: Trilho::novo(),
+        sistema_sozinha: false,
+        ultimo_trilho: String::new(),
     };
     // Pelo `elevar vitral`: os apps rodam com a conta de quem chamou.
     let eu = libupaon::usuario::quem_sou();
@@ -451,11 +484,32 @@ impl Vitral {
         )
     }
 
-    /// O botão de cada janela na barra, na ordem em que abriram.
-    fn botoes_da_barra(&self) -> Vec<(u32, Retangulo)> {
-        let mut ids: Vec<u32> = self.apps.iter().map(|a| a.id).collect();
-        ids.sort_unstable();
+    /// Os botões das ilhas, depois do Início: um por ilha e o "+", que
+    /// abre uma ilha nova.
+    fn botoes_das_ilhas(&self) -> Vec<(usize, Retangulo)> {
         let x0 = 4 + LARGURA_INICIO + 8;
+        (0..=self.trilho.ilhas.len())
+            .map(|i| {
+                let x = x0 + i as i32 * (LARGURA_BOTAO_ILHA + 4);
+                let q = Retangulo::novo(
+                    x,
+                    self.altura - ALTURA_BARRA + 4,
+                    LARGURA_BOTAO_ILHA,
+                    ALTURA_BARRA - 8,
+                );
+                (i, q)
+            })
+            .collect()
+    }
+
+    /// O botão de cada janela da ilha na barra, na ordem do trilho.
+    fn botoes_da_barra(&self) -> Vec<(u32, Retangulo)> {
+        let ids: Vec<u32> = self.trilho.ilha().janelas().collect();
+        let x0 = 4
+            + LARGURA_INICIO
+            + 8
+            + (self.trilho.ilhas.len() as i32 + 1) * (LARGURA_BOTAO_ILHA + 4)
+            + 8;
         let espaco = (self.largura - x0 - 120).max(0);
         let cada = if ids.is_empty() {
             0
@@ -508,6 +562,84 @@ impl Vitral {
             itens.push(((*nome).into(), item(self.catalogo.len() + i)));
         }
         itens
+    }
+
+    /// A janela aparece: está na ilha da tela e não está minimizada.
+    fn visivel(&self, app: &App) -> bool {
+        !app.minimizada && !app.fora
+    }
+
+    fn minimizadas(&self) -> Vec<u32> {
+        self.apps
+            .iter()
+            .filter(|a| a.minimizada)
+            .map(|a| a.id)
+            .collect()
+    }
+
+    /// Põe cada janela no lugar que o trilho diz e redesenha a área de
+    /// trabalho. As janelas que mudaram de tamanho ganham memória nova, e
+    /// as que mudaram de lugar são anunciadas ("em"), para quem acompanha
+    /// e para os testes. O trilho da ilha vai para o registro:
+    /// `vitral: trilho da Ilha 1: calculadora 0+426, terminal 426+640`.
+    fn arrumar(&mut self) {
+        let minimizadas = self.minimizadas();
+        let lugares = self
+            .trilho
+            .lugares(self.area_de_trabalho(), |j| minimizadas.contains(&j));
+        let mut mudaram = Vec::new();
+        for i in 0..self.apps.len() {
+            let id = self.apps[i].id;
+            let lugar = lugares.iter().find(|(j, _)| *j == id).map(|&(_, q)| q);
+            let app = &mut self.apps[i];
+            app.fora = self.trilho.achar(id).map(|(k, _, _)| k) != Some(self.trilho.atual);
+            let Some(moldura) = lugar else { continue };
+            let area = area_de(moldura);
+            if area != app.area {
+                let tamanho = (area.largura, area.altura) != (app.area.largura, app.area.altura);
+                app.area = area;
+                mudaram.push((id, tamanho));
+            }
+        }
+        for (id, tamanho) in mudaram {
+            if tamanho {
+                let _ = self.dar_memoria(id);
+            }
+            self.anunciar(id, "em");
+        }
+        let ilha = self.trilho.ilha();
+        let colunas: Vec<String> = lugares
+            .iter()
+            .filter_map(|(id, q)| {
+                self.app(*id)
+                    .map(|a| format!("{} {}+{}", a.programa, q.x, q.largura))
+            })
+            .collect();
+        let texto = format!("trilho da {}: {}", ilha.nome, colunas.join(", "));
+        if texto != self.ultimo_trilho {
+            eimprimirln!("vitral: {texto}");
+            self.ultimo_trilho = texto;
+        }
+        let r = juntar(self.area_de_trabalho(), self.barra());
+        self.recompor(r);
+    }
+
+    /// A largura do trilho: a da tela.
+    fn largura_do_trilho(&self) -> i32 {
+        self.area_de_trabalho().largura
+    }
+
+    /// Rola o trilho até a janela, o mínimo (`vizinhas`: mostrando também
+    /// as colunas de antes que couberem).
+    fn rolar_ate(&mut self, id: u32, vizinhas: bool) {
+        let minimizadas = self.minimizadas();
+        let tela = self.largura_do_trilho();
+        if vizinhas {
+            self.trilho
+                .mostrar_com_vizinhas(id, tela, |j| minimizadas.contains(&j));
+        } else {
+            self.trilho.mostrar(id, tela, |j| minimizadas.contains(&j));
+        }
     }
 
     fn app(&self, id: u32) -> Option<&App> {
@@ -567,12 +699,18 @@ impl Vitral {
             tela.desenhar(&mut vista, l, a, ox, oy, |c| self.nativa(c));
         }
         for i in 0..self.apps.len() {
-            if !self.apps[i].minimizada && cruzar(self.apps[i].moldura(), r).is_some() {
+            if self.visivel(&self.apps[i]) && cruzar(self.apps[i].moldura(), r).is_some() {
                 self.desenhar_janela(&mut vista, i, r, ox, oy);
             }
         }
-        if let Toque::Arraste(Arraste::Redimensionar { nova, .. } | Arraste::Pinca { nova, .. }) =
-            self.toque
+        if let Toque::Arraste(
+            Arraste::Redimensionar { nova, .. }
+            | Arraste::Pinca { nova, .. }
+            | Arraste::Mover {
+                contorno: Some(nova),
+                ..
+            },
+        ) = self.toque
         {
             self.desenhar_contorno(&mut vista, nova, ox, oy);
         }
@@ -637,6 +775,12 @@ impl Vitral {
         let titulo = app.titulo();
         let fundo_titulo = self.nativa(if foco { COR_TITULO_FOCO } else { COR_TITULO });
         vista.preencher(desloca(titulo), fundo_titulo);
+        if foco {
+            // O foco nunca depende só da cor de fundo: um traço na cor da
+            // ilha em cima da barra de título.
+            let traco = Retangulo::novo(titulo.x, titulo.y, titulo.largura, 3);
+            vista.preencher(desloca(traco), self.nativa(self.trilho.ilha().cor));
+        }
         if cruzar(titulo, r).is_some() {
             let letra = self.nativa(if foco { cor::BRANCO } else { cor::CINZA });
             let nome = cortar(&app.nome, titulo.largura - 3 * ALTURA_TITULO - 20);
@@ -714,6 +858,19 @@ impl Vitral {
         vista.texto("Upaon", inicio.x + 12 + ox, inicio.y + 8 + oy, 2, branco);
         let ponto = Retangulo::novo(inicio.x + 12 + 82, inicio.y + 8 + 12, 4, 4);
         vista.preencher(desloca(ponto), self.nativa(cor::VERMELHO));
+        // As ilhas: o número de cada uma, a de agora na cor dela, e o "+".
+        for (i, botao) in self.botoes_das_ilhas() {
+            let (texto, fundo, letra) = match self.trilho.ilhas.get(i) {
+                Some(ilha) if i == self.trilho.atual => {
+                    (format!("{}", i + 1), ilha.cor, cor::BRANCO)
+                }
+                Some(_) => (format!("{}", i + 1), 0x14151a, cor::BRANCO),
+                None => (String::from("+"), 0x14151a, cor::CINZA),
+            };
+            vista.arredondado(desloca(botao), 6, self.nativa(fundo), false);
+            let x = botao.x + (botao.largura - largura_texto(&texto, 2)) / 2;
+            vista.texto(&texto, x + ox, botao.y + 8 + oy, 2, self.nativa(letra));
+        }
         // As janelas.
         for (id, botao) in self.botoes_da_barra() {
             let Some(app) = self.app(id) else { continue };
@@ -891,20 +1048,8 @@ impl Vitral {
                 largura: 480,
                 altura: 360,
             });
-        let trabalho = self.area_de_trabalho();
-        let largura = entrada
-            .largura
-            .clamp(MENOR_JANELA.0, (trabalho.largura - 2).max(MENOR_JANELA.0));
-        let altura = entrada.altura.clamp(
-            MENOR_JANELA.1,
-            (trabalho.altura - ALTURA_TITULO - 2).max(MENOR_JANELA.1),
-        );
-        // Em cascata, a partir do canto de cima.
-        let passo = (self.abertas % 6) as i32 * 32;
-        let x = (40 + passo).min(trabalho.largura - largura - 1).max(1);
-        let y = (24 + ALTURA_TITULO + passo)
-            .min(trabalho.altura - altura - 1)
-            .max(ALTURA_TITULO + 1);
+        // O tamanho fixo mais perto da largura que o app pede.
+        let tamanho = Tamanho::mais_perto(entrada.largura + 2, self.largura_do_trilho());
         let (leitura, eventos) = criar_canal()?;
         let caminho = format!("{PASTA_PROGRAMAS}/{programa}");
         let descritores = [
@@ -930,20 +1075,45 @@ impl Vitral {
             eventos,
             pontos: core::ptr::null_mut(),
             trocas: 0,
-            area: Retangulo::novo(x, y, largura, altura),
+            area: Retangulo::novo(0, 0, 0, 0),
             minimizada: false,
-            antes: None,
+            fora: false,
             sem_desenho: true,
         });
-        self.dar_memoria(id)?;
         eimprimirln!("vitral: abri {programa} (processo {pid})");
-        self.anunciar(id, "em");
+        // A coluna nova entra à direita da janela em foco, e o trilho rola
+        // até ela, mostrando as de antes que couberem.
+        let foco = self.foco.filter(|&f| self.app(f).is_some_and(|a| !a.fora));
+        self.trilho.inserir(id, tamanho, foco);
+        self.rolar_ate(id, true);
+        self.foco = Some(id);
+        self.arrumar();
         self.focar(id);
         Ok(())
     }
 
     /// Põe a janela em cima e em foco (e a mostra, se estava minimizada).
     fn focar(&mut self, id: u32) {
+        let Some(i) = self.apps.iter().position(|a| a.id == id) else {
+            return;
+        };
+        // Numa outra ilha: a tela vai para lá. Minimizada: volta ao trilho.
+        let mudou_ilha = match self.trilho.achar(id) {
+            Some((ilha, _, _)) if ilha != self.trilho.atual => {
+                self.guardar_foco();
+                self.trilho.atual = ilha;
+                true
+            }
+            _ => false,
+        };
+        let rolagem = self.trilho.ilha().rolagem;
+        let estava_minimizada = self.apps[i].minimizada;
+        self.apps[i].minimizada = false;
+        self.rolar_ate(id, false);
+        if mudou_ilha || estava_minimizada || self.trilho.ilha().rolagem != rolagem {
+            self.foco = Some(id);
+            self.arrumar();
+        }
         let Some(i) = self.apps.iter().position(|a| a.id == id) else {
             return;
         };
@@ -962,9 +1132,34 @@ impl Vitral {
         self.recompor(barra);
     }
 
-    /// Dá o foco à janela de cima que não está minimizada.
+    /// Guarda a janela em foco na ilha de agora, para quando voltar.
+    fn guardar_foco(&mut self) {
+        let foco = self.foco;
+        let atual = self.trilho.atual;
+        if let Some(ilha) = self.trilho.ilhas.get_mut(atual) {
+            ilha.foco = foco;
+        }
+    }
+
+    /// Depois de trocar de ilha: o foco que a ilha tinha, e tudo no lugar.
+    fn depois_de_trocar_ilha(&mut self) {
+        eimprimirln!("vitral: {}", self.trilho.ilha().nome);
+        self.foco = self.trilho.ilha().foco;
+        self.arrumar();
+        match self.foco {
+            Some(id) => self.focar(id),
+            None => self.focar_a_de_cima(),
+        }
+    }
+
+    /// Dá o foco à janela de cima que aparece.
     fn focar_a_de_cima(&mut self) {
-        self.foco = self.apps.iter().rev().find(|a| !a.minimizada).map(|a| a.id);
+        self.foco = self
+            .apps
+            .iter()
+            .rev()
+            .find(|a| self.visivel(a))
+            .map(|a| a.id);
         if let Some(m) = self.foco.and_then(|id| self.app(id)).map(|a| a.moldura()) {
             self.recompor(m);
         }
@@ -972,48 +1167,50 @@ impl Vitral {
         self.recompor(barra);
     }
 
+    /// Minimizar tira a coluna do trilho até a janela voltar (pelo botão
+    /// dela na barra): as outras colunas fecham o espaço.
     fn minimizar(&mut self, id: u32) {
         let Some(app) = self.app_mut(id) else { return };
         app.minimizada = true;
-        let m = app.moldura();
-        self.recompor(m);
+        self.arrumar();
         self.focar_a_de_cima();
     }
 
+    /// A coluna na tela inteira, ou de volta ao tamanho de antes.
     fn alternar_maximizar(&mut self, id: u32) {
-        let trabalho = self.area_de_trabalho();
-        let Some(app) = self.app_mut(id) else { return };
-        let antes = app.moldura();
-        match app.antes.take() {
-            Some(area) => app.area = area,
-            None => {
-                app.antes = Some(app.area);
-                app.area = Retangulo::novo(
-                    0,
-                    ALTURA_TITULO,
-                    trabalho.largura,
-                    trabalho.altura - ALTURA_TITULO,
-                );
-            }
-        }
-        let depois = app.moldura();
-        let _ = self.dar_memoria(id);
-        self.anunciar(id, "redimensionada para");
-        self.recompor(juntar(antes, depois));
+        self.trilho.alternar_inteira(id);
+        self.depois_de_mudar_tamanho(id);
     }
 
-    /// Muda a área da janela (mover ou redimensionar).
-    fn mudar_area(&mut self, id: u32, area: Retangulo) {
-        let Some(app) = self.app_mut(id) else { return };
-        let antes = app.moldura();
-        let mudou_tamanho = (area.largura, area.altura) != (app.area.largura, app.area.altura);
-        app.area = area;
-        app.antes = None;
-        let depois = app.moldura();
-        if mudou_tamanho {
-            let _ = self.dar_memoria(id);
+    /// Depois de mudar o tamanho da coluna: rola até ela, arruma e diz o
+    /// tamanho novo.
+    fn depois_de_mudar_tamanho(&mut self, id: u32) {
+        self.rolar_ate(id, false);
+        self.arrumar();
+        if let (Some(app), Some(tamanho)) = (self.app(id), self.trilho.tamanho(id)) {
+            eimprimirln!("vitral: {} na coluna de {}", app.programa, tamanho.nome());
         }
-        self.recompor(juntar(antes, depois));
+    }
+
+    /// Leva a janela para outra ilha (`destino`), e a tela vai junto.
+    fn levar_para_ilha(&mut self, id: u32, destino: Option<usize>, baixo: bool) {
+        self.guardar_foco();
+        let levou = match destino {
+            Some(n) => self.trilho.levar_para(id, n),
+            None => self.trilho.levar(id, baixo),
+        };
+        if !levou {
+            return;
+        }
+        if let Some(app) = self.app(id) {
+            eimprimirln!(
+                "vitral: {} levada para a {}",
+                app.programa,
+                self.trilho.ilha().nome
+            );
+        }
+        self.trilho.ilhas[self.trilho.atual].foco = Some(id);
+        self.depois_de_trocar_ilha();
     }
 
     fn fechar(&mut self, id: u32) {
@@ -1025,25 +1222,26 @@ impl Vitral {
     /// Tira a janela de um app que terminou.
     fn remover(&mut self, i: usize) {
         let app = self.apps.remove(i);
+        self.trilho.tirar(app.id);
         if !app.pontos.is_null() {
             let _ = libupaon::tela::desmapear(app.pontos as *mut u8);
         }
         let do_app = match self.toque {
             Toque::App(id) => id == app.id,
-            Toque::Arraste(Arraste::Mover { id, .. } | Arraste::Redimensionar { id, .. }) => {
-                id == app.id
-            }
+            Toque::Arraste(
+                Arraste::Mover { id, .. }
+                | Arraste::Redimensionar { id, .. }
+                | Arraste::Pinca { id, .. },
+            ) => id == app.id,
             _ => false,
         };
         if do_app {
             self.toque = Toque::Ignorado;
         }
-        self.recompor(app.moldura());
+        // As colunas da direita vêm fechar o espaço.
+        self.arrumar();
         if self.foco == Some(app.id) {
             self.focar_a_de_cima();
-        } else {
-            let barra = self.barra();
-            self.recompor(barra);
         }
     }
 
@@ -1125,6 +1323,8 @@ impl Vitral {
             let _ = processo::esperar(app.pid, false);
         }
         self.apps.clear();
+        self.trilho = Trilho::novo();
+        self.ultimo_trilho.clear();
     }
 
     /// A janela de cima no ponto, se houver.
@@ -1132,8 +1332,67 @@ impl Vitral {
         self.apps
             .iter()
             .rev()
-            .find(|a| !a.minimizada && a.moldura().contem(x, y))
+            .find(|a| self.visivel(a) && a.moldura().contem(x, y))
             .map(|a| a.id)
+    }
+
+    /// Onde a janela arrastada cairia com o dedo em (x, y), e o contorno que
+    /// mostra isso.
+    fn encaixe_em(&self, id: u32, x: i32, y: i32) -> Option<(Encaixe, Retangulo)> {
+        let trabalho = self.area_de_trabalho();
+        if self.barra().contem(x, y) {
+            let (n, q) = self
+                .botoes_das_ilhas()
+                .into_iter()
+                .find(|(_, q)| q.contem(x, y))?;
+            return (Some(n) != self.trilho.achar(id).map(|(i, _, _)| i))
+                .then_some((Encaixe::Ilha(n), q));
+        }
+        if y < FAIXA_NOVA_ILHA {
+            let q = Retangulo::novo(0, 0, trabalho.largura, FAIXA_NOVA_ILHA * 2);
+            return Some((Encaixe::NovaIlha, q));
+        }
+        let minimizadas = self.minimizadas();
+        let rolagem = self.trilho.ilha().rolagem;
+        let (c, cx, cl) = self
+            .trilho
+            .colunas_visiveis(trabalho.largura, |j| minimizadas.contains(&j))
+            .into_iter()
+            .map(|(c, x, l)| (c, x - rolagem, l))
+            .find(|&(_, cx, cl)| x >= cx && x < cx + cl)?;
+        let coluna = Retangulo::novo(cx, trabalho.y, cl, trabalho.altura);
+        let quarto = trabalho.altura / 4;
+        let faixa = 24.min(cl / 4);
+        let (encaixe, q) = if y < trabalho.y + quarto {
+            (
+                Encaixe::Cima(c),
+                Retangulo::novo(cx, trabalho.y, cl, trabalho.altura / 2),
+            )
+        } else if y > trabalho.y + trabalho.altura - quarto {
+            (
+                Encaixe::Baixo(c),
+                Retangulo::novo(
+                    cx,
+                    trabalho.y + trabalho.altura / 2,
+                    cl,
+                    trabalho.altura / 2,
+                ),
+            )
+        } else if x < cx + cl / 2 {
+            (
+                Encaixe::Antes(c),
+                Retangulo::novo(cx, coluna.y, faixa, coluna.altura),
+            )
+        } else {
+            (
+                Encaixe::Depois(c),
+                Retangulo::novo(cx + cl - faixa, coluna.y, faixa, coluna.altura),
+            )
+        };
+        // Soltar na própria coluna, sozinha, não muda nada.
+        let (_, origem, _) = self.trilho.achar(id)?;
+        let sozinha = self.trilho.ilha().colunas[origem].janelas.len() == 1;
+        (!(origem == c && sozinha)).then_some((encaixe, q))
     }
 
     fn abrir_menu(&mut self, abrir: bool) {
@@ -1221,6 +1480,7 @@ impl Vitral {
                     )
                 };
                 if !app.minimizada
+                    && !app.fora
                     && let Some(r) = cruzar(r, app.area)
                 {
                     self.recompor(r);
@@ -1275,6 +1535,18 @@ impl Vitral {
                 self.abrir_menu(true);
                 return;
             }
+            let ilha = self
+                .botoes_das_ilhas()
+                .into_iter()
+                .find(|(_, q)| q.contem(x, y))
+                .map(|(n, _)| n);
+            if let Some(n) = ilha {
+                self.guardar_foco();
+                if self.trilho.ir_para(n) {
+                    self.depois_de_trocar_ilha();
+                }
+                return;
+            }
             let botao = self
                 .botoes_da_barra()
                 .into_iter()
@@ -1302,7 +1574,7 @@ impl Vitral {
         let Some(app) = self.app(id) else { return };
         let [minimizar, maximizar, fechar] = app.botoes();
         let area = app.area;
-        let maximizada = app.antes.is_some();
+        let maximizada = self.trilho.tamanho(id) == Some(Tamanho::Inteira);
         if fechar.contem(x, y) {
             self.fechar(id);
         } else if maximizar.contem(x, y) {
@@ -1333,8 +1605,11 @@ impl Vitral {
                 self.ultimo_titulo = Some((id, agora));
                 self.toque = Toque::Arraste(Arraste::Mover {
                     id,
-                    dx: x - area.x,
-                    dy: y - area.y,
+                    x0: x,
+                    y0: y,
+                    comecou: false,
+                    encaixe: None,
+                    contorno: None,
                 });
             }
         }
@@ -1343,32 +1618,42 @@ impl Vitral {
     fn mover_toque(&mut self, x: i32, y: i32) {
         match self.toque {
             Toque::App(id) => self.repassar_toque(id, Fase::Movendo, x, y),
-            Toque::Arraste(Arraste::Mover { id, mut dx, dy }) => {
-                let Some(app) = self.app(id) else { return };
-                let trabalho = self.area_de_trabalho();
-                let mut area = app.area;
-                if let Some(antes) = app.antes {
-                    // Arrastar uma janela maximizada a devolve ao tamanho de
-                    // antes, com o dedo no mesmo lugar da barra de título.
-                    area.largura = antes.largura;
-                    area.altura = antes.altura;
-                    dx = dx.min(antes.largura - 3 * ALTURA_TITULO - 8).max(8);
-                    self.toque = Toque::Arraste(Arraste::Mover { id, dx, dy });
+            Toque::Arraste(Arraste::Mover {
+                id,
+                x0,
+                y0,
+                comecou,
+                contorno,
+                ..
+            }) => {
+                if !comecou && (x - x0).abs().max((y - y0).abs()) < COMECO_DO_ARRASTE {
+                    return;
                 }
-                area.x = (x - dx).clamp(80 - area.largura, trabalho.largura - 80);
-                area.y = (y - dy).clamp(ALTURA_TITULO + 1, trabalho.altura - 8);
-                self.mudar_area(id, area);
+                let achado = self.encaixe_em(id, x, y);
+                let novo = achado.map(|(_, q)| q);
+                self.toque = Toque::Arraste(Arraste::Mover {
+                    id,
+                    x0,
+                    y0,
+                    comecou: true,
+                    encaixe: achado.map(|(e, _)| e),
+                    contorno: novo,
+                });
+                if novo != contorno {
+                    for q in [contorno, novo].into_iter().flatten() {
+                        self.recompor(q);
+                    }
+                }
             }
             Toque::Arraste(Arraste::Redimensionar { id, nova, dx, dy }) => {
                 let Some(app) = self.app(id) else { return };
-                let (x, y) = (x + dx, y + dy);
-                let trabalho = self.area_de_trabalho();
+                let x = x + dx;
                 let a = app.area;
-                let largura =
-                    (x - a.x).clamp(MENOR_JANELA.0, (trabalho.largura - a.x).max(MENOR_JANELA.0));
-                let altura =
-                    (y - a.y).clamp(MENOR_JANELA.1, (trabalho.altura - a.y).max(MENOR_JANELA.1));
-                let novo = moldura_de(Retangulo::novo(a.x, a.y, largura, altura));
+                // O contorno mostra o tamanho fixo mais perto.
+                let tela = self.largura_do_trilho();
+                let tamanho = Tamanho::mais_perto(x - a.x + 2, tela);
+                let m = app.moldura();
+                let novo = Retangulo::novo(m.x, m.y, tamanho.largura(tela), m.altura);
                 self.toque = Toque::Arraste(Arraste::Redimensionar {
                     id,
                     nova: novo,
@@ -1384,13 +1669,44 @@ impl Vitral {
     fn terminar_toque(&mut self, x: i32, y: i32) {
         match core::mem::replace(&mut self.toque, Toque::Nenhum) {
             Toque::App(id) => self.repassar_toque(id, Fase::Fim, x, y),
-            Toque::Arraste(Arraste::Mover { id, .. }) => self.anunciar(id, "movida para"),
-            Toque::Arraste(
-                Arraste::Redimensionar { id, nova, .. } | Arraste::Pinca { id, nova, .. },
-            ) => {
+            Toque::Arraste(Arraste::Mover {
+                id,
+                encaixe,
+                contorno,
+                ..
+            }) => {
+                if let Some(q) = contorno {
+                    self.recompor(q);
+                }
+                match encaixe {
+                    Some(Encaixe::Ilha(n)) => self.levar_para_ilha(id, Some(n), true),
+                    Some(Encaixe::NovaIlha) => {
+                        let n = self.trilho.ilhas.len();
+                        self.levar_para_ilha(id, Some(n), true);
+                    }
+                    Some(e) if self.trilho.encaixar(id, e) => {
+                        if let Some(app) = self.app(id) {
+                            eimprimirln!("vitral: {} encaixada", app.programa);
+                        }
+                        self.rolar_ate(id, false);
+                        self.arrumar();
+                    }
+                    _ => {}
+                }
+            }
+            Toque::Arraste(Arraste::Redimensionar { id, nova, .. }) => {
                 self.recompor(nova);
-                self.mudar_area(id, area_de(nova));
-                self.anunciar(id, "redimensionada para");
+                let tela = self.largura_do_trilho();
+                self.trilho
+                    .mudar_tamanho(id, Tamanho::mais_perto(nova.largura, tela));
+                self.depois_de_mudar_tamanho(id);
+            }
+            Toque::Arraste(Arraste::Pinca {
+                id, nova, tamanho, ..
+            }) => {
+                self.recompor(nova);
+                self.trilho.mudar_tamanho(id, tamanho);
+                self.depois_de_mudar_tamanho(id);
             }
             _ => {}
         }
@@ -1417,46 +1733,53 @@ impl Vitral {
                 };
                 self.focar(id);
                 let Some(app) = self.app(id) else { return };
-                if app.antes.is_some() || distancia < 8 {
+                let Some(tamanho) = self.trilho.tamanho(id) else {
+                    return;
+                };
+                if distancia < 8 {
                     return;
                 }
                 eimprimirln!("vitral: pinça em {}", app.programa);
                 self.toque = Toque::Arraste(Arraste::Pinca {
                     id,
-                    inicio: app.area,
                     distancia,
+                    inicio: tamanho,
+                    tamanho,
                     nova: app.moldura(),
                 });
             }
             Fase::Movendo => {
                 let Toque::Arraste(Arraste::Pinca {
                     id,
-                    inicio,
                     distancia: d0,
+                    inicio,
                     nova,
+                    ..
                 }) = self.toque
                 else {
                     return;
                 };
-                let trabalho = self.area_de_trabalho();
-                let escala = |n: i32| (n as i64 * distancia as i64 / d0.max(1) as i64) as i32;
-                let largura = escala(inicio.largura)
-                    .clamp(MENOR_JANELA.0, (trabalho.largura - 2).max(MENOR_JANELA.0));
-                let altura = escala(inicio.altura).clamp(
-                    MENOR_JANELA.1,
-                    (trabalho.altura - ALTURA_TITULO - 2).max(MENOR_JANELA.1),
-                );
-                let (cx, cy) = inicio.centro();
-                let area_x = (cx - largura / 2).clamp(1, (trabalho.largura - largura - 1).max(1));
-                let area_y = (cy - altura / 2).clamp(
-                    ALTURA_TITULO + 1,
-                    (trabalho.altura - altura - 1).max(ALTURA_TITULO + 1),
-                );
-                let novo = moldura_de(Retangulo::novo(area_x, area_y, largura, altura));
+                let Some(app) = self.app(id) else { return };
+                // Afastar os dedos passa para o tamanho maior; aproximar, para
+                // o menor. Um passo por pinça.
+                let razao = distancia as i64 * 100 / d0.max(1) as i64;
+                let tamanho = if razao >= 115 {
+                    inicio.passo(true)
+                } else if razao <= 87 {
+                    inicio.passo(false)
+                } else {
+                    inicio
+                };
+                let tela = self.largura_do_trilho();
+                let m = app.moldura();
+                let largura = tamanho.largura(tela);
+                let x = (m.x + m.largura / 2 - largura / 2).clamp(0, (tela - largura).max(0));
+                let novo = Retangulo::novo(x, m.y, largura, m.altura);
                 self.toque = Toque::Arraste(Arraste::Pinca {
                     id,
-                    inicio,
                     distancia: d0,
+                    inicio,
+                    tamanho,
                     nova: novo,
                 });
                 self.recompor(juntar(nova, novo));
@@ -1481,20 +1804,39 @@ impl Vitral {
             }
             return;
         }
+        let sistema = modificadores & modificador::SISTEMA != 0;
+        let shift = modificadores & modificador::SHIFT != 0;
+        if tecla == Tecla::Sistema {
+            // Sozinha, abre o menu quando é solta; com outra tecla junto, é
+            // um atalho.
+            if apertada {
+                self.sistema_sozinha = true;
+            } else if core::mem::take(&mut self.sistema_sozinha) {
+                self.abrir_menu(!self.menu);
+            }
+            return;
+        }
+        if sistema {
+            self.sistema_sozinha = false;
+            if apertada && !self.menu {
+                self.atalho_do_sistema(tecla, shift);
+            }
+            return;
+        }
         if apertada {
             match tecla {
-                Tecla::Sistema => {
-                    self.abrir_menu(!self.menu);
-                    return;
-                }
                 Tecla::Voltar if ctrl => {
                     self.abrir_menu(!self.menu);
                     return;
                 }
                 Tecla::Tab if alt => {
-                    // A de baixo (a que está há mais tempo sem foco) vem
-                    // para cima.
-                    if let Some(id) = self.apps.first().map(|a| a.id) {
+                    // A próxima janela do trilho da ilha, em volta.
+                    let ids: Vec<u32> = self.trilho.ilha().janelas().collect();
+                    let i = self
+                        .foco
+                        .and_then(|f| ids.iter().position(|&j| j == f))
+                        .map_or(0, |i| i + 1);
+                    if let Some(&id) = ids.get(i % ids.len().max(1)) {
                         self.focar(id);
                     }
                     return;
@@ -1537,6 +1879,62 @@ impl Vitral {
                 modificadores,
             }
             .enviar(app.eventos.descritor());
+        }
+    }
+
+    /// Os atalhos com a tecla do sistema (Super).
+    fn atalho_do_sistema(&mut self, tecla: Tecla, shift: bool) {
+        let foco = self
+            .foco
+            .filter(|&f| self.app(f).is_some_and(|a| self.visivel(a)));
+        let minimizadas = self.minimizadas();
+        match tecla {
+            Tecla::Esquerda | Tecla::Direita => {
+                let Some(id) = foco else { return };
+                let direita = tecla == Tecla::Direita;
+                if shift {
+                    if self.trilho.mover_coluna(id, direita) {
+                        self.rolar_ate(id, false);
+                        self.arrumar();
+                    }
+                } else if let Some(outra) = self
+                    .trilho
+                    .vizinha(id, direita, |j| minimizadas.contains(&j))
+                {
+                    self.focar(outra);
+                }
+            }
+            Tecla::Caractere('r' | 'R') => {
+                let Some(id) = foco else { return };
+                if let Some(t) = self.trilho.tamanho(id) {
+                    self.trilho.mudar_tamanho(id, t.seguinte(!shift));
+                    self.depois_de_mudar_tamanho(id);
+                }
+            }
+            Tecla::PaginaCima | Tecla::PaginaBaixo => {
+                let baixo = tecla == Tecla::PaginaBaixo;
+                if shift {
+                    if let Some(id) = foco {
+                        self.levar_para_ilha(id, None, baixo);
+                    }
+                } else {
+                    self.guardar_foco();
+                    if self.trilho.trocar_ilha(baixo) {
+                        self.depois_de_trocar_ilha();
+                    }
+                }
+            }
+            Tecla::Caractere(c @ ('2' | '3')) => {
+                let Some(id) = foco else { return };
+                let n = if c == '2' { 2 } else { 3 };
+                if let Some(primeira) = self.trilho.comparar(id, n, |j| minimizadas.contains(&j)) {
+                    self.rolar_ate(primeira, false);
+                    self.rolar_ate(id, false);
+                    self.arrumar();
+                    eimprimirln!("vitral: {n} colunas lado a lado");
+                }
+            }
+            _ => {}
         }
     }
 
