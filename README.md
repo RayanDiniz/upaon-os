@@ -92,6 +92,7 @@ O número sai na abertura do sistema e do gerenciador de boot. Cada versão ganh
 20. [Som](docs/20-som.md): o driver do Intel HDA, `/disp/som` e o comando `som`.
 21. [Ilhas e Trilho](docs/21-ilhas-e-trilho.md): o modelo da área de trabalho da Etapa 12b, com as ilhas, o trilho, os tamanhos fixos, o movimento e a acessibilidade.
 22. [Fontes](docs/22-fontes.md): o pacote de fontes abertas (Inter, Noto e JetBrains Mono), a `font8x8` de emergência e as condições da licença OFL num sistema fechado.
+23. [Drivers para PCs de verdade](docs/23-drivers-para-pcs.md): os drivers, por prioridade, que fazem o Upaon funcionar na maioria dos PCs e notebooks, com a documentação, os firmwares e as licenças.
 
 ## Como compilar e rodar
 
@@ -121,7 +122,7 @@ Entre com o usuário `upaon` e a senha `upaon`. No prompt, experimente `ajuda`, 
 
 ## Próxima meta
 
-Etapa 12b, o refinamento do Desktop com o modelo Ilhas e Trilho: janelas lado a lado num trilho, em tamanhos fixos, e áreas de trabalho por assunto ([documento 21](docs/21-ilhas-e-trilho.md)). Depois, a Etapa 13, a Edição Móvel: o PinePhone, o primeiro aparelho ARM de verdade. A bateria, a tampa e o brilho do notebook, e mais de um monitor, entram quando houver um notebook para testar. Detalhes nas [etapas](docs/06-etapas.md).
+Etapa 12b, o refinamento do Desktop com o modelo Ilhas e Trilho: janelas lado a lado num trilho, em tamanhos fixos, e áreas de trabalho por assunto ([documento 21](docs/21-ilhas-e-trilho.md)). Junto com ela, a Etapa 12c, os drivers dos PCs reais: hubs USB, pendrive, as placas de rede Realtek e Intel da placa-mãe e a internet pelo USB do celular ([documento 23](docs/23-drivers-para-pcs.md)). Depois, a Etapa 13, a Edição Móvel: o PinePhone, o primeiro aparelho ARM de verdade. A bateria, a tampa e o brilho do notebook, e mais de um monitor, entram quando houver um notebook para testar. Detalhes nas [etapas](docs/06-etapas.md).
 
 ## Para estudar
 
