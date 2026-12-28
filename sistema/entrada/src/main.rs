@@ -10,7 +10,9 @@
 //! - o mouse que manda quanto andou (o PS/2, Etapa 11) move uma seta que
 //!   começa no meio da tela: cada movimento vira `Ponteiro`, para o
 //!   `vitral` desenhar a seta, e o botão esquerdo vira `Toque` onde a seta
-//!   está;
+//!   está. O tablet USB (o apontador do VirtualBox e do QEMU) manda a
+//!   posição na tela, também sem o botão: a partir do primeiro movimento
+//!   assim, ele também move a seta;
 //! - as teclas viram `Tecla`: setas, Enter (OK), Esc (Voltar), Backspace,
 //!   Tab, F1 a F12, a tecla do sistema e os caracteres do mapa americano (o
 //!   ABNT2 vem depois), com o Ctrl, o Alt, o Shift e a tecla do sistema que
@@ -51,6 +53,8 @@ fn principal() -> i32 {
         apertado: false,
         mudou_posicao: false,
         mudou_ponteiro: false,
+        absoluto_mudou: false,
+        apontador: false,
         mudou_botao: false,
         modificadores: 0,
         dedos: [Dedo::default(); DEDOS],
@@ -91,6 +95,12 @@ struct Estado {
     mudou_posicao: bool,
     /// O mouse relativo andou desde a última sincronia.
     mudou_ponteiro: bool,
+    /// O x ou o y absoluto mudou desde a última sincronia.
+    absoluto_mudou: bool,
+    /// O aparelho de posição absoluta é um tablet, não uma tela de toque:
+    /// ele manda a posição também sem o botão apertado (o tablet USB do
+    /// VirtualBox e do QEMU). Com ele, a seta aparece, como com o mouse.
+    apontador: bool,
     mudou_botao: bool,
     /// Os bits de `libtela::modificador` apertados agora.
     modificadores: u8,
@@ -157,10 +167,12 @@ impl Estado {
                     evento::EIXO_X => {
                         self.x = (e.valor as i64 * self.largura / maximo) as i32;
                         self.mudou_posicao = true;
+                        self.absoluto_mudou = true;
                     }
                     evento::EIXO_Y => {
                         self.y = (e.valor as i64 * self.altura / maximo) as i32;
                         self.mudou_posicao = true;
+                        self.absoluto_mudou = true;
                     }
                     _ => {}
                 }
@@ -203,6 +215,15 @@ impl Estado {
                 } else {
                     None
                 };
+                // Uma tela de toque só manda a posição com o dedo na tela;
+                // posição nova sem o botão é de um tablet, que move a seta.
+                if self.absoluto_mudou && !self.apertado && !self.mudou_botao {
+                    self.apontador = true;
+                }
+                if self.absoluto_mudou && self.apontador {
+                    self.mudou_ponteiro = true;
+                }
+                self.absoluto_mudou = false;
                 if self.mudou_ponteiro {
                     Mensagem::Ponteiro {
                         x: self.x,
