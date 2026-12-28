@@ -4,14 +4,17 @@
 //! virtio (Etapa 10) e, para os PCs e o VirtualBox, os discos SATA (AHCI)
 //! e NVMe, a placa de rede Intel PRO/1000 e o USB (xHCI) com teclados,
 //! mouses e telas de toque (Etapa 11). O som pelo Intel HDA (Etapa 12).
-//! Hubs USB e pendrives (Etapa 12c).
+//! Hubs USB e pendrives e as placas de rede dos PCs: Intel I219, I210/I211
+//! e I225/I226 e Realtek RTL8111/8168 e RTL8125 (Etapa 12c).
 
 mod ahci;
 mod e1000;
 pub mod hda;
 pub mod hid;
+mod igb;
 mod nvme;
 pub mod pci;
+mod rtl8168;
 mod usb_armazenamento;
 mod virtio;
 mod virtio_blk;
@@ -111,10 +114,18 @@ pub fn iniciar() {
                 }
             }
         }
-        let rede = if virtio_net::reconhece(&funcao) {
-            Some(("virtio", virtio_net::ligar as fn(&pci::Funcao) -> _))
+        type Ligar = fn(
+            &pci::Funcao,
+        )
+            -> Result<alloc::boxed::Box<dyn crate::hal::rede::Placa>, &'static str>;
+        let rede: Option<(&str, Ligar)> = if virtio_net::reconhece(&funcao) {
+            Some(("virtio", virtio_net::ligar))
         } else if e1000::reconhece(&funcao) {
-            Some(("Intel PRO/1000", e1000::ligar as fn(&pci::Funcao) -> _))
+            Some((e1000::nome(&funcao), e1000::ligar))
+        } else if igb::reconhece(&funcao) {
+            Some((igb::nome(&funcao), igb::ligar))
+        } else if rtl8168::reconhece(&funcao) {
+            Some((rtl8168::nome(&funcao), rtl8168::ligar))
         } else {
             None
         };

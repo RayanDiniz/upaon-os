@@ -2,6 +2,14 @@
 //! VirtualBox (PRO/1000 MT Desktop, 82540EM) e uma das do QEMU
 //! (`-nic model=e1000`).
 //!
+//! Na Etapa 12c, a mesma família nos PCs (a do driver `e1000e` do Linux):
+//! o 82574L (o `e1000e` do QEMU) e as placas ligadas ao chipset das
+//! placas-mãe Intel, 82579, I217, I218 e I219. Elas aceitam os mesmos
+//! descritores e registros. Nas do chipset, o Upaon não reinicia a placa:
+//! o reinício delas mexe no PHY e pede uma sequência própria, e o firmware
+//! já deixa a placa pronta. O MAC vem do que o firmware deixou no primeiro
+//! endereço de recepção.
+//!
 //! A placa tem dois anéis de descritores na memória, um para receber e um
 //! para mandar. Cada descritor aponta para um pedaço de 2 KiB. Para
 //! receber, o Upaon deixa todos os pedaços com a placa e olha o bit "feito"
@@ -21,6 +29,24 @@ const FABRICANTE_INTEL: u16 = 0x8086;
 /// 82540EM (VirtualBox PRO/1000 MT Desktop e QEMU) e 82545EM (VirtualBox
 /// PRO/1000 MT Server).
 const MODELOS: [u16; 2] = [0x100E, 0x100F];
+/// 82574L e 82574LA (o `e1000e` do QEMU) e 82583V: placas avulsas da
+/// família nova, que se reiniciam como as antigas.
+const MODELOS_82574: [u16; 3] = [0x10D3, 0x10F6, 0x150C];
+/// As placas do chipset Intel (PCH), na lista do `e1000e` do Linux: 82577,
+/// 82578, 82579, I217, I218 e as gerações do I219.
+const MODELOS_CHIPSET: &[u16] = &[
+    0x10EA, 0x10EB, 0x10EF, 0x10F0, // 82577 e 82578
+    0x1502, 0x1503, // 82579
+    0x153A, 0x153B, // I217
+    0x155A, 0x1559, 0x15A0, 0x15A1, 0x15A2, 0x15A3, // I218
+    0x156F, 0x1570, 0x15B7, 0x15B8, 0x15B9, 0x15D7, 0x15D8, 0x15E3, 0x15D6, // I219 (1 a 5)
+    0x15BD, 0x15BE, 0x15BB, 0x15BC, 0x15DF, 0x15E0, 0x15E1, 0x15E2, // I219 (6 a 9)
+    0x0D4E, 0x0D4F, 0x0D4C, 0x0D4D, 0x0D53, 0x0D55, // I219 (10 a 12)
+    0x15FB, 0x15FC, 0x15F9, 0x15FA, 0x15F4, 0x15F5, // I219 (13 a 15)
+    0x1A1E, 0x1A1F, 0x1A1C, 0x1A1D, // I219 (16 e 17)
+    0x550A, 0x550B, 0x550C, 0x550D, 0x550E, 0x550F, 0x5510, 0x5511, // I219 (18 a 21)
+    0x0DC5, 0x0DC6, 0x0DC7, 0x0DC8, // I219 (22 e 23)
+];
 
 const CTRL: usize = 0x0000;
 const EERD: usize = 0x0014;
@@ -63,7 +89,21 @@ const TAMANHO_PEDACO: usize = 2048;
 const PAGINAS_PEDACOS: usize = DESCRITORES * TAMANHO_PEDACO / 4096;
 
 pub fn reconhece(funcao: &Funcao) -> bool {
-    funcao.fabricante == FABRICANTE_INTEL && MODELOS.contains(&funcao.id)
+    funcao.fabricante == FABRICANTE_INTEL
+        && (MODELOS.contains(&funcao.id)
+            || MODELOS_82574.contains(&funcao.id)
+            || MODELOS_CHIPSET.contains(&funcao.id))
+}
+
+/// O nome da placa, para o aviso do boot.
+pub fn nome(funcao: &Funcao) -> &'static str {
+    if MODELOS_82574.contains(&funcao.id) {
+        "Intel 82574"
+    } else if MODELOS_CHIPSET.contains(&funcao.id) {
+        "Intel do chipset (I219 e parecidas)"
+    } else {
+        "Intel PRO/1000"
+    }
 }
 
 pub struct PlacaE1000 {
@@ -75,6 +115,8 @@ pub struct PlacaE1000 {
     pedacos_manda: u64,
     proximo_recebe: usize,
     proximo_manda: usize,
+    /// Placa do chipset: sem reinício e sem a EEPROM.
+    chipset: bool,
 }
 
 pub fn ligar(funcao: &Funcao) -> Result<Box<dyn Placa>, &'static str> {
@@ -96,6 +138,7 @@ pub fn ligar(funcao: &Funcao) -> Result<Box<dyn Placa>, &'static str> {
         pedacos_manda,
         proximo_recebe: 0,
         proximo_manda: 0,
+        chipset: MODELOS_CHIPSET.contains(&funcao.id),
     };
     placa.iniciar()?;
     Ok(Box::new(placa))
@@ -120,21 +163,34 @@ impl PlacaE1000 {
 
     fn iniciar(&mut self) -> Result<(), &'static str> {
         self.escrever(IMC, u32::MAX);
-        self.escrever(CTRL, self.ler(CTRL) | CTRL_RST);
-        let mut pronta = false;
-        for _ in 0..10_000_000u64 {
-            if self.ler(CTRL) & CTRL_RST == 0 {
-                pronta = true;
-                break;
+        if self.chipset {
+            // Sem reinício: só para de receber e de mandar antes de trocar
+            // os anéis.
+            self.escrever(RCTL, 0);
+            self.escrever(TCTL, 0);
+            for _ in 0..1_000_000 {
+                core::hint::spin_loop();
             }
-            core::hint::spin_loop();
-        }
-        if !pronta {
-            return Err("a placa não voltou do reinício");
+        } else {
+            self.escrever(CTRL, self.ler(CTRL) | CTRL_RST);
+            let mut pronta = false;
+            for _ in 0..10_000_000u64 {
+                if self.ler(CTRL) & CTRL_RST == 0 {
+                    pronta = true;
+                    break;
+                }
+                core::hint::spin_loop();
+            }
+            if !pronta {
+                return Err("a placa não voltou do reinício");
+            }
         }
         self.escrever(IMC, u32::MAX);
         self.escrever(CTRL, self.ler(CTRL) | CTRL_SLU | CTRL_ASDE);
         self.mac = self.ler_mac();
+        if self.mac == [0; 6] {
+            return Err("a placa não tem o endereço MAC");
+        }
         for i in 0..128 {
             self.escrever(MTA + 4 * i, 0);
         }
@@ -181,6 +237,11 @@ impl PlacaE1000 {
             let b = baixo.to_le_bytes();
             let a = alto.to_le_bytes();
             return [b[0], b[1], b[2], b[3], a[0], a[1]];
+        }
+        if self.chipset {
+            // A memória das placas do chipset é o flash da placa-mãe, que o
+            // firmware lê: sem o MAC no registro, não há o que fazer.
+            return [0; 6];
         }
         let mut mac = [0u8; 6];
         for palavra in 0..3 {
