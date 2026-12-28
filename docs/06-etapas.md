@@ -238,7 +238,7 @@ O modelo de área de trabalho da ZinidTech para o `vitral`, aprovado pelo Rayan 
 - Parte 1, antes da Etapa 13: o trilho com as colunas nos quatro tamanhos fixos (1/3, 1/2, 2/3 e tela inteira), as ilhas empilhadas, as zonas de encaixe ao arrastar, a pinça trocando entre os tamanhos e os atalhos com Super.
 - Parte 2, antes da Etapa 13: a camada flutuante e os diálogos presos à janela (tipo de janela nas mensagens da `libtela`), as animações no nível leve, com "Reduzir movimento" desde o começo, e a busca única.
 - Parte 3: as notificações, a área de transferência e o arrastar entre ilhas. Como o Arquipélago (Etapa 18) também usa a área de transferência e as notificações, essa parte pode ir para depois da 13 se o PinePhone apertar.
-- Quando a `zinidtech-desenho` 0.2 estiver pronta: o texto TrueType, os cantos e as sombras suavizados.
+- Quando a `zinidtech-desenho` 0.2 estiver pronta: o texto TrueType, os cantos e as sombras suavizados, e o pacote `fontes`, com fontes abertas de licença OFL (Inter na interface, Noto para as outras línguas e JetBrains Mono no Terminal), a licença de cada uma no pacote e numa tela de licenças ([documento 22](22-fontes.md)). A `font8x8` fica como fonte de emergência do núcleo.
 - Na Etapa 19: o nível cheio, com escala suave, desfoque e 120 Hz pela GPU.
 - A árvore de acessibilidade da `libtela`, para o leitor de tela, não depende de hardware e entra assim que o trilho estiver estável.
 - **Marco:** no QEMU, três apps abrem lado a lado no trilho sem nenhum redimensionamento à mão, uma janela vai de uma ilha para outra pelo teclado, pelo mouse e pelo toque, e o teste confere as posições das colunas pelo registro do `vitral`.
