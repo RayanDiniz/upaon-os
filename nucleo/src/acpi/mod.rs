@@ -37,6 +37,13 @@ pub struct Energia {
     /// Porta e valor para pedir ao firmware que entre no modo ACPI.
     pub smi_comando: u16,
     pub acpi_ligar: u8,
+    /// Porta do registro de eventos PM1a e o tamanho do bloco: a primeira
+    /// metade é a dos avisos, a segunda a das habilitações (Etapa 12: o
+    /// botão de energia).
+    pub pm1a_evento: u16,
+    pub pm1_evento_tamanho: u8,
+    /// O botão de energia é o fixo do ACPI (não um método do AML).
+    pub botao_fixo: bool,
 }
 
 pub struct Tabelas {
@@ -227,6 +234,7 @@ fn porta_gas(t: &Bytes, posicao: usize) -> Option<u16> {
 
 fn ler_fadt(t: Bytes, para_virtual: &impl Fn(u64) -> *const u8) -> Energia {
     const REINICIO_SUPORTADO: u32 = 1 << 10;
+    const BOTAO_POR_METODO: u32 = 1 << 4;
     let porta = |i| {
         t.u32(i)
             .filter(|&p| p != 0 && p <= 0xFFFF)
@@ -255,6 +263,9 @@ fn ler_fadt(t: Bytes, para_virtual: &impl Fn(u64) -> *const u8) -> Energia {
         reinicio,
         smi_comando: porta(48).unwrap_or(0),
         acpi_ligar: t.u8(52).unwrap_or(0),
+        pm1a_evento: porta(56).or_else(|| porta_gas(&t, 148)).unwrap_or(0),
+        pm1_evento_tamanho: t.u8(88).unwrap_or(0),
+        botao_fixo: bandeiras & BOTAO_POR_METODO == 0,
     }
 }
 

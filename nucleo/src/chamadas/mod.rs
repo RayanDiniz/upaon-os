@@ -72,7 +72,9 @@ pub fn tratar(numero: usize, argumentos: [u64; 6]) -> isize {
             .and_then(|c| arquivos::remover(&c))
             .map(|_| 0),
         chamada::RENOMEAR => renomear(a, b as usize, c, d as usize),
-        chamada::CRIAR_PROCESSO => criar_processo(a, b as usize, c, d as usize, e),
+        chamada::CRIAR_PROCESSO => ler_descritores(e)
+            .and_then(|numeros| criar_processo(a, b as usize, c, d as usize, numeros, None)),
+        chamada::CRIAR_COMO => criar_como(a, b as usize, c, d as usize, e),
         chamada::ESPERAR => esperar(a as proc::Pid, b, c != 0),
         chamada::MATAR => matar(a as proc::Pid),
         chamada::CRIAR_CANAL => criar_canal(a),
@@ -289,12 +291,65 @@ fn renomear(de: u64, tamanho_de: usize, para: u64, tamanho_para: usize) -> Respo
     Ok(0)
 }
 
+/// Os três descritores de `criar_processo` (-1 = o mesmo número deste
+/// processo; sem a lista, todos -1).
+fn ler_descritores(descritores: u64) -> Result<[i64; 3], isize> {
+    let mut numeros = [-1i64; 3];
+    if descritores != 0 {
+        let mut bytes = [0u8; 24];
+        ler_bytes(descritores, &mut bytes)?;
+        for (i, numero) in numeros.iter_mut().enumerate() {
+            *numero = i64::from_le_bytes(bytes[i * 8..i * 8 + 8].try_into().expect("8 bytes"));
+        }
+    }
+    Ok(numeros)
+}
+
+/// `criar_como`: só a raiz roda um programa com outro usuário.
+fn criar_como(
+    endereco: u64,
+    tamanho: usize,
+    argumentos: u64,
+    tamanho_argumentos: usize,
+    pedido: u64,
+) -> Resposta {
+    if !proc::credenciais().raiz() {
+        return Err(erro::SEM_PERMISSAO);
+    }
+    let mut bytes = [0u8; core::mem::size_of::<upaon_abi::PedidoCriar>()];
+    ler_bytes(pedido, &mut bytes)?;
+    // SEGURANÇA: `PedidoCriar` é `repr(C)` só com inteiros; qualquer
+    // sequência de bytes é um valor válido.
+    let pedido: upaon_abi::PedidoCriar =
+        unsafe { core::ptr::read_unaligned(bytes.as_ptr() as *const _) };
+    let quantos = pedido.quantos_grupos as usize;
+    if quantos > upaon_abi::usuario::MAXIMO_GRUPOS {
+        return Err(erro::ARGUMENTO_INVALIDO);
+    }
+    let credenciais = proc::Credenciais {
+        uid: pedido.uid,
+        efetivo: pedido.uid,
+        gid: pedido.gid,
+        grupos: pedido.grupos,
+        quantos_grupos: quantos,
+    };
+    criar_processo(
+        endereco,
+        tamanho,
+        argumentos,
+        tamanho_argumentos,
+        pedido.descritores,
+        Some(credenciais),
+    )
+}
+
 fn criar_processo(
     endereco: u64,
     tamanho: usize,
     argumentos: u64,
     tamanho_argumentos: usize,
-    descritores: u64,
+    numeros: [i64; 3],
+    como: Option<proc::Credenciais>,
 ) -> Resposta {
     let caminho = caminho_do_programa(endereco, tamanho)?;
     if tamanho_argumentos > MAXIMO_ARGUMENTOS {
@@ -308,14 +363,6 @@ fn criar_processo(
         args.push(0);
     }
     // Entrada, saída e erros do processo novo.
-    let mut numeros = [-1i64; 3];
-    if descritores != 0 {
-        let mut bytes = [0u8; 24];
-        ler_bytes(descritores, &mut bytes)?;
-        for (i, numero) in numeros.iter_mut().enumerate() {
-            *numero = i64::from_le_bytes(bytes[i * 8..i * 8 + 8].try_into().expect("8 bytes"));
-        }
-    }
     let mut herdados: [Option<arquivos::Descritor>; 3] = [None, None, None];
     for (i, numero) in numeros.iter().enumerate() {
         herdados[i] = if *numero < 0 {
@@ -325,7 +372,7 @@ fn criar_processo(
         };
     }
     let (programa, meta) = arquivos::ler_programa(&caminho)?;
-    let mut credenciais = proc::credenciais();
+    let mut credenciais = como.unwrap_or_else(proc::credenciais);
     // Um programa da raiz marcado com `COMO_DONO` (o `elevar`) roda com o
     // usuário efetivo raiz; o `uid` continua o de quem chamou.
     if meta.modo & upaon_abi::permissao::COMO_DONO != 0 && meta.dono == 0 {

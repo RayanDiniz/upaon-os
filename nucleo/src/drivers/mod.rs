@@ -3,10 +3,11 @@
 //! entropia virtio (Etapa 9), a placa de vídeo, o teclado e o toque
 //! virtio (Etapa 10) e, para os PCs e o VirtualBox, os discos SATA (AHCI)
 //! e NVMe, a placa de rede Intel PRO/1000 e o USB (xHCI) com teclados,
-//! mouses e telas de toque (Etapa 11).
+//! mouses e telas de toque (Etapa 11). O som pelo Intel HDA (Etapa 12).
 
 mod ahci;
 mod e1000;
+pub mod hda;
 pub mod hid;
 mod nvme;
 pub mod pci;
@@ -18,10 +19,24 @@ mod virtio_net;
 pub mod virtio_rng;
 mod xhci;
 
-/// A cada tique do relógio: os eventos do teclado e do toque.
+/// A cada tique do relógio: os eventos do teclado e do toque, e o anel do
+/// som.
 pub fn sondar_entrada() {
     virtio_input::sondar();
     xhci::sondar();
+    hda::sondar();
+    if crate::arq::botao_de_energia() {
+        BOTAO_DE_ENERGIA.store(true, core::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// O botão de energia foi apertado: o núcleo ocioso roda o `desligar`.
+static BOTAO_DE_ENERGIA: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+
+/// Diz se o botão de energia foi apertado (uma vez só).
+pub fn botao_de_energia_apertado() -> bool {
+    BOTAO_DE_ENERGIA.swap(false, core::sync::atomic::Ordering::Relaxed)
 }
 
 /// Procura os dispositivos e liga os que o Upaon conhece.
@@ -57,6 +72,12 @@ pub fn iniciar() {
                     }
                 }
                 Err(e) => crate::logln!("Aviso: o controlador SATA em {funcao} não ligou: {e}"),
+            }
+        }
+        if hda::reconhece(&funcao) {
+            match hda::ligar(&funcao) {
+                Ok(texto) => crate::logln!("Som: {texto}"),
+                Err(e) => crate::logln!("Aviso: o controlador de som em {funcao} não ligou: {e}"),
             }
         }
         if virtio_rng::reconhece(&funcao) {

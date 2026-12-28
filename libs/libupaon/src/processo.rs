@@ -33,6 +33,44 @@ pub fn criar(caminho: &str, argumentos: &[&str], descritores: [i64; 3]) -> Resul
     .map(|pid| pid as u32)
 }
 
+/// Como `criar`, mas o processo novo roda com o usuário `uid`, o grupo
+/// `gid` e os grupos extras. Só para a raiz.
+pub fn criar_como(
+    caminho: &str,
+    argumentos: &[&str],
+    descritores: [i64; 3],
+    uid: u32,
+    gid: u32,
+    grupos: &[u32],
+) -> Result<u32, Erro> {
+    let mut juntos = Vec::new();
+    for argumento in argumentos {
+        juntos.extend_from_slice(argumento.as_bytes());
+        juntos.push(0);
+    }
+    let mut pedido = upaon_abi::PedidoCriar {
+        descritores,
+        uid,
+        gid,
+        ..Default::default()
+    };
+    let quantos = grupos.len().min(pedido.grupos.len());
+    pedido.grupos[..quantos].copy_from_slice(&grupos[..quantos]);
+    pedido.quantos_grupos = quantos as u32;
+    // SEGURANÇA: o núcleo só lê o caminho, os argumentos e o pedido.
+    resultado(unsafe {
+        bruto::chamada5(
+            chamada::CRIAR_COMO,
+            caminho.as_ptr() as usize,
+            caminho.len(),
+            juntos.as_ptr() as usize,
+            juntos.len(),
+            &pedido as *const upaon_abi::PedidoCriar as usize,
+        )
+    })
+    .map(|pid| pid as u32)
+}
+
 /// Espera um filho terminar (`pid` 0 = qualquer um). Devolve o pid e o
 /// código de saída. Com `sem_bloquear`, devolve `None` se nenhum terminou.
 pub fn esperar(pid: u32, sem_bloquear: bool) -> Result<Option<(u32, i64)>, Erro> {

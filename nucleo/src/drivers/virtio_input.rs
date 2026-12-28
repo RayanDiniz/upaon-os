@@ -38,7 +38,8 @@ struct Dispositivo {
     /// Os espaços dos eventos, um atrás do outro numa página.
     pagina: u64,
     /// Mínimo e máximo de cada eixo absoluto (X e Y).
-    faixas: [(i32, i32); 2],
+    /// A faixa dos eixos X, Y, X do dedo e Y do dedo.
+    faixas: [(i32, i32); 4],
     _transporte: Transporte,
 }
 
@@ -57,6 +58,14 @@ fn ler_config(transporte: &Transporte, selecao: u8, subselecao: u8) -> Vec<u8> {
     }
 }
 
+/// Os eixos de posição, levados para de 0 a `MAXIMO_ABSOLUTO`.
+const EIXOS: [u16; 4] = [
+    evento::EIXO_X,
+    evento::EIXO_Y,
+    evento::DEDO_X,
+    evento::DEDO_Y,
+];
+
 /// Liga o dispositivo. Devolve o nome que ele informa.
 pub fn ligar(funcao: &Funcao) -> Result<alloc::string::String, &'static str> {
     let transporte = Transporte::novo(funcao)?;
@@ -65,9 +74,9 @@ pub fn ligar(funcao: &Funcao) -> Result<alloc::string::String, &'static str> {
     let nome = alloc::string::String::from_utf8_lossy(&ler_config(&transporte, CFG_NOME, 0))
         .trim_end_matches(['\0', ' '])
         .into();
-    let mut faixas = [(0, evento::MAXIMO_ABSOLUTO); 2];
-    for (eixo, faixa) in faixas.iter_mut().enumerate() {
-        let info = ler_config(&transporte, CFG_INFO_ABSOLUTO, eixo as u8);
+    let mut faixas = [(0, evento::MAXIMO_ABSOLUTO); 4];
+    for (eixo, faixa) in EIXOS.iter().zip(faixas.iter_mut()) {
+        let info = ler_config(&transporte, CFG_INFO_ABSOLUTO, *eixo as u8);
         if info.len() >= 8 {
             let minimo = i32::from_le_bytes(info[0..4].try_into().unwrap());
             let maximo = i32::from_le_bytes(info[4..8].try_into().unwrap());
@@ -127,8 +136,11 @@ pub fn sondar() {
                     codigo: u16::from_le_bytes([bytes[2], bytes[3]]),
                     valor: i32::from_le_bytes(bytes[4..8].try_into().unwrap()),
                 };
-                if e.tipo == evento::ABSOLUTO && (e.codigo as usize) < 2 {
-                    let (minimo, maximo) = d.faixas[e.codigo as usize];
+                let eixo = EIXOS.iter().position(|&c| c == e.codigo);
+                if e.tipo == evento::ABSOLUTO
+                    && let Some(eixo) = eixo
+                {
+                    let (minimo, maximo) = d.faixas[eixo];
                     let v = (e.valor.clamp(minimo, maximo) - minimo) as i64;
                     e.valor =
                         (v * evento::MAXIMO_ABSOLUTO as i64 / (maximo - minimo) as i64) as i32;

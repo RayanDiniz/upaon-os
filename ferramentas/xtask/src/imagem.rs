@@ -102,26 +102,47 @@ fn particao_efi(
         ("boot/limine/limine.conf", conf_limine.as_bytes().to_vec()),
     ];
     arquivos.extend(boot.iter().map(|(c, d)| (c.as_str(), d.clone())));
-    let instalacao = instalacao(arq, &arquivos)?;
-    arquivos.push(("boot/instalacao.tar", instalacao));
-    crate::fat::criar(&arquivos)
+    let (lista, repositorio) = instalacao(arq, &arquivos)?;
+    arquivos.push(("boot/instalacao.lista", lista));
+    arquivos.push(("boot/instalacao/arranque.toml", configuracao("upaon")));
+    arquivos.push(("boot/instalacao/repositorio.tar", repositorio));
+    let efi = crate::fat::criar(&arquivos)?;
+    // O catálogo El Torito guarda o tamanho da partição em setores de 512
+    // bytes, num número de 16 bits. Passou disso, o firmware do VirtualBox
+    // (e o de muitos PCs) não acha a partição no CD.
+    if efi.len() > MAXIMO_EL_TORITO {
+        return Err(format!(
+            "a partição de boot ficou com {} KiB; o CD só aceita até {} KiB",
+            efi.len() / 1024,
+            MAXIMO_EL_TORITO / 1024
+        ));
+    }
+    Ok(efi)
 }
 
-/// O `tar` que o instalador grava no disco (Etapa 11): `esp/` com os
-/// arquivos da partição de boot (menos ele mesmo, e com o boot normal como
-/// padrão) e `repositorio/` com o repositório local de pacotes, que o
-/// `farol` do sistema instalado usa no primeiro boot.
-fn instalacao(arq: Arq, esp: &[(&str, Vec<u8>)]) -> Result<Vec<u8>, String> {
+/// O maior tamanho da partição de boot que o catálogo El Torito descreve:
+/// 65535 setores de 512 bytes.
+pub const MAXIMO_EL_TORITO: usize = 65535 * 512;
+
+/// O que o instalador grava no disco (Etapa 11). O gerenciador de boot
+/// monta o `tar` na memória (ver `boot/arranque/src/instalacao.rs`), para a
+/// partição de boot não guardar duas cópias do núcleo e do initrd. Devolve
+/// a lista (`esp/<caminho> <caminho na partição>`, com todos os arquivos da
+/// partição e o boot normal como padrão) e o `tar` com `repositorio/`, o
+/// repositório local de pacotes que o `farol` do sistema instalado usa no
+/// primeiro boot.
+fn instalacao(arq: Arq, esp: &[(&str, Vec<u8>)]) -> Result<(Vec<u8>, Vec<u8>), String> {
     use crate::tar::Entrada;
-    let mut entradas = Vec::new();
-    for (caminho, dados) in esp {
-        let dados = if *caminho == "boot/arranque.toml" {
-            configuracao("upaon")
+    let mut lista = String::new();
+    for (caminho, _) in esp {
+        let origem = if *caminho == "boot/arranque.toml" {
+            "boot/instalacao/arranque.toml"
         } else {
-            dados.clone()
+            caminho
         };
-        entradas.push(Entrada::Arquivo(format!("esp/{caminho}"), dados, 0o644));
+        lista.push_str(&format!("esp/{caminho} {origem}\n"));
     }
+    let mut entradas = Vec::new();
     let pasta = caminhos::saida().join("pacotes").join(arq.to_string());
     let mut nomes: Vec<_> = fs::read_dir(&pasta)
         .map_err(|e| format!("lendo {}: {e}", pasta.display()))?
@@ -138,7 +159,7 @@ fn instalacao(arq: Arq, esp: &[(&str, Vec<u8>)]) -> Result<Vec<u8>, String> {
             0o644,
         ));
     }
-    crate::tar::montar(&entradas)
+    Ok((lista.into_bytes(), crate::tar::montar(&entradas)?))
 }
 
 /// Compila tudo e gera a imagem. Devolve o caminho da `upaon-<arq>.iso`.

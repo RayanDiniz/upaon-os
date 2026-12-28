@@ -13,3 +13,4 @@ bench = false
 [dependencies]
 libupaon = { path = "../../libs/libupaon" }
 libtela = { path = "../../libs/libtela" }
+libcontas = { path = "../../libs/libcontas", features = ["senhas"] }

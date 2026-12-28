@@ -1,0 +1,14 @@
+[package]
+name = "som"
+description = "Som do Upaon: mostra a saída de som, toca um tom de teste e arquivos WAV"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "som"
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../../libs/libupaon" }

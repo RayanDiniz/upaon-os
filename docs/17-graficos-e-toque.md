@@ -116,11 +116,11 @@ O `cargo xtask testar` tem uma partida nova, a 2b, nas duas arquiteturas. Ela co
 4. Com as setas e o Enter, e o `=` do teclado, ela escreve `8×7 = 56`.
 5. Esc fecha a calculadora, o `vitral` termina, e numa captura a abertura do console voltou para a tela.
 
-Para ver na mão: `cargo xtask rodar`, entre com `upaon` e rode `elevar vitral calculadora`. Esc fecha.
+Para ver na mão: `cargo xtask rodar` e entre com `upaon` na tela de entrada. Desde a Etapa 12, a partida 2b testa a área de trabalho: ver o [documento 19](19-area-de-trabalho.md#196-testes).
 
 ## 17.6 Ficou para depois
 
-- O `vitral` rodar como um serviço do `farol`, sem o `elevar`, e cada app com o usuário dele: vem com a área de trabalho (Etapa 12) e as permissões dos apps (Etapa 15). Hoje os apps rodam com o usuário do `vitral`.
+- O `vitral` rodar como um serviço do `farol`, sem o `elevar`, e cada app com o usuário dele: feito na Etapa 12 (parte 2), com os apps rodando com a conta de quem entrou. As permissões de cada app vêm na Etapa 15.
 - Vários dedos, gestos e a rolagem do mouse.
 - O layout ABNT2 (o `ç` e os acentos no teclado).
 - O cursor do mouse desenhado pelo `vitral`.

@@ -9,8 +9,10 @@ use fatfs::{FatType, FileSystem, FormatVolumeOptions, FsOptions};
 /// Monta uma imagem FAT com os `arquivos` (caminho com `/`, conteúdo).
 pub fn criar(arquivos: &[(&str, Vec<u8>)]) -> Result<Vec<u8>, String> {
     let total: usize = arquivos.iter().map(|(_, d)| d.len()).sum();
-    // Folga para as tabelas e as pastas; no mínimo 32 MiB (FAT16).
-    let mib = (total * 5 / 4 / (1024 * 1024) + 8).max(32);
+    // Folga para as tabelas e as pastas; no mínimo 16 MiB (FAT16). A
+    // partição tem que ficar abaixo de 32 MiB para o CD (ver
+    // `imagem::MAXIMO_EL_TORITO`), então a folga é pequena.
+    let mib = (total * 9 / 8 / (1024 * 1024) + 3).max(16);
     let mut imagem = Cursor::new(vec![0u8; mib * 1024 * 1024]);
     fatfs::format_volume(
         &mut imagem,

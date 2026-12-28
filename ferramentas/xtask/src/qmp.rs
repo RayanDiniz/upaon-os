@@ -117,6 +117,90 @@ impl Qmp {
         Ok(())
     }
 
+    /// Manda eventos da tela de vários dedos (`mtt`): cada um é (tipo, dedo,
+    /// número do dedo, eixo, valor), como o QMP pede.
+    fn dedos(&mut self, eventos: &[(&str, i32, i32, &str, i32)]) -> Result<(), String> {
+        let lista: Vec<String> = eventos
+            .iter()
+            .map(|(tipo, dedo, numero, eixo, valor)| {
+                format!(
+                    r#"{{"type":"mtt","data":{{"type":"{tipo}","slot":{dedo},"tracking-id":{numero},"axis":"{eixo}","value":{valor}}}}}"#
+                )
+            })
+            .collect();
+        self.executar(&format!(
+            r#"{{"execute":"input-send-event","arguments":{{"events":[{}]}}}}"#,
+            lista.join(",")
+        ))?;
+        Ok(())
+    }
+
+    /// Um toque de um dedo só na tela de vários dedos.
+    pub fn tocar_com_dedo(
+        &mut self,
+        x: i32,
+        y: i32,
+        largura: i32,
+        altura: i32,
+    ) -> Result<(), String> {
+        let (vx, vy) = absoluto(x, y, largura, altura);
+        self.dedos(&[
+            ("begin", 0, 1, "x", 0),
+            ("data", 0, 1, "x", vx),
+            ("data", 0, 1, "y", vy),
+        ])?;
+        std::thread::sleep(Duration::from_millis(60));
+        self.dedos(&[("end", 0, -1, "x", 0)])?;
+        std::thread::sleep(Duration::from_millis(250));
+        Ok(())
+    }
+
+    /// Uma pinça: dois dedos na horizontal, com o meio em `centro`, vão da
+    /// distância `de` até `para`, em passos de 10 pontos.
+    pub fn pincar(
+        &mut self,
+        centro: (i32, i32),
+        de: i32,
+        para: i32,
+        largura: i32,
+        altura: i32,
+    ) -> Result<(), String> {
+        let dedos = |d: i32| {
+            let a = absoluto(centro.0 - d / 2, centro.1, largura, altura);
+            let b = absoluto(centro.0 + d / 2, centro.1, largura, altura);
+            (a, b)
+        };
+        let ((ax, ay), (bx, by)) = dedos(de);
+        self.dedos(&[
+            ("begin", 0, 1, "x", 0),
+            ("data", 0, 1, "x", ax),
+            ("data", 0, 1, "y", ay),
+            ("begin", 1, 2, "x", 0),
+            ("data", 1, 2, "x", bx),
+            ("data", 1, 2, "y", by),
+        ])?;
+        let passo = if para < de { -10 } else { 10 };
+        let mut d = de;
+        while d != para {
+            d = if (para - d).abs() < 10 {
+                para
+            } else {
+                d + passo
+            };
+            let ((ax, _), (bx, _)) = dedos(d);
+            self.dedos(&[
+                ("update", 0, 1, "x", 0),
+                ("data", 0, 1, "x", ax),
+                ("update", 1, 2, "x", 0),
+                ("data", 1, 2, "x", bx),
+            ])?;
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        self.dedos(&[("end", 0, -1, "x", 0), ("end", 1, -1, "x", 0)])?;
+        std::thread::sleep(Duration::from_millis(300));
+        Ok(())
+    }
+
     /// Aperta as teclas juntas e solta na ordem contrária (um atalho, como
     /// `["alt", "f4"]`).
     pub fn atalho(&mut self, teclas: &[&str]) -> Result<(), String> {
@@ -265,4 +349,11 @@ impl Captura {
             ))
         }
     }
+}
+
+/// Um ponto da tela nos valores do QMP para posição absoluta (0 a 32767).
+fn absoluto(x: i32, y: i32, largura: i32, altura: i32) -> (i32, i32) {
+    let vx = ((x as f64 + 0.5) * 32768.0 / largura as f64) as i32;
+    let vy = ((y as f64 + 0.5) * 32768.0 / altura as f64) as i32;
+    (vx, vy)
 }

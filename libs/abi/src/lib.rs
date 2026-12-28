@@ -190,6 +190,23 @@ pub mod chamada {
     /// para a memória livre quando ninguém mais a usa. Etapa 12: as janelas
     /// que mudam de tamanho trocam de memória.
     pub const DESMAPEAR: usize = 46;
+    /// `criar_como(caminho, tamanho_caminho, argumentos, tamanho, pedido)`:
+    /// como `criar_processo`, mas o processo novo roda com o usuário de
+    /// `pedido` (um `PedidoCriar`). Só a raiz. Etapa 12: a área de trabalho
+    /// roda os apps com a conta de quem entrou.
+    pub const CRIAR_COMO: usize = 47;
+}
+
+/// O que `criar_como` lê: os descritores (como em `criar_processo`) e o
+/// usuário do processo novo.
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+pub struct PedidoCriar {
+    pub descritores: [i64; 3],
+    pub uid: u32,
+    pub gid: u32,
+    pub quantos_grupos: u32,
+    pub grupos: [u32; usuario::MAXIMO_GRUPOS],
 }
 
 /// O que `abrir_tela` escreve.
@@ -238,6 +255,12 @@ pub mod evento {
     /// O botão do toque ou do mouse (`BTN_LEFT` e `BTN_TOUCH`).
     pub const BOTAO_ESQUERDO: u16 = 0x110;
     pub const BOTAO_TOQUE: u16 = 0x14a;
+    /// O toque com vários dedos (Etapa 12): qual dedo os próximos eventos
+    /// descrevem, o número do dedo (-1 = saiu) e a posição dele.
+    pub const DEDO: u16 = 0x2f;
+    pub const DEDO_X: u16 = 0x35;
+    pub const DEDO_Y: u16 = 0x36;
+    pub const DEDO_NUMERO: u16 = 0x39;
     /// O núcleo leva toda posição para de 0 a este valor.
     pub const MAXIMO_ABSOLUTO: i32 = 32767;
 }

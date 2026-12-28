@@ -148,11 +148,16 @@ verdade (o PinePhone, Etapa 13), onde entram o PSCI e os outros núcleos.
 
 ### O instalador (`sistema/instalar`, `libs/libformatar`)
 
-A imagem traz, na partição de boot, o `boot/instalacao.tar`: uma cópia da
-própria partição de boot (o gerenciador de boot, o núcleo, o initrd e as
-assinaturas) e o repositório local de pacotes. Ligando pela imagem, o
-gerenciador de boot entrega esse `tar` ao núcleo junto com o initrd, e ele
-aparece em `/info/instalacao`. Assim o instalador funciona mesmo quando o
+Ligando pela imagem, o gerenciador de boot monta na memória um `tar` com
+uma cópia da própria partição de boot (o gerenciador de boot, o núcleo, o
+initrd e as assinaturas) e o repositório local de pacotes, e entrega esse
+`tar` ao núcleo junto com o initrd. Ele aparece em `/info/instalacao`. A
+partição de boot só guarda a lista dos arquivos (`boot/instalacao.lista`)
+e o repositório (`boot/instalacao/repositorio.tar`), sem uma segunda cópia
+do núcleo e do initrd: no CD, o firmware só lê a partição de boot até
+32 MiB (o catálogo El Torito guarda o tamanho num número de 16 bits), e o
+do VirtualBox não liga se ela passar disso. O `cargo xtask compilar` para
+com erro se a partição crescer além do limite. Assim o instalador funciona mesmo quando o
 núcleo não lê o lugar de onde a imagem veio (o CD do VirtualBox, um
 pendrive USB).
 
@@ -232,39 +237,46 @@ Em **Configurações** da máquina:
   marcado e, se aparecer,
   **Habilitar Secure Boot** desmarcado (o gerenciador de boot do Upaon é
   assinado com a chave do Upaon, não com a da Microsoft).
-- **Tela**: a controladora **VMSVGA**, que já vem escolhida, serve.
+- **Armazenamento**: com o tipo **Other**, o VirtualBox cria a máquina
+  com a controladora **IDE**, e o Upaon ainda não tem driver de IDE: ele
+  liga pelo CD, mas não enxerga o disco para instalar. Clique no ícone de
+  adicionar controladora, escolha **SATA (AHCI)** e arraste para ela o
+  disco (`Upaon.vdi`) e o leitor de CD com a ISO. Depois remova a
+  controladora IDE, que ficou vazia.
+- **Tela**: escolha a controladora **VMSVGA** (o tipo **Other** vem com a
+  VBoxVGA).
 - **Rede**: o **Adaptador 1** em **NAT**, com o tipo **Intel PRO/1000 MT
-  Desktop**, que já vem escolhido. A **Rede Paravirtualizada (virtio-net)**
-  também funciona.
+  Desktop** (o tipo **Other** vem com a PCnet-FAST III, que o Upaon não
+  conhece). A **Rede Paravirtualizada (virtio-net)** também funciona.
 - **USB**: marque **Habilitar controladora USB** e escolha **Controladora
   USB 3.0 (xHCI)**. O tablet USB precisa dela; as controladoras 1.1 e 2.0
   o Upaon ainda não conhece.
-- **Áudio**: pode ficar como está; o Upaon ainda não usa.
+- **Áudio**: marque **Habilitar áudio** e, em **Controlador de áudio**, escolha **Intel HD Audio** (o Upaon não conhece o ICH AC97). No Upaon, `som teste` toca um tom.
 
 ### Ligar
 
 1. **Iniciar**. Aparece o menu do gerenciador de boot, com a marca da
    ZinidTech, e o Upaon liga sozinho em **Upaon, da imagem de boot**.
-2. Entre com o usuário `upaon` e a senha `upaon`.
-3. Para abrir a área de trabalho com a calculadora: `elevar vitral
-   calculadora` e a senha `upaon` de novo.
+2. Na tela de entrada, use o usuário `upaon` e a senha `upaon`.
+3. O botão **Upaon.** da barra de baixo abre o menu, com a Calculadora e
+   o Terminal.
 4. Com o tablet USB, a seta aparece onde o mouse estiver. Com o mouse
    PS/2, clique dentro da janela para o VirtualBox entregar o mouse ao
    Upaon (a seta aparece no meio da tela), e a tecla **Host** (o Ctrl da
    direita, no Windows) solta o mouse de volta para o seu computador.
-5. O botão **Upaon.** da barra de baixo abre o menu, com o Terminal.
-   As janelas se movem pela barra de título e mudam de tamanho pelo
+5. As janelas se movem pela barra de título e mudam de tamanho pelo
    canto (detalhes no [documento 19](19-area-de-trabalho.md)). **Sair**,
-   no menu, volta ao terminal. `desligar` desliga a máquina.
+   no menu, volta à tela de entrada, e **Desligar** desliga a máquina.
 
 ### Instalar no disco
 
-1. Com a máquina ligada pela imagem, entre com `upaon` e a senha `upaon`.
+1. Com a máquina ligada pela imagem, entre com `upaon` e a senha `upaon`
+   e abra o **Terminal** pelo menu.
 2. `instalar` lista os discos. O disco virtual do VirtualBox aparece como
    `disco0`.
 3. `elevar instalar disco0`, a senha `upaon` e, quando ele pedir, digite
    `apagar disco0`. Leva menos de um minuto.
-4. `desligar`. Em **Configurações > Armazenamento**, clique na imagem
+4. **Desligar**, no menu. Em **Configurações > Armazenamento**, clique na imagem
    (`upaon-desktop-x86_64.iso`) e, no ícone do disco à direita, escolha
    **Remover disco da unidade virtual**.
 5. **Iniciar** de novo: o Upaon liga pelo disco. No primeiro boot, ele
@@ -297,7 +309,16 @@ já ajuda a achar o problema.
 - **Controladoras USB 1.1 e 2.0** do VirtualBox: só a 3.0 (xHCI).
 - **Mudar a resolução** e as **Guest Additions** do VirtualBox: não fazem
   parte da Etapa 11.
-- **Som**: Etapa 12.
+- **Som**: desde a Etapa 12, pelo Intel HD Audio ([documento 20](20-som.md)).
+- **Bateria, tampa e brilho do notebook**: precisam de um leitor do AML do
+  ACPI, que ainda não existe.
+
+O **botão de energia** funciona desde a Etapa 12 (parte 5): no VirtualBox,
+**Máquina > Desligar por ACPI** (ou o botão de desligar do próprio PC)
+desliga o Upaon como o comando `desligar`, guardando o que estava no disco.
+É o botão fixo do ACPI: o núcleo liga o aviso dele nos registros PM1 do
+FADT e olha a cada tique; quando o botão é apertado, o núcleo roda o
+`desligar`. No ARM, o botão vem com o PinePhone (Etapa 13).
 
 ## 18.4 Num pendrive
 

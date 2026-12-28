@@ -1,0 +1,6 @@
+# Receita do pacote som: mostra a saída de som, toca um tom de teste e WAV.
+nome = "som"
+versao = "0.1.0"
+descricao = "Som: a saída de som, um tom de teste e arquivos WAV"
+essencial = true
+programa = "som"
