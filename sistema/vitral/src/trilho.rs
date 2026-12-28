@@ -8,6 +8,11 @@
 //! tela inteira) e guarda uma janela ou duas, uma em cima da outra. O
 //! trilho rola na horizontal para mostrar a coluna em foco. As janelas não
 //! se sobrepõem e só mudam de lugar quando alguém as move.
+//!
+//! A **camada flutuante** fica por cima do trilho: janelas pequenas ou
+//! passageiras, que se movem e mudam de tamanho livremente. Cada uma é de
+//! uma ilha e pode estar presa à janela que estava em foco quando ela abriu
+//! (a mãe): quando a mãe vai para outra ilha, ela vai junto.
 
 use alloc::format;
 use alloc::string::String;
@@ -104,6 +109,8 @@ pub struct Ilha {
     pub rolagem: i32,
     /// A janela em foco quando a ilha foi deixada.
     pub foco: Option<u32>,
+    /// A camada flutuante: cada janela e a mãe dela.
+    pub flutuantes: Vec<(u32, Option<u32>)>,
 }
 
 impl Ilha {
@@ -114,15 +121,21 @@ impl Ilha {
             colunas: Vec::new(),
             rolagem: 0,
             foco: None,
+            flutuantes: Vec::new(),
         }
     }
 
+    /// As janelas da ilha: as do trilho, na ordem das colunas, e depois as
+    /// flutuantes.
     pub fn janelas(&self) -> impl Iterator<Item = u32> + '_ {
-        self.colunas.iter().flat_map(|c| c.janelas.iter().copied())
+        self.colunas
+            .iter()
+            .flat_map(|c| c.janelas.iter().copied())
+            .chain(self.flutuantes.iter().map(|&(j, _)| j))
     }
 
     pub fn vazia(&self) -> bool {
-        self.colunas.is_empty()
+        self.colunas.is_empty() && self.flutuantes.is_empty()
     }
 }
 
@@ -175,6 +188,51 @@ impl Trilho {
         None
     }
 
+    /// A ilha da janela, no trilho ou na camada flutuante.
+    pub fn ilha_de(&self, id: u32) -> Option<usize> {
+        self.achar(id).map(|(i, _, _)| i).or_else(|| {
+            self.ilhas
+                .iter()
+                .position(|ilha| ilha.flutuantes.iter().any(|&(j, _)| j == id))
+        })
+    }
+
+    pub fn flutuante(&self, id: u32) -> bool {
+        self.ilhas
+            .iter()
+            .any(|ilha| ilha.flutuantes.iter().any(|&(j, _)| j == id))
+    }
+
+    /// Uma janela nova na camada flutuante da ilha de agora, presa a `mae`.
+    pub fn flutuar(&mut self, id: u32, mae: Option<u32>) {
+        self.ilha_mut().flutuantes.push((id, mae));
+    }
+
+    /// Tira a janela do trilho e a põe na camada flutuante da mesma ilha
+    /// (Super+F). Devolve se tirou.
+    pub fn soltar(&mut self, id: u32) -> bool {
+        let Some((i, _, _)) = self.achar(id) else {
+            return false;
+        };
+        self.tirar_da_coluna(id);
+        self.ilhas[i].flutuantes.push((id, None));
+        true
+    }
+
+    /// Devolve a janela flutuante ao trilho, à direita da coluna de
+    /// `depois_de`.
+    pub fn prender(&mut self, id: u32, tamanho: Tamanho, depois_de: Option<u32>) -> bool {
+        let Some(i) = self.ilha_de(id).filter(|_| self.flutuante(id)) else {
+            return false;
+        };
+        self.ilhas[i].flutuantes.retain(|&(j, _)| j != id);
+        let atual = self.atual;
+        self.atual = i;
+        self.inserir(id, tamanho, depois_de);
+        self.atual = atual;
+        true
+    }
+
     /// Uma janela nova, numa coluna logo à direita da coluna de `depois_de`
     /// (a janela em foco), ou no fim do trilho.
     pub fn inserir(&mut self, id: u32, tamanho: Tamanho, depois_de: Option<u32>) {
@@ -196,7 +254,20 @@ impl Trilho {
     /// Tira a janela do trilho (ela fechou ou vai para outro lugar). Uma
     /// coluna vazia some; uma ilha vazia some, se não for a de agora.
     pub fn tirar(&mut self, id: u32) {
+        // As flutuantes presas a ela ficam soltas.
+        for ilha in &mut self.ilhas {
+            ilha.flutuantes.retain(|&(j, _)| j != id);
+            for (_, mae) in &mut ilha.flutuantes {
+                if *mae == Some(id) {
+                    *mae = None;
+                }
+            }
+            if ilha.foco == Some(id) {
+                ilha.foco = None;
+            }
+        }
         let Some((i, c, l)) = self.achar(id) else {
+            self.limpar_ilhas();
             return;
         };
         let ilha = &mut self.ilhas[i];
@@ -447,7 +518,7 @@ impl Trilho {
     /// Leva a janela para a ilha de cima ou de baixo (uma nova, se não
     /// houver), e a ilha de agora passa a ser a dela.
     pub fn levar(&mut self, id: u32, baixo: bool) -> bool {
-        let Some((i, _, _)) = self.achar(id) else {
+        let Some(i) = self.ilha_de(id) else {
             return false;
         };
         let destino = if baixo {
@@ -464,17 +535,38 @@ impl Trilho {
     /// Leva a janela para a ilha `destino` (uma nova, se for logo depois da
     /// última), no fim do trilho de lá.
     pub fn levar_para(&mut self, id: u32, destino: usize) -> bool {
-        let Some((i, c, _)) = self.achar(id) else {
+        let Some(i) = self.ilha_de(id) else {
             return false;
         };
         if destino == i || destino > self.ilhas.len() {
             return false;
         }
-        let tamanho = self.ilhas[i].colunas[c].tamanho;
         if destino == self.ilhas.len() {
             let n = self.ilhas.len() + 1;
             self.ilhas.push(Ilha::nova(n));
         }
+        // As flutuantes presas a ela vão junto.
+        let filhas: Vec<(u32, Option<u32>)> = self.ilhas[i]
+            .flutuantes
+            .iter()
+            .copied()
+            .filter(|&(j, mae)| mae == Some(id) || j == id)
+            .collect();
+        self.ilhas[i]
+            .flutuantes
+            .retain(|&(j, mae)| mae != Some(id) && j != id);
+        self.ilhas[destino]
+            .flutuantes
+            .extend(filhas.iter().copied());
+        if filhas.iter().any(|&(j, _)| j == id) {
+            // Ela mesma é flutuante: não tem coluna.
+            self.atual = destino;
+            return true;
+        }
+        let Some((_, c, _)) = self.achar(id) else {
+            return false;
+        };
+        let tamanho = self.ilhas[i].colunas[c].tamanho;
         // A ilha de agora passa a ser o destino antes de tirar a janela: a
         // de origem, se ficar vazia, some.
         self.atual = destino;

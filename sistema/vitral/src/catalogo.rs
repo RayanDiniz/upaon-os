@@ -9,7 +9,9 @@
 //! ```
 //!
 //! `largura` e `altura` são o tamanho da janela quando o app abre (sem a
-//! barra de título). Sem o arquivo, o menu tem a calculadora e o terminal.
+//! barra de título). `flutuante = true` abre o app na camada flutuante, por
+//! cima do trilho, presa à janela em foco (Etapa 12b). Sem o arquivo, o menu
+//! tem a calculadora e o terminal.
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -22,6 +24,7 @@ pub struct Entrada {
     pub programa: String,
     pub largura: i32,
     pub altura: i32,
+    pub flutuante: bool,
 }
 
 impl Entrada {
@@ -31,6 +34,7 @@ impl Entrada {
             programa: programa.into(),
             largura,
             altura,
+            flutuante: false,
         }
     }
 }
@@ -89,6 +93,7 @@ pub fn interpretar(texto: &str) -> Vec<Entrada> {
             "programa" => e.programa = texto,
             "largura" => e.largura = valor.parse().unwrap_or(e.largura),
             "altura" => e.altura = valor.parse().unwrap_or(e.altura),
+            "flutuante" => e.flutuante = valor == "true",
             _ => {}
         }
     }

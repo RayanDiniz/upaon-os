@@ -23,7 +23,16 @@
 //! dois toques na barra de título (ou o botão do meio) põem a coluna na
 //! tela inteira e de volta.
 //!
-//! Atalhos: a tecla do sistema sozinha (ou Ctrl+Esc) abre o menu, Alt+Tab
+//! A camada flutuante fica por cima do trilho: os apps com `flutuante` no
+//! catálogo abrem nela, presos à janela em foco, e Super+F leva uma janela
+//! do trilho para ela e de volta. Uma janela flutuante se move arrastando a
+//! barra de título e muda de tamanho pelo canto, livremente.
+//!
+//! A busca única (`busca.rs`) abre no meio da tela com a tecla do sistema
+//! sozinha ou Super+Espaço: digite, e os resultados aparecem em grupos
+//! (janelas abertas, apps e ações); as setas escolhem e Enter abre.
+//!
+//! Atalhos: Ctrl+Esc abre o menu, Alt+Tab
 //! passa para a próxima janela e Alt+F4 fecha a janela em foco. Com a tecla
 //! do sistema (Super): ← e → passam de coluna, com Shift levam a coluna; R
 //! troca o tamanho (Shift volta); PgUp e PgDn trocam de ilha, com Shift
@@ -50,6 +59,7 @@
 
 extern crate alloc;
 
+mod busca;
 mod catalogo;
 mod entrar;
 mod trilho;
@@ -79,9 +89,16 @@ const LARGURA_INICIO: i32 = 112;
 const LARGURA_BOTAO_JANELA: i32 = 168;
 const LARGURA_MENU: i32 = 260;
 const LARGURA_BOTAO_ILHA: i32 = 30;
+const LARGURA_BUSCA: i32 = 600;
+const ALTURA_CAMPO_BUSCA: i32 = 48;
+const ALTURA_RESULTADO: i32 = 34;
+const ALTURA_GRUPO: i32 = 26;
+const RESULTADOS_NA_BUSCA: usize = 9;
 /// Quanto o dedo anda antes de um arraste começar (acessibilidade: um
 /// toque tremido não move nada).
 const COMECO_DO_ARRASTE: i32 = 8;
+/// O menor tamanho de uma janela flutuante.
+const MENOR_JANELA: (i32, i32) = (220, 140);
 /// A faixa do alto da tela que leva a janela arrastada para uma ilha nova.
 const FAIXA_NOVA_ILHA: i32 = 24;
 const ALTURA_ITEM: i32 = 36;
@@ -212,6 +229,8 @@ enum Arraste {
         encaixe: Option<Encaixe>,
         contorno: Option<Retangulo>,
     },
+    /// Uma janela flutuante: vai junto com o dedo.
+    Livre { id: u32, dx: i32, dy: i32 },
     /// `dx` e `dy`: do dedo até o canto da área, para o canto não pular
     /// para baixo do dedo.
     Redimensionar {
@@ -219,6 +238,8 @@ enum Arraste {
         nova: Retangulo,
         dx: i32,
         dy: i32,
+        /// Flutuante: qualquer tamanho, não só os fixos.
+        livre: bool,
     },
     /// Dois dedos na janela: a distância do começo entre os dedos, o tamanho
     /// do começo e o que os dedos escolheram, com o contorno dele.
@@ -229,6 +250,32 @@ enum Arraste {
         tamanho: Tamanho,
         nova: Retangulo,
     },
+}
+
+/// O que um resultado da busca faz.
+#[derive(Clone, PartialEq, Eq)]
+enum Acao {
+    Focar(u32),
+    Abrir(String),
+    Sistema(&'static str),
+}
+
+struct Resultado {
+    grupo: busca::Grupo,
+    nome: String,
+    acao: Acao,
+}
+
+/// A busca aberta: o que foi digitado e o resultado escolhido.
+struct Busca {
+    texto: String,
+    item: usize,
+}
+
+/// Uma linha da caixa da busca: o nome de um grupo, ou um resultado.
+enum LinhaDaBusca {
+    Grupo(&'static str, Retangulo),
+    Resultado(usize, Retangulo),
 }
 
 /// Para onde vão os toques até o dedo sair.
@@ -287,6 +334,7 @@ struct Vitral {
     sistema_sozinha: bool,
     /// O que o último `arrumar` escreveu, para não repetir.
     ultimo_trilho: String,
+    busca: Option<Busca>,
 }
 
 fn principal() -> i32 {
@@ -365,6 +413,7 @@ fn principal() -> i32 {
         trilho: Trilho::novo(),
         sistema_sozinha: false,
         ultimo_trilho: String::new(),
+        busca: None,
     };
     // Pelo `elevar vitral`: os apps rodam com a conta de quem chamou.
     let eu = libupaon::usuario::quem_sou();
@@ -592,7 +641,7 @@ impl Vitral {
             let id = self.apps[i].id;
             let lugar = lugares.iter().find(|(j, _)| *j == id).map(|&(_, q)| q);
             let app = &mut self.apps[i];
-            app.fora = self.trilho.achar(id).map(|(k, _, _)| k) != Some(self.trilho.atual);
+            app.fora = self.trilho.ilha_de(id) != Some(self.trilho.atual);
             let Some(moldura) = lugar else { continue };
             let area = area_de(moldura);
             if area != app.area {
@@ -698,9 +747,16 @@ impl Vitral {
             let (l, a) = (self.largura, self.altura);
             tela.desenhar(&mut vista, l, a, ox, oy, |c| self.nativa(c));
         }
-        for i in 0..self.apps.len() {
-            if self.visivel(&self.apps[i]) && cruzar(self.apps[i].moldura(), r).is_some() {
-                self.desenhar_janela(&mut vista, i, r, ox, oy);
+        // O trilho, e por cima a camada flutuante.
+        for flutuantes in [false, true] {
+            for i in 0..self.apps.len() {
+                let app = &self.apps[i];
+                if self.trilho.flutuante(app.id) == flutuantes
+                    && self.visivel(app)
+                    && cruzar(app.moldura(), r).is_some()
+                {
+                    self.desenhar_janela(&mut vista, i, r, ox, oy);
+                }
             }
         }
         if let Toque::Arraste(
@@ -719,6 +775,9 @@ impl Vitral {
         }
         if self.menu && cruzar(self.retangulo_menu(), r).is_some() {
             self.desenhar_menu(&mut vista, ox, oy);
+        }
+        if self.busca.is_some() && cruzar(self.retangulo_busca(), r).is_some() {
+            self.desenhar_busca(&mut vista, ox, oy);
         }
         // Para a tela, linha por linha.
         for y in r.y..r.y + r.altura {
@@ -932,6 +991,230 @@ impl Vitral {
         }
     }
 
+    // ---- A busca ----
+
+    /// Os resultados da busca, na ordem dos grupos e, dentro de cada um, do
+    /// que serve melhor.
+    fn resultados(&self) -> Vec<Resultado> {
+        let Some(b) = &self.busca else {
+            return Vec::new();
+        };
+        let pedido = busca::simplificar(b.texto.trim());
+        let mut achados: Vec<(busca::Grupo, u32, String, Acao)> = Vec::new();
+        for app in &self.apps {
+            let ilha = self
+                .trilho
+                .ilha_de(app.id)
+                .and_then(|i| self.trilho.ilhas.get(i))
+                .map_or(String::new(), |ilha| format!(" ({})", ilha.nome));
+            let outros = busca::outros_nomes(&app.programa);
+            let mut nomes: Vec<&str> = outros.to_vec();
+            nomes.push(&app.programa);
+            let nota = busca::nota(&pedido, &app.nome, &nomes);
+            if nota > 0 {
+                achados.push((
+                    busca::Grupo::Janelas,
+                    nota,
+                    format!("{}{ilha}", app.nome),
+                    Acao::Focar(app.id),
+                ));
+            }
+        }
+        for entrada in &self.catalogo {
+            let mut nomes: Vec<&str> = busca::outros_nomes(&entrada.programa).to_vec();
+            nomes.push(&entrada.programa);
+            let nota = busca::nota(&pedido, &entrada.nome, &nomes);
+            if nota > 0 {
+                achados.push((
+                    busca::Grupo::Apps,
+                    nota,
+                    entrada.nome.clone(),
+                    Acao::Abrir(entrada.programa.clone()),
+                ));
+            }
+        }
+        let mut acoes: Vec<&'static str> = alloc::vec!["Nova ilha"];
+        acoes.extend_from_slice(self.itens_do_sistema());
+        for nome in acoes {
+            let outros: &[&str] = match nome {
+                "Desligar" => &["shutdown", "poweroff", "halt"],
+                "Sair" => &["logout", "exit", "sair da sessao"],
+                "Nova ilha" => &["area de trabalho", "workspace"],
+                _ => &[],
+            };
+            let nota = busca::nota(&pedido, nome, outros);
+            if nota > 0 && !pedido.is_empty() {
+                achados.push((busca::Grupo::Acoes, nota, nome.into(), Acao::Sistema(nome)));
+            }
+        }
+        achados.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+        achados
+            .into_iter()
+            .take(RESULTADOS_NA_BUSCA)
+            .map(|(grupo, _, nome, acao)| Resultado { grupo, nome, acao })
+            .collect()
+    }
+
+    /// A caixa da busca: no meio, em cima, com o campo e até 9 resultados.
+    fn retangulo_busca(&self) -> Retangulo {
+        let altura = ALTURA_CAMPO_BUSCA
+            + 16
+            + RESULTADOS_NA_BUSCA as i32 * ALTURA_RESULTADO
+            + 3 * ALTURA_GRUPO
+            + 16;
+        let largura = LARGURA_BUSCA.min(self.largura - 40);
+        Retangulo::novo((self.largura - largura) / 2, 80, largura, altura)
+    }
+
+    /// As linhas da caixa da busca, com o lugar de cada uma.
+    fn linhas_da_busca(&self, resultados: &[Resultado]) -> Vec<LinhaDaBusca> {
+        let caixa = self.retangulo_busca();
+        let mut y = caixa.y + 12 + ALTURA_CAMPO_BUSCA + 8;
+        let mut linhas = Vec::new();
+        let mut grupo = None;
+        for (i, r) in resultados.iter().enumerate() {
+            if grupo != Some(r.grupo) {
+                grupo = Some(r.grupo);
+                let q = Retangulo::novo(caixa.x + 16, y, caixa.largura - 32, ALTURA_GRUPO);
+                linhas.push(LinhaDaBusca::Grupo(r.grupo.nome(), q));
+                y += ALTURA_GRUPO;
+            }
+            let q = Retangulo::novo(caixa.x + 12, y, caixa.largura - 24, ALTURA_RESULTADO);
+            linhas.push(LinhaDaBusca::Resultado(i, q));
+            y += ALTURA_RESULTADO;
+        }
+        linhas
+    }
+
+    fn desenhar_busca(&self, vista: &mut Superficie, ox: i32, oy: i32) {
+        let Some(b) = &self.busca else { return };
+        let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
+        let caixa = self.retangulo_busca();
+        vista.arredondado(desloca(caixa), 12, self.nativa(cor::BORDA), false);
+        vista.arredondado(
+            desloca(caixa.dentro(1)),
+            11,
+            self.nativa(cor::PAINEL),
+            false,
+        );
+        let campo = Retangulo::novo(
+            caixa.x + 12,
+            caixa.y + 12,
+            caixa.largura - 24,
+            ALTURA_CAMPO_BUSCA,
+        );
+        vista.arredondado(desloca(campo), 8, self.nativa(cor::TECLA), false);
+        let (texto, letra) = if b.texto.is_empty() {
+            (String::from("Buscar apps, janelas e ações"), cor::CINZA)
+        } else {
+            (format!("{}_", b.texto), cor::BRANCO)
+        };
+        let texto = cortar(&texto, campo.largura - 24);
+        vista.texto(
+            &texto,
+            campo.x + 12 + ox,
+            campo.y + 16 + oy,
+            2,
+            self.nativa(letra),
+        );
+        let resultados = self.resultados();
+        for linha in self.linhas_da_busca(&resultados) {
+            match linha {
+                LinhaDaBusca::Grupo(nome, q) => {
+                    vista.texto(nome, q.x + ox, q.y + 8 + oy, 1, self.nativa(cor::CINZA));
+                }
+                LinhaDaBusca::Resultado(i, q) => {
+                    if i == b.item {
+                        // O escolhido: fundo mais claro e um traço, para não
+                        // depender só da cor.
+                        vista.arredondado(desloca(q), 6, self.nativa(cor::TECLA), false);
+                        let traco = Retangulo::novo(q.x, q.y + 6, 3, q.altura - 12);
+                        vista.preencher(desloca(traco), self.nativa(self.trilho.ilha().cor));
+                    }
+                    let nome = cortar(&resultados[i].nome, q.largura - 24);
+                    vista.texto(
+                        &nome,
+                        q.x + 12 + ox,
+                        q.y + 9 + oy,
+                        2,
+                        self.nativa(cor::BRANCO),
+                    );
+                }
+            }
+        }
+    }
+
+    fn abrir_busca(&mut self, abrir: bool) {
+        if self.busca.is_some() == abrir {
+            return;
+        }
+        self.abrir_menu(false);
+        let r = self.retangulo_busca();
+        self.busca = abrir.then(|| Busca {
+            texto: String::new(),
+            item: 0,
+        });
+        if abrir {
+            eimprimirln!("vitral: busca aberta");
+        }
+        self.recompor(r);
+    }
+
+    /// Faz o que o resultado `i` diz, e fecha a busca.
+    fn escolher_na_busca(&mut self, i: usize) {
+        let resultados = self.resultados();
+        self.abrir_busca(false);
+        let Some(r) = resultados.into_iter().nth(i) else {
+            return;
+        };
+        eimprimirln!("vitral: busca: {}", r.nome);
+        match r.acao {
+            Acao::Focar(id) => self.focar(id),
+            Acao::Abrir(programa) => self.abrir_app(&programa),
+            Acao::Sistema("Nova ilha") => {
+                self.guardar_foco();
+                let n = self.trilho.ilhas.len();
+                if self.trilho.ir_para(n) {
+                    self.depois_de_trocar_ilha();
+                }
+            }
+            Acao::Sistema(nome) => self.acao_do_sistema(nome),
+        }
+    }
+
+    /// As teclas com a busca aberta.
+    fn tecla_na_busca(&mut self, tecla: Tecla) {
+        let Some(b) = &mut self.busca else { return };
+        match tecla {
+            Tecla::Voltar => {
+                self.abrir_busca(false);
+                return;
+            }
+            Tecla::Ok => {
+                let i = b.item;
+                self.escolher_na_busca(i);
+                return;
+            }
+            Tecla::Apagar => {
+                b.texto.pop();
+                b.item = 0;
+            }
+            Tecla::Caractere(c) if b.texto.chars().count() < 40 && !c.is_control() => {
+                b.texto.push(c);
+                b.item = 0;
+            }
+            Tecla::Cima => b.item = b.item.saturating_sub(1),
+            Tecla::Baixo => b.item += 1,
+            _ => return,
+        }
+        let quantos = self.resultados().len();
+        if let Some(b) = &mut self.busca {
+            b.item = b.item.min(quantos.saturating_sub(1));
+        }
+        let r = self.retangulo_busca();
+        self.recompor(r);
+    }
+
     // ---- A seta do mouse ----
 
     /// Põe de volta o que estava debaixo da seta.
@@ -1047,6 +1330,7 @@ impl Vitral {
                 programa: programa.into(),
                 largura: 480,
                 altura: 360,
+                flutuante: false,
             });
         // O tamanho fixo mais perto da largura que o app pede.
         let tamanho = Tamanho::mais_perto(entrada.largura + 2, self.largura_do_trilho());
@@ -1081,15 +1365,80 @@ impl Vitral {
             sem_desenho: true,
         });
         eimprimirln!("vitral: abri {programa} (processo {pid})");
+        let foco = self.foco.filter(|&f| self.app(f).is_some_and(|a| !a.fora));
+        if entrada.flutuante {
+            // Na camada flutuante, no meio da área, presa à janela em foco.
+            self.trilho.flutuar(id, foco);
+            let area = self.lugar_flutuante(entrada.largura, entrada.altura);
+            if let Some(app) = self.app_mut(id) {
+                app.area = area;
+            }
+            self.dar_memoria(id)?;
+            self.anunciar(id, "em");
+            self.focar(id);
+            return Ok(());
+        }
         // A coluna nova entra à direita da janela em foco, e o trilho rola
         // até ela, mostrando as de antes que couberem.
-        let foco = self.foco.filter(|&f| self.app(f).is_some_and(|a| !a.fora));
         self.trilho.inserir(id, tamanho, foco);
         self.rolar_ate(id, true);
         self.foco = Some(id);
         self.arrumar();
         self.focar(id);
         Ok(())
+    }
+
+    /// Um lugar para uma janela flutuante de `largura` x `altura`: no meio
+    /// da área de trabalho, sem passar dela.
+    fn lugar_flutuante(&self, largura: i32, altura: i32) -> Retangulo {
+        let trabalho = self.area_de_trabalho();
+        let largura = largura.clamp(MENOR_JANELA.0, (trabalho.largura - 2).max(MENOR_JANELA.0));
+        let altura = altura.clamp(
+            MENOR_JANELA.1,
+            (trabalho.altura - ALTURA_TITULO - 2).max(MENOR_JANELA.1),
+        );
+        let x = ((trabalho.largura - largura) / 2).max(1);
+        let y =
+            ((trabalho.altura - altura - ALTURA_TITULO) / 2 + ALTURA_TITULO).max(ALTURA_TITULO + 1);
+        Retangulo::novo(x, y, largura, altura)
+    }
+
+    /// Super+F: do trilho para a camada flutuante, e de volta.
+    fn alternar_flutuante(&mut self, id: u32) {
+        let Some(app) = self.app(id) else { return };
+        let area = app.area;
+        let programa = app.programa.clone();
+        if self.trilho.flutuante(id) {
+            let tela = self.largura_do_trilho();
+            let tamanho = Tamanho::mais_perto(area.largura + 2, tela);
+            self.trilho.prender(id, tamanho, None);
+            eimprimirln!("vitral: {programa} no trilho");
+            self.rolar_ate(id, false);
+            self.arrumar();
+        } else if self.trilho.soltar(id) {
+            eimprimirln!("vitral: {programa} flutuante");
+            let novo = self.lugar_flutuante(area.largura, area.altura * 2 / 3);
+            if let Some(app) = self.app_mut(id) {
+                app.area = novo;
+            }
+            let _ = self.dar_memoria(id);
+            self.anunciar(id, "em");
+            self.arrumar();
+        }
+        self.focar(id);
+    }
+
+    /// Muda o lugar ou o tamanho de uma janela flutuante.
+    fn mudar_area(&mut self, id: u32, area: Retangulo) {
+        let Some(app) = self.app_mut(id) else { return };
+        let antes = app.moldura();
+        let mudou_tamanho = (area.largura, area.altura) != (app.area.largura, app.area.altura);
+        app.area = area;
+        let depois = app.moldura();
+        if mudou_tamanho {
+            let _ = self.dar_memoria(id);
+        }
+        self.recompor(juntar(antes, depois));
     }
 
     /// Põe a janela em cima e em foco (e a mostra, se estava minimizada).
@@ -1178,6 +1527,11 @@ impl Vitral {
 
     /// A coluna na tela inteira, ou de volta ao tamanho de antes.
     fn alternar_maximizar(&mut self, id: u32) {
+        if self.trilho.flutuante(id) {
+            // Numa janela flutuante, o botão do meio a devolve ao trilho.
+            self.alternar_flutuante(id);
+            return;
+        }
         self.trilho.alternar_inteira(id);
         self.depois_de_mudar_tamanho(id);
     }
@@ -1230,6 +1584,7 @@ impl Vitral {
             Toque::App(id) => id == app.id,
             Toque::Arraste(
                 Arraste::Mover { id, .. }
+                | Arraste::Livre { id, .. }
                 | Arraste::Redimensionar { id, .. }
                 | Arraste::Pinca { id, .. },
             ) => id == app.id,
@@ -1332,7 +1687,8 @@ impl Vitral {
         self.apps
             .iter()
             .rev()
-            .find(|a| self.visivel(a) && a.moldura().contem(x, y))
+            .filter(|a| self.visivel(a) && a.moldura().contem(x, y))
+            .max_by_key(|a| self.trilho.flutuante(a.id))
             .map(|a| a.id)
     }
 
@@ -1396,6 +1752,9 @@ impl Vitral {
     }
 
     fn abrir_menu(&mut self, abrir: bool) {
+        if abrir && self.busca.is_some() {
+            self.abrir_busca(false);
+        }
         if self.menu == abrir {
             return;
         }
@@ -1412,10 +1771,17 @@ impl Vitral {
             return;
         }
         let sistema = self.itens_do_sistema();
-        match sistema.get(i - self.catalogo.len()).copied() {
-            Some("Desligar") => self.desligar(),
-            Some("Sair") if self.modo_sessao => self.encerrar_sessao(),
-            Some("Sair") => {
+        if let Some(nome) = sistema.get(i - self.catalogo.len()).copied() {
+            self.acao_do_sistema(nome);
+        }
+    }
+
+    /// "Desligar" e "Sair", do menu ou da busca.
+    fn acao_do_sistema(&mut self, nome: &str) {
+        match nome {
+            "Desligar" => self.desligar(),
+            "Sair" if self.modo_sessao => self.encerrar_sessao(),
+            "Sair" => {
                 eimprimirln!("vitral: saindo da área de trabalho");
                 self.sair = true;
             }
@@ -1521,6 +1887,22 @@ impl Vitral {
             self.atender(pedido);
             return;
         }
+        if self.busca.is_some() {
+            let resultados = self.resultados();
+            let tocado = self
+                .linhas_da_busca(&resultados)
+                .into_iter()
+                .find_map(|l| match l {
+                    LinhaDaBusca::Resultado(i, q) if q.contem(x, y) => Some(i),
+                    _ => None,
+                });
+            match tocado {
+                Some(i) => self.escolher_na_busca(i),
+                None if self.retangulo_busca().contem(x, y) => {}
+                None => self.abrir_busca(false),
+            }
+            return;
+        }
         if self.menu {
             let itens = self.itens_menu();
             match itens.iter().position(|(_, q)| q.contem(x, y)) {
@@ -1587,6 +1969,7 @@ impl Vitral {
                 nova: app.moldura(),
                 dx: area.x + area.largura - x,
                 dy: area.y + area.altura - y,
+                livre: self.trilho.flutuante(id),
             });
         } else if area.contem(x, y) {
             self.toque = Toque::App(id);
@@ -1601,6 +1984,13 @@ impl Vitral {
             if duplo {
                 self.ultimo_titulo = None;
                 self.alternar_maximizar(id);
+            } else if self.trilho.flutuante(id) {
+                self.ultimo_titulo = Some((id, agora));
+                self.toque = Toque::Arraste(Arraste::Livre {
+                    id,
+                    dx: x - area.x,
+                    dy: y - area.y,
+                });
             } else {
                 self.ultimo_titulo = Some((id, agora));
                 self.toque = Toque::Arraste(Arraste::Mover {
@@ -1645,20 +2035,44 @@ impl Vitral {
                     }
                 }
             }
-            Toque::Arraste(Arraste::Redimensionar { id, nova, dx, dy }) => {
+            Toque::Arraste(Arraste::Livre { id, dx, dy }) => {
                 let Some(app) = self.app(id) else { return };
-                let x = x + dx;
+                let trabalho = self.area_de_trabalho();
+                let mut area = app.area;
+                area.x = (x - dx).clamp(80 - area.largura, trabalho.largura - 80);
+                area.y = (y - dy).clamp(ALTURA_TITULO + 1, trabalho.altura - 8);
+                self.mudar_area(id, area);
+            }
+            Toque::Arraste(Arraste::Redimensionar {
+                id,
+                nova,
+                dx,
+                dy,
+                livre,
+            }) => {
+                let Some(app) = self.app(id) else { return };
+                let (x, y) = (x + dx, y + dy);
                 let a = app.area;
-                // O contorno mostra o tamanho fixo mais perto.
-                let tela = self.largura_do_trilho();
-                let tamanho = Tamanho::mais_perto(x - a.x + 2, tela);
-                let m = app.moldura();
-                let novo = Retangulo::novo(m.x, m.y, tamanho.largura(tela), m.altura);
+                let trabalho = self.area_de_trabalho();
+                let novo = if livre {
+                    let largura = (x - a.x)
+                        .clamp(MENOR_JANELA.0, (trabalho.largura - a.x).max(MENOR_JANELA.0));
+                    let altura = (y - a.y)
+                        .clamp(MENOR_JANELA.1, (trabalho.altura - a.y).max(MENOR_JANELA.1));
+                    moldura_de(Retangulo::novo(a.x, a.y, largura, altura))
+                } else {
+                    // O contorno mostra o tamanho fixo mais perto.
+                    let tela = self.largura_do_trilho();
+                    let tamanho = Tamanho::mais_perto(x - a.x + 2, tela);
+                    let m = app.moldura();
+                    Retangulo::novo(m.x, m.y, tamanho.largura(tela), m.altura)
+                };
                 self.toque = Toque::Arraste(Arraste::Redimensionar {
                     id,
                     nova: novo,
                     dx,
                     dy,
+                    livre,
                 });
                 self.recompor(juntar(nova, novo));
             }
@@ -1693,6 +2107,17 @@ impl Vitral {
                     }
                     _ => {}
                 }
+            }
+            Toque::Arraste(Arraste::Livre { id, .. }) => self.anunciar(id, "movida para"),
+            Toque::Arraste(Arraste::Redimensionar {
+                id,
+                nova,
+                livre: true,
+                ..
+            }) => {
+                self.recompor(nova);
+                self.mudar_area(id, area_de(nova));
+                self.anunciar(id, "redimensionada para");
             }
             Toque::Arraste(Arraste::Redimensionar { id, nova, .. }) => {
                 self.recompor(nova);
@@ -1733,6 +2158,8 @@ impl Vitral {
                 };
                 self.focar(id);
                 let Some(app) = self.app(id) else { return };
+                // Só as colunas do trilho: a janela flutuante muda pelo
+                // canto.
                 let Some(tamanho) = self.trilho.tamanho(id) else {
                     return;
                 };
@@ -1812,14 +2239,24 @@ impl Vitral {
             if apertada {
                 self.sistema_sozinha = true;
             } else if core::mem::take(&mut self.sistema_sozinha) {
-                self.abrir_menu(!self.menu);
+                let abrir = self.busca.is_none();
+                self.abrir_busca(abrir);
             }
             return;
         }
         if sistema {
             self.sistema_sozinha = false;
-            if apertada && !self.menu {
+            if apertada && tecla == Tecla::Caractere(' ') {
+                let abrir = self.busca.is_none();
+                self.abrir_busca(abrir);
+            } else if apertada && !self.menu && self.busca.is_none() {
                 self.atalho_do_sistema(tecla, shift);
+            }
+            return;
+        }
+        if self.busca.is_some() {
+            if apertada {
+                self.tecla_na_busca(tecla);
             }
             return;
         }
@@ -1902,6 +2339,11 @@ impl Vitral {
                     .vizinha(id, direita, |j| minimizadas.contains(&j))
                 {
                     self.focar(outra);
+                }
+            }
+            Tecla::Caractere('f' | 'F') => {
+                if let Some(id) = foco {
+                    self.alternar_flutuante(id);
                 }
             }
             Tecla::Caractere('r' | 'R') => {
