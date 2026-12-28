@@ -2,7 +2,7 @@
 
 Cada etapa termina com um marco que dá para testar, nas duas arquiteturas (aarch64 e x86_64). Os testes rodam no QEMU sem janela, dentro do GitHub Actions, lendo o que o sistema escreve na serial. Uma etapa só começa depois da anterior aprovada.
 
-As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas as edições. As etapas 10 a 16 trazem a parte gráfica e as edições na ordem decidida pelo Rayan: primeiro a Desktop, no computador (Etapas 11, 12 e 12b), depois a Móvel, no celular (Etapa 13), o Tablet (Etapa 14), os apps de terceiros e a loja (Etapa 15) e a TV (Etapa 16). A Etapa 17 traz o Relógio, e as 18 a 21 a integração, a aceleração gráfica e o Desktop como estação de desenvolvimento e de criação (vídeo, jogos e office).
+As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas as edições. As etapas 10 a 16 trazem a parte gráfica e as edições na ordem decidida pelo Rayan: primeiro a Desktop, no computador (Etapas 11, 12, 12b e 12c), depois a Móvel, no celular (Etapa 13), o Tablet (Etapa 14), os apps de terceiros e a loja (Etapa 15) e a TV (Etapa 16). A Etapa 17 traz o Relógio, e as 18 a 21 a integração, a aceleração gráfica e o Desktop como estação de desenvolvimento e de criação (vídeo, jogos e office).
 
 ## Etapa 0 — Ambiente
 
@@ -242,6 +242,20 @@ O modelo de área de trabalho da ZinidTech para o `vitral`, aprovado pelo Rayan 
 - Na Etapa 19: o nível cheio, com escala suave, desfoque e 120 Hz pela GPU.
 - A árvore de acessibilidade da `libtela`, para o leitor de tela, não depende de hardware e entra assim que o trilho estiver estável.
 - **Marco:** no QEMU, três apps abrem lado a lado no trilho sem nenhum redimensionamento à mão, uma janela vai de uma ilha para outra pelo teclado, pelo mouse e pelo toque, e o teste confere as posições das colunas pelo registro do `vitral`.
+
+## Etapa 12c — PCs reais
+
+Os drivers que tiram o Upaon do VirtualBox e o fazem funcionar na maioria dos PCs de mesa, aprovados pelo Rayan em 28/12/2026. A lista por prioridade, com o que cada driver cobre, a documentação e as licenças, está no [documento 23](23-drivers-para-pcs.md). Fica antes da Etapa 13 e não mexe no `vitral`, então pode andar junto com a 12b.
+
+- Hubs USB no xHCI, porque muitos teclados, mouses e portas internas das placas-mãe ficam atrás de um.
+- Pendrive e HD externo pelo USB (mass storage, BOT e UASP).
+- Rede cabeada Realtek RTL8111/8168 e RTL8125, a mais comum nos PCs.
+- Rede cabeada Intel dos PCs: I219 e 82579, I210/I211 e I225/I226.
+- Internet pelo USB: celular ancorado e adaptadores USB de rede (CDC-NCM, CDC-ECM e RNDIS).
+- Os codecs do som HDA dos PCs reais, em cima do driver do controlador da Etapa 12.
+- O que o QEMU imita (hub USB, pendrive e rede pelo USB) é testado no QEMU; as placas Realtek e Intel dos PCs, só num PC de verdade.
+- O notebook (leitor de AML do ACPI, touchpad e tela de toque I2C-HID, bateria, tampa e brilho) e mais de um monitor na Intel integrada continuam como a Etapa 12 diz: entram quando houver um notebook para testar.
+- **Marco:** um PC de mesa comum liga pelo pendrive, acha o teclado e o mouse atrás de um hub USB, pega endereço pela placa de rede da placa-mãe ou pelo celular ligado no USB, e copia um arquivo para outro pendrive.
 
 ## Etapa 13 — Edição Upaon Móvel
 

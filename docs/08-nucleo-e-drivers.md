@@ -29,8 +29,9 @@ Intel e AMD usam o mesmo conjunto de instruções (x86_64), então a maior parte
 | Base em todo hardware | Serial, temporizador, interrupções, memória, tela simples do UEFI | Etapas 0 a 2 |
 | Virtuais (QEMU) | virtio-blk, virtio-net, virtio-gpu, virtio-input, virtio-sound | Etapas 5 a 10 |
 | PC | Teclado e mouse PS/2, SATA (AHCI), rede Intel PRO/1000 (também a do VirtualBox), PCI Express, USB (xHCI), telas de toque USB (HID), NVMe, áudio HDA, ACPI (bateria, tampa, botões) | Etapas 11 e 12 (PS/2, AHCI e PRO/1000 na parte 1 da 11; pontes PCI Express, NVMe e USB xHCI com HID na parte 2) |
+| PCs reais | Hubs USB, pendrive e HD externo (USB mass storage), rede Realtek RTL8111/8125 e Intel I219, I210/I211 e I225/I226, internet pelo USB (CDC-NCM, CDC-ECM, RNDIS), codecs do som HDA. Lista por prioridade no [documento 23](23-drivers-para-pcs.md) | Etapa 12c |
 | ARM | Allwinner e Rockchip (PinePhone, PineTab, Pinebook), Raspberry Pi (VideoCore, SD, USB), Amlogic | Etapas 13, 14 e 16 |
-| Rede sem fio | Wi-Fi e Bluetooth (chips Realtek, Intel, Broadcom), com firmware do fabricante | Depois da Etapa 15 |
+| Rede sem fio | Wi-Fi e Bluetooth com firmware do fabricante: Intel primeiro, depois MediaTek e Realtek, Broadcom por último ([documento 23](23-drivers-para-pcs.md)) | Depois da Etapa 15 |
 | GPU | Ver seção 8.4 | Em fases, das Etapas 10 a 19 |
 
 ## 8.4 GPUs: o tamanho real do trabalho
