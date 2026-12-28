@@ -6,11 +6,18 @@
 //! saídas) por dois anéis na memória: o CORB, com os comandos (os
 //! "verbos"), e o RIRB, com as respostas. Na partida, o driver:
 //!
-//! 1. reinicia o controlador e acha o primeiro codec;
-//! 2. no grupo de funções de áudio do codec, escolhe uma saída (alto-falante,
-//!    fone ou saída de linha) e segue as ligações dela até um conversor
-//!    digital-analógico (DAC), ligando as saídas e tirando o mudo pelo
-//!    caminho;
+//! 1. reinicia o controlador e procura, nos codecs que responderam, o
+//!    primeiro com saídas analógicas (nos PCs, o codec da placa-mãe vem
+//!    junto com o do HDMI, que não tem);
+//! 2. no grupo de funções de áudio do codec, liga todas as saídas
+//!    (alto-falante, fone e saída de linha) que chegam a um conversor
+//!    digital-analógico (DAC): segue as ligações de cada uma, escolhe a
+//!    entrada certa nos seletores, tira o mudo da entrada usada nos
+//!    misturadores e liga o amplificador do fone e o externo (EAPD) onde a
+//!    saída tem. Todos os DACs usados tocam a mesma fila, então o som sai em
+//!    todas as saídas ao mesmo tempo, como num PC sem a detecção do plugue
+//!    (Etapa 12c: num PC de mesa, a caixa de som costuma ficar na saída de
+//!    linha de trás, e o fone na frente);
 //! 3. prepara uma fila de saída (stream) com um anel de 64 KiB na memória,
 //!    em 48 kHz, 16 bits e dois canais.
 //!
@@ -87,6 +94,7 @@ const PARAM_TIPO_GRUPO: u32 = 0x05;
 const PARAM_WIDGET: u32 = 0x09;
 const PARAM_PINO: u32 = 0x0C;
 const PARAM_LISTA: u32 = 0x0E;
+const PARAM_AMP_ENTRADA: u32 = 0x0D;
 const PARAM_AMP_SAIDA: u32 = 0x12;
 
 const WIDGET_DAC: u32 = 0;
@@ -290,26 +298,47 @@ impl Controlador {
         lista
     }
 
-    /// Liga o amplificador de saída do nó, sem mudo, em 3/4 do ganho.
-    fn ligar_amplificador(&mut self, codec: u32, no: u32) {
-        let caps = self.parametro(codec, no, PARAM_AMP_SAIDA);
-        let passos = (caps >> 8) & 0x7F;
-        let ganho = if passos == 0 { 0 } else { passos * 3 / 4 };
+    /// Liga o amplificador de saída do nó, sem mudo, em 3/4 do ganho, e,
+    /// num misturador, a entrada `entrada` (a do caminho), sem mudo.
+    fn ligar_amplificador(&mut self, codec: u32, no: u32, entrada: Option<u32>) {
+        let ganho = |caps: u32| {
+            let passos = (caps >> 8) & 0x7F;
+            if passos == 0 { 0 } else { passos * 3 / 4 }
+        };
+        let widget = self.parametro(codec, no, PARAM_WIDGET);
+        // A entrada primeiro: alguns codecs (e o do QEMU) guardam um ganho só
+        // por nó, e o da saída tem que ficar por último.
+        if widget & (1 << 1) != 0 {
+            let indice = entrada.unwrap_or(0);
+            let ganho_entrada = ganho(self.parametro(codec, no, PARAM_AMP_ENTRADA));
+            // Entrada `indice`, os dois canais, sem mudo.
+            self.verbo4(
+                codec,
+                no,
+                VERBO_AMPLIFICADOR,
+                0x7000 | (indice & 0xF) << 8 | ganho_entrada,
+            );
+        }
+        let saida = ganho(self.parametro(codec, no, PARAM_AMP_SAIDA));
         // Saída, os dois canais, sem mudo.
-        self.verbo4(codec, no, VERBO_AMPLIFICADOR, 0xB000 | ganho);
-        // E as entradas (num misturador), sem mudo.
-        self.verbo4(codec, no, VERBO_AMPLIFICADOR, 0x7000 | ganho);
+        self.verbo4(codec, no, VERBO_AMPLIFICADOR, 0xB000 | saida);
     }
 
     /// Procura um DAC a partir de `no`, seguindo as ligações (até 4 nós).
-    /// Devolve o caminho, do `no` até o DAC.
-    fn caminho_ate_dac(&mut self, codec: u32, no: u32, fundo: u32) -> Option<Vec<u32>> {
+    /// Devolve o caminho, do `no` até o DAC, com a entrada usada em cada
+    /// nó (nos seletores, ela já fica escolhida).
+    fn caminho_ate_dac(
+        &mut self,
+        codec: u32,
+        no: u32,
+        fundo: u32,
+    ) -> Option<Vec<(u32, Option<u32>)>> {
         if fundo > 4 {
             return None;
         }
         let tipo = (self.parametro(codec, no, PARAM_WIDGET) >> 20) & 0xF;
         if tipo == WIDGET_DAC {
-            return Some(alloc::vec![no]);
+            return Some(alloc::vec![(no, None)]);
         }
         if fundo > 0 && !matches!(tipo, WIDGET_MISTURADOR | WIDGET_SELETOR) {
             return None;
@@ -319,12 +348,64 @@ impl Controlador {
                 if tipo != WIDGET_MISTURADOR {
                     self.verbo(codec, no, VERBO_ESCOLHER, i as u32);
                 }
-                resto.insert(0, no);
+                resto.insert(0, (no, Some(i as u32)));
                 return Some(resto);
             }
         }
         None
     }
+
+    /// As saídas do codec que chegam a um DAC, cada uma com o caminho dela.
+    /// Vazio se o codec não tem áudio ou saídas analógicas.
+    fn saidas(&mut self, codec: u32) -> Vec<Saida> {
+        let nos = self.parametro(codec, 0, PARAM_NOS);
+        let (inicio, quantos) = ((nos >> 16) & 0xFF, nos & 0xFF);
+        let Some(grupo) = (inicio..inicio + quantos)
+            .find(|&n| self.parametro(codec, n, PARAM_TIPO_GRUPO) & 0xFF == 1)
+        else {
+            return Vec::new();
+        };
+        self.verbo(codec, grupo, VERBO_ENERGIA, 0);
+        let nos = self.parametro(codec, grupo, PARAM_NOS);
+        let (inicio, quantos) = ((nos >> 16) & 0xFF, nos & 0xFF);
+        let mut saidas = Vec::new();
+        for no in inicio..inicio + quantos {
+            let tipo = (self.parametro(codec, no, PARAM_WIDGET) >> 20) & 0xF;
+            if tipo != WIDGET_PINO {
+                continue;
+            }
+            let caps = self.parametro(codec, no, PARAM_PINO);
+            if caps & (1 << 4) == 0 {
+                continue; // não é uma saída
+            }
+            let Some(aparelho) = tipo_de_saida(self.verbo(codec, no, VERBO_CONFIG, 0)) else {
+                continue;
+            };
+            if let Some(caminho) = self.caminho_ate_dac(codec, no, 0) {
+                saidas.push(Saida {
+                    pino: no,
+                    aparelho,
+                    eapd: caps & (1 << 16) != 0,
+                    caminho,
+                });
+            }
+        }
+        // Na ordem do texto: alto-falante, fone, saída de linha.
+        saidas.sort_by_key(|s| match s.aparelho {
+            1 => 0,
+            2 => 1,
+            _ => 2,
+        });
+        saidas
+    }
+}
+
+/// Uma saída do codec e o caminho até o DAC dela.
+struct Saida {
+    pino: u32,
+    aparelho: u32,
+    eapd: bool,
+    caminho: Vec<(u32, Option<u32>)>,
 }
 
 /// O tipo de saída de um pino, pela configuração dele: 0 saída de linha,
@@ -368,53 +449,38 @@ pub fn ligar(funcao: &Funcao) -> Result<alloc::string::String, &'static str> {
     c.e32(DPUBASE, 0);
     c.ligar_aneis()?;
     let codecs = c.l16(STATESTS);
-    let codec = (0..15u32)
-        .find(|i| codecs & (1 << i) != 0)
-        .ok_or("nenhum codec de som")?;
-    // O grupo de funções de áudio.
-    let nos = c.parametro(codec, 0, PARAM_NOS);
-    let (inicio, quantos) = ((nos >> 16) & 0xFF, nos & 0xFF);
-    let grupo = (inicio..inicio + quantos)
-        .find(|&n| c.parametro(codec, n, PARAM_TIPO_GRUPO) & 0xFF == 1)
-        .ok_or("o codec não tem áudio")?;
-    c.verbo(codec, grupo, VERBO_ENERGIA, 0);
-    let nos = c.parametro(codec, grupo, PARAM_NOS);
-    let (inicio, quantos) = ((nos >> 16) & 0xFF, nos & 0xFF);
-    // A saída: o alto-falante, depois o fone, depois a saída de linha.
-    let mut pinos: Vec<(u32, u32)> = Vec::new();
-    for no in inicio..inicio + quantos {
-        let tipo = (c.parametro(codec, no, PARAM_WIDGET) >> 20) & 0xF;
-        if tipo != WIDGET_PINO || c.parametro(codec, no, PARAM_PINO) & (1 << 4) == 0 {
-            continue;
-        }
-        if let Some(aparelho) = tipo_de_saida(c.verbo(codec, no, VERBO_CONFIG, 0)) {
-            pinos.push((no, aparelho));
-        }
+    if codecs == 0 {
+        return Err("nenhum codec de som");
     }
-    pinos.sort_by_key(|&(_, aparelho)| match aparelho {
-        1 => 0,
-        2 => 1,
-        _ => 2,
-    });
-    let mut escolha = None;
-    for (pino, aparelho) in pinos {
-        if let Some(caminho) = c.caminho_ate_dac(codec, pino, 0) {
-            escolha = Some((pino, aparelho, caminho));
-            break;
+    // O primeiro codec com saídas analógicas.
+    let (codec, ligadas) = (0..15u32)
+        .filter(|i| codecs & (1 << i) != 0)
+        .map(|codec| (codec, c.saidas(codec)))
+        .find(|(_, ligadas)| !ligadas.is_empty())
+        .ok_or("o codec não tem uma saída com conversor")?;
+    let mut dacs: Vec<u32> = Vec::new();
+    for saida in &ligadas {
+        for &(no, entrada) in &saida.caminho {
+            c.verbo(codec, no, VERBO_ENERGIA, 0);
+            c.ligar_amplificador(codec, no, entrada);
+        }
+        // A saída ligada (no fone, com o amplificador de fone) e o EAPD, que
+        // liga o amplificador externo de alguns notebooks.
+        let controle = if saida.aparelho == 2 { 0xC0 } else { 0x40 };
+        c.verbo(codec, saida.pino, VERBO_PINO, controle);
+        if saida.eapd {
+            c.verbo(codec, saida.pino, VERBO_EAPD, 0x02);
+        }
+        let dac = saida.caminho.last().map_or(saida.pino, |&(no, _)| no);
+        if !dacs.contains(&dac) {
+            dacs.push(dac);
         }
     }
-    let (pino, aparelho, caminho) = escolha.ok_or("o codec não tem uma saída com conversor")?;
-    let dac = *caminho.last().unwrap_or(&pino);
-    for &no in &caminho {
-        c.verbo(codec, no, VERBO_ENERGIA, 0);
-        c.ligar_amplificador(codec, no);
+    // Todos os DACs tocam a mesma fila, no mesmo formato.
+    for &dac in &dacs {
+        c.verbo4(codec, dac, VERBO_FORMATO, FORMATO as u32);
+        c.verbo(codec, dac, VERBO_FILA, NUMERO_FILA << 4);
     }
-    // A saída ligada (com o amplificador de fone) e o EAPD, que liga o
-    // amplificador externo de alguns notebooks.
-    c.verbo(codec, pino, VERBO_PINO, 0xC0);
-    c.verbo(codec, pino, VERBO_EAPD, 0x02);
-    c.verbo4(codec, dac, VERBO_FORMATO, FORMATO as u32);
-    c.verbo(codec, dac, VERBO_FILA, NUMERO_FILA << 4);
 
     // A fila de saída: a primeira, depois das de entrada.
     let gcap = c.l16(GCAP);
@@ -459,10 +525,18 @@ pub fn ligar(funcao: &Funcao) -> Result<alloc::string::String, &'static str> {
     f.e8(SD_STS, 0x1C);
     // Liga: o anel toca silêncio até alguém escrever.
     f.e8(SD_CTL, 2);
-    let texto = alloc::format!(
-        "Intel HDA, codec {codec}, {} (nó {pino}, conversor {dac})",
-        nome_da_saida(aparelho)
-    );
+    let nomes: Vec<alloc::string::String> = ligadas
+        .iter()
+        .map(|s| {
+            let dac = s.caminho.last().map_or(s.pino, |&(no, _)| no);
+            alloc::format!(
+                "{} (nó {}, conversor {dac})",
+                nome_da_saida(s.aparelho),
+                s.pino
+            )
+        })
+        .collect();
+    let texto = alloc::format!("Intel HDA, codec {codec}, {}", nomes.join(", "));
     *DESCRICAO.pegar() = Some(texto.clone());
     *SOM.pegar() = Some(Som {
         registros,
