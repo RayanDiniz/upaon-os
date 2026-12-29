@@ -6,7 +6,7 @@ A conclusão: o que mais rende são padrões abertos, não drivers de fabricante
 
 ## O que o Upaon já tem
 
-Barramento PCI, discos SATA (AHCI) e NVMe, a placa de rede Intel PRO/1000 nos modelos que as máquinas virtuais imitam (82540EM e 82545, ids `100E` e `100F`), as placas de rede dos PCs (Intel I219 e parecidas, 82574, I210, I211, I225 e I226, e Realtek RTL8111/8168 e RTL8125, na Etapa 12c; só as que o QEMU imita foram testadas), USB xHCI com teclado, mouse, tablet e tela de toque HID, hubs USB (Etapa 12c) e pendrives e HDs externos pelo Bulk-Only (Etapa 12c), teclado e mouse PS/2, a tela que o UEFI deixa pronta, o som Intel HD Audio (com as saídas dos codecs dos PCs na Etapa 12c), o botão de energia e o desligar pelo ACPI, vários processadores e os virtio (disco, rede, vídeo, entrada e sorteio).
+Barramento PCI, discos SATA (AHCI) e NVMe, a placa de rede Intel PRO/1000 nos modelos que as máquinas virtuais imitam (82540EM e 82545, ids `100E` e `100F`), as placas de rede dos PCs (Intel I219 e parecidas, 82574, I210, I211, I225 e I226, e Realtek RTL8111/8168 e RTL8125, na Etapa 12c; só as que o QEMU imita foram testadas), USB xHCI com teclado, mouse, tablet e tela de toque HID, hubs USB (Etapa 12c) e pendrives e HDs externos pelo Bulk-Only (Etapa 12c), a rede pelo USB (RNDIS, CDC-ECM e CDC-NCM, Etapa 12c; só o RNDIS testado, no QEMU), teclado e mouse PS/2, a tela que o UEFI deixa pronta, o som Intel HD Audio (com as saídas dos codecs dos PCs na Etapa 12c), o botão de energia e o desligar pelo ACPI, vários processadores e os virtio (disco, rede, vídeo, entrada e sorteio).
 
 ## Ordem, da que cobre mais máquinas para a que cobre menos
 
@@ -28,7 +28,7 @@ Barramento PCI, discos SATA (AHCI) e NVMe, a placa de rede Intel PRO/1000 nos mo
 | USB xHCI com hubs | Todas as portas USB | [xHCI 1.2c e 2.0](https://www.intel.com/content/www/us/en/products/docs/io/universal-serial-bus/universal-serial-bus-specifications.html), públicas | Média | Tem, sem hubs |
 | USB HID | Teclado, mouse, tablet, toque, controle de jogo | [HID 1.11](https://usb.org/node/1826) | Baixa | Tem |
 | USB mass storage (BOT e UASP) | Pendrive, HD externo, leitor de cartão | USB-IF | Baixa a média | Não |
-| USB rede (CDC-NCM, CDC-ECM, RNDIS) | Celular ancorado, adaptadores USB de rede | USB-IF; a Microsoft recomenda NCM no lugar de RNDIS ([classes USB do Windows](https://learn.microsoft.com/windows-hardware/drivers/usbcon/supported-usb-classes)) | Média | Não |
+| USB rede (CDC-NCM, CDC-ECM, RNDIS) | Celular ancorado, adaptadores USB de rede | USB-IF; a Microsoft recomenda NCM no lugar de RNDIS ([classes USB do Windows](https://learn.microsoft.com/windows-hardware/drivers/usbcon/supported-usb-classes)) | Média | Tem (Etapa 12c) |
 | SATA (AHCI) | 46% dos discos na amostra | [AHCI 1.3.1](https://www.intel.com/content/www/us/en/io/serial-ata/serial-ata-ahci-spec-rev1-3-1.html) | Média | Tem |
 | NVMe | 45% dos discos na amostra, e as VPS | [NVMe Base 2.0e](https://nvmexpress.org/wp-content/uploads/NVM-Express-Base-Specification-2.0e-2024.07.29-Ratified.pdf) | Média | Tem |
 | SD e eMMC (SDHCI) | Notebooks baratos, leitores SD, Pine e Raspberry Pi | SD Association (não conferida) | Média | Não |

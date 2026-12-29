@@ -25,9 +25,16 @@
 //! (classe de armazenamento, só bulk) ficam com os dois pontos bulk ligados
 //! e vão para o `usb_armazenamento`, que fala SCSI com eles.
 //!
+//! Placas de rede USB (Etapa 12c): o celular ancorado (RNDIS ou CDC-NCM)
+//! e os adaptadores de rede USB que falam os padrões CDC-ECM ou CDC-NCM. O
+//! `xhci` liga os pontos bulk e deixa pedidos de recepção no ponto de
+//! entrada, como no HID; os quadros que chegam ficam numa fila, e o
+//! `usb_rede` fala o resto do protocolo.
+//!
 //! Por enquanto, a procura é só no boot: um dispositivo ligado depois não
 //! aparece.
 
+use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 use core::ptr::{read_volatile, write_volatile};
 use core::sync::atomic::{Ordering, fence};
@@ -231,6 +238,7 @@ pub struct Achados {
     /// Os teclados, mouses e telas de toque.
     pub nomes: Vec<&'static str>,
     pub discos: Vec<Granel>,
+    pub redes: Vec<RedeUsb>,
 }
 
 /// Um pendrive ou disco USB, para o `usb_armazenamento`.
@@ -257,6 +265,77 @@ pub enum ErroUsb {
     Falhou,
 }
 
+/// Uma placa de rede USB, para o `usb_rede`.
+pub struct RedeUsb {
+    pub controlador: usize,
+    pub slot: u8,
+    /// O índice (DCI) do ponto bulk de saída; o de entrada fica no `xhci`.
+    pub saida: u8,
+    /// A interface de controle (os pedidos do RNDIS e do CDC vão para ela).
+    pub interface: u8,
+    pub tipo: TipoRede,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TipoRede {
+    /// CDC-ECM, com o índice do texto que traz o MAC.
+    Ecm {
+        mac: u8,
+    },
+    /// CDC-NCM, o padrão novo (quadros em blocos), com o índice do MAC.
+    Ncm {
+        mac: u8,
+    },
+    Rndis,
+}
+
+/// O que achar uma interface de rede numa configuração.
+struct InterfaceRede {
+    tipo: TipoRede,
+    controle: u8,
+    dados: u8,
+    alternativa: u8,
+    pontos: Armazenamento,
+}
+
+/// O ponto de entrada de uma placa de rede USB: pedidos sempre na fila e os
+/// quadros que chegaram.
+struct PontoRede {
+    slot: u8,
+    ponto: u8,
+    anel: Anel,
+    /// `PEDIDOS_REDE` pedaços de `TAMANHO_PEDIDO_REDE` bytes.
+    pedacos: u64,
+    proximo: usize,
+    prontos: VecDeque<Vec<u8>>,
+}
+
+const PEDIDOS_REDE: usize = 8;
+const TAMANHO_PEDIDO_REDE: usize = 2048;
+/// Quantos quadros esperam no máximo; os de depois se perdem.
+const MAIOR_FILA_REDE: usize = 64;
+
+impl PontoRede {
+    fn pedir(&mut self) {
+        let pedaco = self.pedacos + ((self.proximo % PEDIDOS_REDE) * TAMANHO_PEDIDO_REDE) as u64;
+        self.proximo += 1;
+        // Normal, com aviso de pacote curto (bit 2) e de fim (bit 5).
+        self.anel.colocar(
+            pedaco,
+            TAMANHO_PEDIDO_REDE as u32,
+            TRB_NORMAL << 10 | 1 << 2 | 1 << 5,
+        );
+    }
+}
+
+/// O anel de controle de um hub, pendrive ou placa de rede, com uma página
+/// para os dados dos pedidos.
+struct Controle {
+    slot: u8,
+    anel: Anel,
+    espaco: u64,
+}
+
 /// A interface de armazenamento de um pendrive: os pontos bulk.
 struct Armazenamento {
     entrada: u8,
@@ -280,7 +359,8 @@ pub struct Xhci {
     entradas: Vec<Entrada>,
     granel: Vec<PontoGranel>,
     /// Os anéis de controle dos hubs e pendrives, que voltam a ser usados.
-    controles: Vec<(u8, Anel)>,
+    controles: Vec<Controle>,
+    redes: Vec<PontoRede>,
 }
 
 static CONTROLADORES: Trava<Vec<Xhci>> = Trava::new(Vec::new());
@@ -362,6 +442,7 @@ pub fn ligar(funcao: &Funcao) -> Result<Achados, &'static str> {
         entradas: Vec::new(),
         granel: Vec::new(),
         controles: Vec::new(),
+        redes: Vec::new(),
     };
     // Dá tempo para as portas perceberem o que está ligado.
     pausa(5_000_000);
@@ -388,6 +469,53 @@ pub fn transferir(
     let mut lista = CONTROLADORES.pegar();
     let xhci = lista.get_mut(controlador).ok_or(ErroUsb::Falhou)?;
     xhci.transferir(slot, ponto, fisico, tamanho)
+}
+
+/// Um pedido de controle num dispositivo já ligado (ver `usb_rede`), com
+/// até uma página de dados: na entrada, os dados voltam em `dados`.
+pub fn pedido_usb(
+    controlador: usize,
+    slot: u8,
+    tipo: u8,
+    pedido_: u8,
+    valor: u16,
+    indice: u16,
+    dados: &mut [u8],
+) -> Result<(), &'static str> {
+    let tamanho = dados.len().min(TAMANHO_PAGINA as usize);
+    let mut lista = CONTROLADORES.pegar();
+    let xhci = lista
+        .get_mut(controlador)
+        .ok_or("o controlador USB sumiu")?;
+    let espaco = xhci
+        .controles
+        .iter()
+        .find(|c| c.slot == slot)
+        .ok_or("dispositivo USB desconhecido")?
+        .espaco;
+    let pagina = virtual_(espaco) as *mut u8;
+    // SEGURANÇA: a página é deste dispositivo e cabe `tamanho` bytes.
+    unsafe {
+        if tipo & 0x80 == 0 {
+            core::ptr::copy_nonoverlapping(dados.as_ptr(), pagina, tamanho);
+        } else {
+            core::ptr::write_bytes(pagina, 0, tamanho);
+        }
+    }
+    xhci.pedido_de_controle(slot, pedido(tipo, pedido_, valor, indice, tamanho as u16))?;
+    if tipo & 0x80 != 0 {
+        // SEGURANÇA: a mesma de cima.
+        unsafe { core::ptr::copy_nonoverlapping(pagina, dados.as_mut_ptr(), tamanho) };
+    }
+    Ok(())
+}
+
+/// O próximo quadro que chegou numa placa de rede USB.
+pub fn receber_rede(controlador: usize, slot: u8) -> Option<Vec<u8>> {
+    CONTROLADORES
+        .pegar()
+        .get_mut(controlador)?
+        .receber_rede(slot)
 }
 
 /// Solta um ponto que o dispositivo parou (STALL): reinicia o ponto no
@@ -702,6 +830,18 @@ impl Xhci {
                 achados,
             );
         }
+        if let Some(rede) = achar_rede(&bytes) {
+            return self.ligar_rede(
+                slot,
+                controle,
+                entrada,
+                rota,
+                espaco,
+                valor_configuracao,
+                rede,
+                achados,
+            );
+        }
         if let Some(armazenamento) = achar_armazenamento(&bytes) {
             return self.ligar_armazenamento(
                 slot,
@@ -715,7 +855,43 @@ impl Xhci {
             );
         }
         let Some(interface) = achar_hid(&bytes) else {
-            return Ok(()); // um tipo que o Upaon ainda não conhece
+            // A placa de rede de muitos adaptadores (e a do QEMU) fica na
+            // segunda configuração: o CDC-ECM ou o RNDIS.
+            self.controle(slot, &mut controle, pedido(0x80, 6, 0x0100, 0, 18), espaco)?;
+            // SEGURANÇA: o espaço recebeu o descritor do dispositivo.
+            let configuracoes = unsafe { read_volatile(config.add(17)) };
+            if configuracoes < 2 {
+                return Ok(()); // um tipo que o Upaon ainda não conhece
+            }
+            self.controle(slot, &mut controle, pedido(0x80, 6, 0x0201, 0, 9), espaco)?;
+            // SEGURANÇA: o espaço recebeu o cabeçalho da configuração.
+            let total = unsafe {
+                read_volatile(config.add(2)) as u16 | (read_volatile(config.add(3)) as u16) << 8
+            }
+            .min(TAMANHO_PAGINA as u16);
+            self.controle(
+                slot,
+                &mut controle,
+                pedido(0x80, 6, 0x0201, 0, total),
+                espaco,
+            )?;
+            // SEGURANÇA: a configuração inteira está no espaço.
+            let segunda: Vec<u8> = (0..total as usize)
+                .map(|i| unsafe { read_volatile(config.add(i)) })
+                .collect();
+            return match achar_rede(&segunda) {
+                Some(rede) => self.ligar_rede(
+                    slot,
+                    controle,
+                    entrada,
+                    rota,
+                    espaco,
+                    segunda.get(5).copied().unwrap_or(2),
+                    rede,
+                    achados,
+                ),
+                None => Ok(()),
+            };
         };
         self.controle(
             slot,
@@ -894,7 +1070,11 @@ impl Xhci {
                 Err(e) => crate::logln!("Aviso: a porta {porta} do hub não ligou: {e}"),
             }
         }
-        self.controles.push((slot, controle));
+        self.controles.push(Controle {
+            slot,
+            anel: controle,
+            espaco,
+        });
         Ok(())
     }
 
@@ -994,6 +1174,35 @@ impl Xhci {
             pedido(0x00, 9, configuracao as u16, 0, 0),
             espaco,
         )?;
+        let (ponto_entrada, anel_entrada) = self.ligar_pontos_bulk(slot, entrada, &rota, &a)?;
+        self.granel.push(PontoGranel {
+            slot,
+            ponto: ponto_entrada,
+            anel: anel_entrada,
+        });
+        self.controles.push(Controle {
+            slot,
+            anel: controle,
+            espaco,
+        });
+        achados.discos.push(Granel {
+            controlador: self.indice,
+            slot,
+            entrada: ponto_entrada,
+            saida: (a.saida & 0xF) * 2,
+        });
+        Ok(())
+    }
+
+    /// Liga os dois pontos bulk. O de saída fica em `granel` (para o
+    /// `transferir`); o de entrada é devolvido, com o anel dele.
+    fn ligar_pontos_bulk(
+        &mut self,
+        slot: u8,
+        entrada: u64,
+        rota: &Rota,
+        a: &Armazenamento,
+    ) -> Result<(u8, Anel), &'static str> {
         let ponto_entrada = (a.entrada & 0xF) * 2 + 1;
         let ponto_saida = (a.saida & 0xF) * 2;
         let anel_entrada = Anel::novo()?;
@@ -1005,7 +1214,7 @@ impl Xhci {
                 virtual_(entrada).add(1),
                 1 | 1 << ponto_entrada | 1 << ponto_saida,
             );
-            self.escrever_slot(entrada, &rota, ponto_entrada.max(ponto_saida) as u32, None);
+            self.escrever_slot(entrada, rota, ponto_entrada.max(ponto_saida) as u32, None);
             // Tipo 6: bulk de entrada; tipo 2: bulk de saída.
             for (ponto, tipo, pacote, anel) in [
                 (ponto_entrada, 6, a.pacote_entrada, &anel_entrada),
@@ -1022,22 +1231,10 @@ impl Xhci {
         self.comando(entrada, TRB_CONFIGURAR_PONTO << 10 | (slot as u32) << 24)?;
         self.granel.push(PontoGranel {
             slot,
-            ponto: ponto_entrada,
-            anel: anel_entrada,
-        });
-        self.granel.push(PontoGranel {
-            slot,
             ponto: ponto_saida,
             anel: anel_saida,
         });
-        self.controles.push((slot, controle));
-        achados.discos.push(Granel {
-            controlador: self.indice,
-            slot,
-            entrada: ponto_entrada,
-            saida: ponto_saida,
-        });
-        Ok(())
+        Ok((ponto_entrada, anel_entrada))
     }
 
     fn transferir(
@@ -1082,15 +1279,104 @@ impl Xhci {
         self.comando(fila, TRB_POSICAO_DA_FILA << 10 | alvo)?;
         // CLEAR_FEATURE(ENDPOINT_HALT) com o endereço do ponto.
         let endereco = (ponto / 2) as u16 | if ponto % 2 == 1 { 0x80 } else { 0 };
+        self.pedido_de_controle(slot, pedido(0x02, 1, 0, endereco, 0))
+            .map(|_| ())
+    }
+
+    /// Um pedido de controle num dispositivo já ligado, com os dados na
+    /// página do anel de controle dele. Devolve o endereço físico da página.
+    fn pedido_de_controle(&mut self, slot: u8, p: Pedido) -> Result<u64, &'static str> {
         let i = self
             .controles
             .iter()
-            .position(|(s, _)| *s == slot)
-            .ok_or("ponto USB desconhecido")?;
-        let (s, mut controle) = self.controles.swap_remove(i);
-        let resultado = self.controle(s, &mut controle, pedido(0x02, 1, 0, endereco, 0), 0);
-        self.controles.push((s, controle));
-        resultado
+            .position(|c| c.slot == slot)
+            .ok_or("dispositivo USB desconhecido")?;
+        let mut c = self.controles.swap_remove(i);
+        let resultado = self.controle(slot, &mut c.anel, p, c.espaco);
+        if resultado.is_err() {
+            // Um STALL para o ponto de controle: ele só volta depois de
+            // reiniciado, com a fila no próximo TRB livre. Se o ponto não
+            // tinha parado, o controlador recusa e nada muda.
+            let alvo = 1 << 16 | (slot as u32) << 24;
+            if self.comando(0, TRB_REINICIAR_PONTO << 10 | alvo).is_ok() {
+                let fila = (c.anel.fisico + 16 * c.anel.indice as u64) | c.anel.ciclo as u64;
+                let _ = self.comando(fila, TRB_POSICAO_DA_FILA << 10 | alvo);
+            }
+        }
+        let espaco = c.espaco;
+        self.controles.push(c);
+        resultado.map(|_| espaco)
+    }
+
+    /// Uma placa de rede: a configuração, a interface de dados, os pontos
+    /// bulk e os pedidos de recepção.
+    #[allow(clippy::too_many_arguments)]
+    fn ligar_rede(
+        &mut self,
+        slot: u8,
+        mut controle: Anel,
+        entrada: u64,
+        rota: Rota,
+        espaco: u64,
+        configuracao: u8,
+        rede: InterfaceRede,
+        achados: &mut Achados,
+    ) -> Result<(), &'static str> {
+        self.controle(
+            slot,
+            &mut controle,
+            pedido(0x00, 9, configuracao as u16, 0, 0),
+            espaco,
+        )?;
+        if rede.alternativa != 0 {
+            // SET_INTERFACE: no CDC-ECM, os pontos ficam na alternativa 1.
+            self.controle(
+                slot,
+                &mut controle,
+                pedido(0x01, 11, rede.alternativa as u16, rede.dados as u16, 0),
+                espaco,
+            )?;
+        }
+        let (ponto_entrada, anel_entrada) =
+            self.ligar_pontos_bulk(slot, entrada, &rota, &rede.pontos)?;
+        let pedacos = fisica::alocar_zerada(PEDIDOS_REDE * TAMANHO_PEDIDO_REDE / 4096)
+            .ok_or("sem memória para a rede USB")?;
+        let mut ponto = PontoRede {
+            slot,
+            ponto: ponto_entrada,
+            anel: anel_entrada,
+            pedacos,
+            proximo: 0,
+            prontos: VecDeque::new(),
+        };
+        for _ in 0..PEDIDOS_REDE {
+            ponto.pedir();
+        }
+        self.tocar(slot, ponto_entrada as u32);
+        self.redes.push(ponto);
+        self.controles.push(Controle {
+            slot,
+            anel: controle,
+            espaco,
+        });
+        achados.redes.push(RedeUsb {
+            controlador: self.indice,
+            slot,
+            saida: (rede.pontos.saida & 0xF) * 2,
+            interface: rede.controle,
+            tipo: rede.tipo,
+        });
+        Ok(())
+    }
+
+    /// Os quadros que chegaram numa placa de rede USB.
+    fn receber_rede(&mut self, slot: u8) -> Option<Vec<u8>> {
+        self.sondar();
+        self.redes
+            .iter_mut()
+            .find(|r| r.slot == slot)?
+            .prontos
+            .pop_front()
     }
 
     /// Um pedido de controle no ponto 0, com os dados (se houver) no
@@ -1142,6 +1428,33 @@ impl Xhci {
     /// Um relatório de um teclado, mouse ou tela de toque: entrega e pede o
     /// próximo. Um evento de outro ponto é ignorado.
     fn tratar_relatorio(&mut self, e: Evento) {
+        if let Some(rede) = self
+            .redes
+            .iter_mut()
+            .find(|r| r.slot == e.slot() && r.ponto == e.ponto())
+        {
+            if matches!(e.codigo(), SUCESSO | PACOTE_CURTO) {
+                let trb = virtual_(e.parametro);
+                // SEGURANÇA: o TRB é do anel deste ponto, que o controlador
+                // acabou de devolver; o pedaço tem `TAMANHO_PEDIDO_REDE`.
+                let pedaco =
+                    unsafe { read_volatile(trb) as u64 | (read_volatile(trb.add(1)) as u64) << 32 };
+                let faltou = (e.estado & 0xFF_FFFF) as usize;
+                let n = TAMANHO_PEDIDO_REDE.saturating_sub(faltou);
+                if n > 0 && rede.prontos.len() < MAIOR_FILA_REDE {
+                    let origem = virtual_(pedaco) as *const u8;
+                    // SEGURANÇA: a mesma de cima.
+                    let quadro: Vec<u8> = (0..n)
+                        .map(|i| unsafe { read_volatile(origem.add(i)) })
+                        .collect();
+                    rede.prontos.push_back(quadro);
+                }
+            }
+            rede.pedir();
+            let (slot, ponto) = (rede.slot, rede.ponto);
+            self.tocar(slot, ponto as u32);
+            return;
+        }
         {
             let Some(entrada) = self
                 .entradas
@@ -1232,6 +1545,73 @@ fn achar_armazenamento(bytes: &[u8]) -> Option<Armazenamento> {
         pacote_entrada,
         saida,
         pacote_saida,
+    })
+}
+
+/// Uma placa de rede na configuração: a interface de controle (CDC-ECM:
+/// classe 2, subclasse 6; CDC-NCM: classe 2, subclasse 0x0D; RNDIS: classe 0xE0, subclasse 1, protocolo 3, ou
+/// classe 2, subclasse 2, protocolo 0xFF) e, logo depois, a interface de
+/// dados (classe 0x0A) com os dois pontos bulk.
+fn achar_rede(bytes: &[u8]) -> Option<InterfaceRede> {
+    let mut tipo: Option<(TipoRede, u8)> = None;
+    let mut dados: Option<(u8, u8)> = None;
+    let (mut entrada, mut saida) = (None, None);
+    for d in descritores(bytes) {
+        match d[1] {
+            4 if d.len() >= 9 => {
+                if dados.is_some() && entrada.is_some() && saida.is_some() {
+                    break;
+                }
+                let (numero, alternativa, classe, subclasse, protocolo) =
+                    (d[2], d[3], d[5], d[6], d[7]);
+                match (classe, subclasse, protocolo) {
+                    (2, 6, _) => tipo = Some((TipoRede::Ecm { mac: 0 }, numero)),
+                    (2, 0x0D, _) => tipo = Some((TipoRede::Ncm { mac: 0 }, numero)),
+                    (0xE0, 1, 3) | (2, 2, 0xFF) => tipo = Some((TipoRede::Rndis, numero)),
+                    (0x0A, _, _) if tipo.is_some() => {
+                        dados = Some((numero, alternativa));
+                        entrada = None;
+                        saida = None;
+                    }
+                    _ => {
+                        if dados.is_some() {
+                            break;
+                        }
+                    }
+                }
+            }
+            // O descritor funcional "Ethernet" do CDC: o índice do texto com
+            // o MAC.
+            0x24 if d.len() >= 4 && d[2] == 0x0F => {
+                if let Some((TipoRede::Ecm { mac } | TipoRede::Ncm { mac }, _)) = tipo.as_mut() {
+                    *mac = d[3];
+                }
+            }
+            5 if dados.is_some() && d.len() >= 7 && d[3] & 3 == 2 => {
+                let pacote = d[4] as u16 | (d[5] as u16) << 8;
+                if d[2] & 0x80 != 0 {
+                    entrada.get_or_insert((d[2], pacote));
+                } else {
+                    saida.get_or_insert((d[2], pacote));
+                }
+            }
+            _ => {}
+        }
+    }
+    let (tipo, controle) = tipo?;
+    let (dados, alternativa) = dados?;
+    let ((entrada, pacote_entrada), (saida, pacote_saida)) = (entrada?, saida?);
+    Some(InterfaceRede {
+        tipo,
+        controle,
+        dados,
+        alternativa,
+        pontos: Armazenamento {
+            entrada,
+            pacote_entrada,
+            saida,
+            pacote_saida,
+        },
     })
 }
 
