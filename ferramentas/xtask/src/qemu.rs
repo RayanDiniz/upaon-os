@@ -173,13 +173,24 @@ fn comando(
         } else {
             "usb-mouse,bus=usb.0,port=2.1"
         };
+        // A rede de um PC de mesa (Etapa 12c): o Intel 82574 (a família do
+        // I219) com o tablet, o Intel 82576 (a família do I210) com o mouse.
+        let placa = if hardware == Hardware::Usb {
+            "e1000e,netdev=rede,romfile="
+        } else {
+            "igb,netdev=rede,romfile="
+        };
         cmd.args(["-machine", "i8042=off", "-vga", "std"])
             .args(["-device", "qemu-xhci,id=usb"])
             .args(["-device", "usb-kbd,bus=usb.0,port=1"])
             .args(["-device", "usb-hub,bus=usb.0,port=2"])
             .args(["-device", ponteiro])
             .args(["-device", "nvme,serial=upaon,drive=dados"])
-            .args(["-nic", "none"]);
+            .args(["-nic", "none", "-netdev"])
+            .arg(format!(
+                "user,id=rede,hostfwd=tcp:127.0.0.1:{porta_ponte}-:{PORTA_CAIS}"
+            ))
+            .args(["-device", placa]);
         return Ok(cmd);
     }
     // O disco de dados (ext2), num virtio-blk nas duas arquiteturas.
@@ -630,12 +641,14 @@ pub fn testar_boot(
         testar_pc(&mut sessao)?;
         drop(sessao);
 
-        println!("==> [{arq}] Partida 2d: o disco NVMe e o teclado e o tablet USB");
+        println!(
+            "==> [{arq}] Partida 2d: o disco NVMe, o teclado e o tablet USB e a rede Intel 82574"
+        );
         let mut sessao = Sessao::abrir_com(arq, iso, disco, porta, Hardware::Usb)?;
         testar_usb(&mut sessao, false)?;
         drop(sessao);
 
-        println!("==> [{arq}] Partida 2e: o mouse USB");
+        println!("==> [{arq}] Partida 2e: o mouse USB e a rede Intel 82576");
         let mut sessao = Sessao::abrir_com(arq, iso, disco, porta, Hardware::UsbMouse)?;
         testar_usb(&mut sessao, true)?;
         drop(sessao);
@@ -1296,6 +1309,11 @@ fn testar_usb(sessao: &mut Sessao, mouse: bool) -> Result<(), String> {
     let mut faltam = vec![
         "Disco disco0: NVMe",
         "USB: hub de",
+        if mouse {
+            "Rede rede0: Intel 82576"
+        } else {
+            "Rede rede0: Intel 82574"
+        },
         "Entrada: teclado USB",
         if mouse {
             "Entrada: mouse USB"
@@ -1320,6 +1338,10 @@ fn testar_usb(sessao: &mut Sessao, mouse: bool) -> Result<(), String> {
     sessao.esperar_linha("a nota pelo disco NVMe", limite, |l| {
         l.trim() == "Ola do disco!"
     })?;
+    sessao.comando("rede")?;
+    sessao.esperar("(dhcp)", limite)?;
+    sessao.comando("ping -c 2 10.0.2.2")?;
+    sessao.esperar("resposta de 10.0.2.2", limite)?;
 
     // O teclado USB na tela de entrada.
     let (largura, altura) = entrar_na_area_de_trabalho(sessao, &mut qmp, limite)?;

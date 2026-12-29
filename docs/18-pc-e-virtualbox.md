@@ -70,6 +70,33 @@ para mandar, cada um com 32 pedaços de 2 KiB. A pilha de rede do núcleo
 fala com ela pela mesma interface do virtio-net, então o DHCP, o DNS, o
 `ping`, o HTTPS e o `ponte shell` funcionam igual.
 
+### Rede dos PCs de mesa (Etapa 12c)
+
+As placas de rede cabeada das placas-mãe, que a mesma interface liga à
+pilha de rede:
+
+- **Intel do chipset e 82574** (`e1000.rs`): o I219 (e os anteriores
+  82579, I217 e I218), que vem nas placas-mãe Intel, e o 82574L. Usam os
+  mesmos registros e descritores do PRO/1000. As do chipset não são
+  reiniciadas (o reinício delas mexe no PHY e pede uma sequência própria;
+  o firmware já deixa a placa pronta) e o MAC vem do que o firmware deixou
+  no primeiro endereço de recepção.
+- **Intel I210, I211, I225 e I226** (`igb.rs`): placas avulsas e de
+  placa-mãe, da família do 82576 e do I350. Os registros das filas mudam
+  de lugar, e os descritores são os "avançados": para receber, a placa
+  escreve o estado e o tamanho por cima do endereço do pedaço, que o Upaon
+  põe de volta ao devolver o descritor.
+- **Realtek RTL8111/8168 e RTL8125** (`rtl8168.rs`): a rede da maioria
+  das placas-mãe. Sem datasheet público, os registros seguem o driver
+  `r8169` do Linux. Cada descritor tem o bit "da placa" (OWN), o fim do
+  anel e o tamanho. Por enquanto, só a configuração comum a todos os
+  chips, sem as sequências de cada versão nem o firmware do PHY que alguns
+  pedem.
+
+O QEMU imita o 82574L (`e1000e`) e o 82576 (`igb`), e os testes ligam os
+dois, com DHCP e `ping`. O I219, o I210, o I225 e as Realtek só dá para
+testar num PC de verdade.
+
 ### Pontes PCI Express
 
 Num PC, o NVMe, o USB e a placa de rede costumam ficar atrás de portas PCI

@@ -256,7 +256,7 @@ Os drivers que tiram o Upaon do VirtualBox e o fazem funcionar na maioria dos PC
 - O que o QEMU imita (hub USB, pendrive e rede pelo USB) é testado no QEMU; as placas Realtek e Intel dos PCs, só num PC de verdade.
 - O notebook (leitor de AML do ACPI, touchpad e tela de toque I2C-HID, bateria, tampa e brilho) e mais de um monitor na Intel integrada continuam como a Etapa 12 diz: entram quando houver um notebook para testar.
 - **Marco:** um PC de mesa comum liga pelo pendrive, acha o teclado e o mouse atrás de um hub USB, pega endereço pela placa de rede da placa-mãe ou pelo celular ligado no USB, e copia um arquivo para outro pendrive.
-- Em partes. A parte 1, de 28/12/2026, traz os hubs USB (USB 2 e USB 3, até 5 níveis) e os pendrives e HDs externos pelo Bulk-Only; o instalador grava o Upaon num pendrive, e o Upaon liga por ele ([documento do PC e do VirtualBox](18-pc-e-virtualbox.md)).
+- Em partes. A parte 1, de 28/12/2026, traz os hubs USB (USB 2 e USB 3, até 5 níveis) e os pendrives e HDs externos pelo Bulk-Only; o instalador grava o Upaon num pendrive, e o Upaon liga por ele ([documento do PC e do VirtualBox](18-pc-e-virtualbox.md)). A parte 2, também de 28/12/2026, traz a rede cabeada dos PCs: Intel I219 (e 82579, I217, I218), 82574, I210, I211, I225 e I226 e Realtek RTL8111/8168 e RTL8125. O QEMU testa o 82574 e o 82576; as outras esperam um PC de verdade.
 
 ## Etapa 13 — Edição Upaon Móvel
 
