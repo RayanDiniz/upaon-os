@@ -242,7 +242,7 @@ O modelo de área de trabalho da ZinidTech para o `vitral`, aprovado pelo Rayan 
 - Na Etapa 19: o nível cheio, com escala suave, desfoque e 120 Hz pela GPU.
 - A árvore de acessibilidade da `libtela`, para o leitor de tela, não depende de hardware e entra assim que o trilho estiver estável.
 - **Marco:** no QEMU, três apps abrem lado a lado no trilho sem nenhum redimensionamento à mão, uma janela vai de uma ilha para outra pelo teclado, pelo mouse e pelo toque, e o teste confere as posições das colunas pelo registro do `vitral`.
-- A parte 1, de 29/12/2026, traz o trilho com os quatro tamanhos fixos, as ilhas com os botões na barra, as zonas de encaixe ao arrastar, a pinça e o canto trocando entre os tamanhos e os atalhos com Super ([documento 19](19-area-de-trabalho.md)). Rolar o trilho com Shift+roda e dois dedos espera a roda do mouse e o gesto de dois dedos na `entrada`.
+- A parte 1, de 29/12/2026, traz o trilho com os quatro tamanhos fixos, as ilhas com os botões na barra, as zonas de encaixe ao arrastar, a pinça e o canto trocando entre os tamanhos e os atalhos com Super ([documento 19](19-area-de-trabalho.md)). Rolar o trilho com Shift+roda e dois dedos espera a roda do mouse e o gesto de dois dedos na `entrada`. A parte 2 começa com a camada flutuante (Super+F, e `flutuante` no catálogo) e a busca única (Super sozinha ou Super+Espaço, com janelas, apps e ações); os diálogos que um app abre e as animações vêm depois.
 
 ## Etapa 12c — PCs reais
 

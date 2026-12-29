@@ -1193,6 +1193,38 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
     qmp.arrastar((tx + 60, ty - 15), ilha_1, largura, altura)?;
     sessao.esperar("vitral: terminal levada para a Ilha 1", limite)?;
     conferir_trilho(sessao, 1, &lado_a_lado, limite)?;
+    janela_do_vitral(sessao, "terminal", "em", limite)?;
+    // A camada flutuante: Super+F tira o terminal do trilho (a calculadora
+    // fica sozinha nele), a janela flutuante vai junto com o dedo, e Super+F
+    // a devolve ao trilho, de novo ao lado da calculadora.
+    qmp.atalho(&["meta_l", "f"])?;
+    sessao.esperar("vitral: terminal flutuante", limite)?;
+    let (fx, fy, _, _) = janela_do_vitral(sessao, "terminal", "em", limite)?;
+    conferir_trilho(sessao, 1, &format!("calculadora 0+{terco}"), limite)?;
+    qmp.arrastar((fx + 60, fy - 15), (fx + 160, fy + 25), largura, altura)?;
+    let (gx, gy, _, _) = janela_do_vitral(sessao, "terminal", "movida para", limite)?;
+    if (gx, gy) != (fx + 100, fy + 40) {
+        return Err(format!(
+            "a janela flutuante devia ir para {},{} e foi para {gx},{gy}",
+            fx + 100,
+            fy + 40
+        ));
+    }
+    qmp.atalho(&["meta_l", "f"])?;
+    sessao.esperar("vitral: terminal no trilho", limite)?;
+    conferir_trilho(sessao, 1, &lado_a_lado, limite)?;
+    // A busca: a tecla do sistema sozinha abre; "calc" acha a calculadora
+    // aberta, e "termnal", com uma letra a menos, o terminal.
+    for (digitado, achado) in [
+        ("calc", "Calculadora (Ilha 1)"),
+        ("termnal", "Terminal (Ilha 1)"),
+    ] {
+        qmp.atalho(&["meta_l"])?;
+        sessao.esperar("vitral: busca aberta", limite)?;
+        qmp.digitar(digitado)?;
+        qmp.tecla("ret")?;
+        sessao.esperar(&format!("vitral: busca: {achado}"), limite)?;
+    }
     std::thread::sleep(Duration::from_millis(500));
     qmp.digitar("diz ola-do-terminal")?;
     qmp.tecla("ret")?;

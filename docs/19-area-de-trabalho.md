@@ -37,7 +37,9 @@ Ao ligar, o Upaon mostra a tela de entrada. Entre com o usuário e a senha (na i
 
 | Para | Mouse ou toque | Teclado |
 |---|---|---|
-| Abrir um app | Botão "Upaon." da barra, depois o app no menu | Super (a tecla do Windows) sozinha ou Ctrl+Esc, as setas e Enter |
+| Abrir um app | Botão "Upaon." da barra, depois o app no menu | Ctrl+Esc, as setas e Enter; ou a busca |
+| Buscar apps, janelas e ações | | Super (a tecla do Windows) sozinha ou Super+Espaço, digitar, as setas e Enter |
+| Soltar a janela do trilho e prender de volta | Botão □ numa janela flutuante a devolve ao trilho | Super+F |
 | Ir para uma janela | Tocar nela ou no botão dela na barra | Alt+Tab, ou Super+← e Super+→ |
 | Mover | Arrastar a barra de título até onde ela deve cair | Super+Shift+← e Super+Shift+→ |
 | Mudar o tamanho (1/3, 1/2, 2/3, a tela inteira) | Arrastar o canto de baixo à direita, ou pinçar a janela com dois dedos | Super+R (Super+Shift+R volta) |
@@ -78,6 +80,10 @@ A janela da frente é a que tem o foco: as teclas vão para ela, e a barra de t�
 - **O foco** tem um traço na cor da ilha em cima da barra de título, além da barra mais clara, para não depender só de uma cor.
 - Uma ilha que fica vazia some quando a pessoa vai para outra, e as que sobram são numeradas de novo.
 
+**A camada flutuante.** Por cima do trilho ficam as janelas pequenas ou passageiras. Super+F leva a janela em foco do trilho para a camada flutuante (no meio da tela) e de volta, à direita das colunas da ilha. Uma janela flutuante se move arrastando a barra de título e muda de tamanho pelo canto, livremente, com no mínimo 220 x 140 pontos; o botão □ a devolve ao trilho. Ela é da ilha em que abriu e fica presa à janela que estava em foco quando ela abriu: quando essa janela vai para outra ilha, a flutuante vai junto. Um app abre direto na camada flutuante com `flutuante = true` no catálogo; por enquanto, nenhum app de fábrica faz isso, e a calculadora continua no trilho.
+
+**A busca.** A tecla do sistema sozinha, ou Super+Espaço, abre uma caixa no meio da tela. O que se digita filtra os resultados em grupos fixos: as janelas abertas (com a ilha de cada uma), os apps do catálogo e as ações (Nova ilha, Sair e Desligar). A busca não liga para acentos nem maiúsculas, aceita uma letra errada, a mais ou a menos (`termnal` acha o Terminal) e entende os nomes do Linux, como o shell (`bash` e `shell` acham o Terminal, `shutdown` acha Desligar). As setas escolhem, Enter abre, Esc fecha, e um toque num resultado também abre. Os arquivos, as configurações e os comandos entram na busca com o serviço de índice do `farol`.
+
 Se um dedo já estava tocando o app quando o segundo chegou, o toque do primeiro é cancelado: o app recebe o fim fora da janela, onde nada acontece. Depois da pinça, o dedo que fica é ignorado até todos saírem.
 
 **O menu Início** lê os apps de `/config/vitral/apps.toml`, na ordem do arquivo, e põe "Sair" no fim:
@@ -99,6 +105,8 @@ vitral: calculadora em 1,31 424x728
 vitral: trilho da Ilha 1: calculadora 0+426, terminal 426+640
 vitral: calculadora na coluna de 1/2
 vitral: terminal levada para a Ilha 2
+vitral: terminal flutuante
+vitral: busca: Terminal (Ilha 1)
 vitral: terminal saiu
 vitral: saindo da área de trabalho
 ```
@@ -157,7 +165,7 @@ A partida 2b do `cargo xtask testar` agora faz, no QEMU com virtio-gpu e tablet:
 3. faz 7+8 = 15 pelo toque e 8×7 = 56 pelas setas;
 4. confere que a calculadora abriu numa coluna de 1/3 à esquerda, passa para 1/2 com Super+R e faz 2+2 = 4 no tamanho novo;
 5. arrasta o canto de volta para perto de 1/3, confere o tamanho e faz 3×3 = 9 com as teclas no lugar novo;
-6. abre o Terminal pelo menu Início, confere que ele entrou lado a lado com a calculadora, leva o terminal para a Ilha 2 com Super+Shift+PgDn e traz de volta pelo toque, arrastando a barra de título até o botão da Ilha 1; depois digita `diz ola-do-terminal` e `quem` (que mostra `upaon`), confere que a senha pedida pelo `senha` não aparece e fecha com `exit`;
+6. abre o Terminal pelo menu Início, confere que ele entrou lado a lado com a calculadora, leva o terminal para a Ilha 2 com Super+Shift+PgDn e traz de volta pelo toque, arrastando a barra de título até o botão da Ilha 1; solta o terminal do trilho com Super+F, arrasta a janela flutuante, prende de volta, e acha a calculadora e o terminal pela busca ("calc" e "termnal"); depois digita `diz ola-do-terminal` e `quem` (que mostra `upaon`), confere que a senha pedida pelo `senha` não aparece e fecha com `exit`;
 7. fecha a calculadora com Alt+F4 e sai pelo menu, com Ctrl+Esc, seta para cima e Enter;
 8. confere que a tela de entrada voltou e que o login do console segue funcionando pela serial.
 
@@ -172,4 +180,4 @@ As partidas 2c (PC com PS/2) e 2d e 2e (USB) entram pela tela de entrada com o t
 - Telas de toque USB com vários dedos (hoje, o USB lê um dedo só), e mais de um monitor.
 - Áudio HDA e USB.
 - O notebook: touchpad, bateria e tampa pelo ACPI, brilho da tela.
-- As outras partes da Etapa 12b ([documento 21](21-ilhas-e-trilho.md)): as janelas flutuantes e os diálogos presos à janela, a visão geral (Super+Tab), as animações, a busca única, as notificações, copiar e colar e arrastar entre ilhas, e rolar o trilho com Shift+roda e com dois dedos.
+- As outras partes da Etapa 12b ([documento 21](21-ilhas-e-trilho.md)): os diálogos que um app abre presos à janela dele (o tipo de janela nas mensagens da `libtela`), a visão geral (Super+Tab), as animações, os arquivos e as configurações na busca, as notificações, copiar e colar e arrastar entre ilhas, e rolar o trilho com Shift+roda e com dois dedos.
