@@ -23,10 +23,11 @@ O driver fica em `nucleo/src/drivers/hda.rs`. O controlador conversa com o codec
 
 Na partida, o driver:
 
-1. reinicia o controlador e acha o primeiro codec;
-2. no grupo de funções de áudio do codec, escolhe uma saída: o alto-falante, depois o fone, depois a saída de linha, deixando de fora as que a configuração do codec diz que não têm ligação física;
-3. segue as ligações da saída, por misturadores e seletores, até um conversor digital-analógico (DAC), ligando a saída, tirando o mudo e pondo o volume em 3/4 pelo caminho;
-4. prepara uma fila de saída (stream) com um anel de 64 KiB na memória, em 48 kHz, 16 bits e dois canais, dividido em quatro pedaços.
+1. reinicia o controlador e procura, nos codecs que responderam, o primeiro com saídas analógicas: num PC, o codec da placa-mãe (Realtek ALC e parecidos) vem junto com o do HDMI, que não tem;
+2. no grupo de funções de áudio do codec, pega todas as saídas: o alto-falante, o fone e a saída de linha, deixando de fora as que a configuração do codec diz que não têm ligação física;
+3. segue as ligações de cada saída, por misturadores e seletores, até um conversor digital-analógico (DAC): escolhe a entrada certa nos seletores, tira o mudo da entrada usada nos misturadores e do caminho, põe o volume em 3/4, liga a saída (no fone, com o amplificador de fone) e o EAPD, que liga o amplificador externo, onde a saída tem;
+4. põe todos os DACs usados na mesma fila. Assim o som sai em todas as saídas ao mesmo tempo, sem a detecção do plugue: num PC de mesa, a caixa de som costuma ficar na saída de linha de trás e o fone na frente (Etapa 12c);
+5. prepara uma fila de saída (stream) com um anel de 64 KiB na memória, em 48 kHz, 16 bits e dois canais, dividido em quatro pedaços.
 
 O anel toca sem parar. A escrita em `/disp/som` vai à frente do ponto que o controlador está lendo; a cada tique do relógio, o driver apaga o pedaço que já tocou, e o anel volta ao silêncio quando ninguém escreve. Com o anel cheio, quem escreve espera (`Evento::Som`) até o próximo tique. Como os outros drivers, este não usa interrupções.
 
