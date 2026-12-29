@@ -4,6 +4,7 @@
 //! virtio (Etapa 10) e, para os PCs e o VirtualBox, os discos SATA (AHCI)
 //! e NVMe, a placa de rede Intel PRO/1000 e o USB (xHCI) com teclados,
 //! mouses e telas de toque (Etapa 11). O som pelo Intel HDA (Etapa 12).
+//! Hubs USB e pendrives (Etapa 12c).
 
 mod ahci;
 mod e1000;
@@ -11,6 +12,7 @@ pub mod hda;
 pub mod hid;
 mod nvme;
 pub mod pci;
+mod usb_armazenamento;
 mod virtio;
 mod virtio_blk;
 pub mod virtio_gpu;
@@ -41,6 +43,9 @@ pub fn botao_de_energia_apertado() -> bool {
 
 /// Procura os dispositivos e liga os que o Upaon conhece.
 pub fn iniciar() {
+    // Os pendrives entram por último na lista dos discos, depois dos discos
+    // internos: o `disco0` de um PC continua sendo o disco de dentro.
+    let mut pendrives = alloc::vec::Vec::new();
     for funcao in pci::funcoes() {
         if virtio_blk::reconhece(&funcao) {
             match virtio_blk::ligar(&funcao) {
@@ -50,10 +55,11 @@ pub fn iniciar() {
         }
         if xhci::reconhece(&funcao) {
             match xhci::ligar(&funcao) {
-                Ok(nomes) => {
-                    for nome in nomes {
+                Ok(achados) => {
+                    for nome in achados.nomes {
                         crate::logln!("Entrada: {nome}");
                     }
+                    pendrives.extend(achados.discos);
                 }
                 Err(e) => crate::logln!("Aviso: o controlador USB em {funcao} não ligou: {e}"),
             }
@@ -123,6 +129,12 @@ pub fn iniciar() {
                 Ok(placa) => crate::rede::iniciar(placa, tipo),
                 Err(e) => crate::logln!("Aviso: a placa de rede {tipo} em {funcao} não ligou: {e}"),
             }
+        }
+    }
+    for granel in pendrives {
+        match usb_armazenamento::ligar(granel) {
+            Ok((disco, nome)) => registrar_disco(disco, &alloc::format!("USB, {nome}")),
+            Err(e) => crate::logln!("Aviso: o pendrive USB não ligou: {e}"),
         }
     }
 }

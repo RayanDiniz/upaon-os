@@ -83,6 +83,10 @@ enum Hardware {
     /// Os do QEMU, sem o UEFI: o BIOS liga o Limine pelo CD (a imagem do
     /// x86_64 é híbrida, como pede o VirtualBox com o EFI desmarcado).
     Bios,
+    /// Um PC com o disco num pendrive (Etapa 12c): o mesmo de `Pc`, mas o
+    /// disco é um pendrive USB atrás de um hub, como o pendrive em que se
+    /// instala o Upaon para levar de um PC para outro.
+    PcPendrive,
 }
 
 fn comando(
@@ -122,6 +126,24 @@ fn comando(
         "if=none,id=dados,format=raw,file={}",
         disco.display()
     ));
+    if hardware == Hardware::PcPendrive {
+        // O pendrive atrás de um hub para instalar. Sem a imagem, ele vai
+        // para uma porta do controlador e entra na ordem de boot do
+        // firmware, como o pendrive escolhido no menu de boot de um PC (nem
+        // toda versão do firmware do QEMU acha o caminho de boot de um
+        // pendrive atrás de um hub).
+        let pendrive = if iso.as_os_str().is_empty() {
+            "usb-storage,bus=usb.0,port=2,drive=dados,bootindex=1"
+        } else {
+            "usb-storage,bus=usb.0,port=1.1,drive=dados"
+        };
+        cmd.args(["-vga", "std"])
+            .args(["-device", "qemu-xhci,id=usb"])
+            .args(["-device", "usb-hub,bus=usb.0,port=1"])
+            .args(["-device", pendrive])
+            .args(["-nic", "none"]);
+        return Ok(cmd);
+    }
     if hardware == Hardware::Pc {
         // A placa de vídeo comum (a tela é a que o UEFI deixa pronta), o
         // disco de dados no controlador SATA da máquina q35 e a placa
@@ -143,14 +165,18 @@ fn comando(
         return Ok(cmd);
     }
     if matches!(hardware, Hardware::Usb | Hardware::UsbMouse) {
+        // O teclado direto numa porta do controlador e o tablet ou o mouse
+        // atrás de um hub (Etapa 12c), como as portas internas de muitas
+        // placas-mãe.
         let ponteiro = if hardware == Hardware::Usb {
-            "usb-tablet,bus=usb.0"
+            "usb-tablet,bus=usb.0,port=2.1"
         } else {
-            "usb-mouse,bus=usb.0"
+            "usb-mouse,bus=usb.0,port=2.1"
         };
         cmd.args(["-machine", "i8042=off", "-vga", "std"])
             .args(["-device", "qemu-xhci,id=usb"])
-            .args(["-device", "usb-kbd,bus=usb.0"])
+            .args(["-device", "usb-kbd,bus=usb.0,port=1"])
+            .args(["-device", "usb-hub,bus=usb.0,port=2"])
             .args(["-device", ponteiro])
             .args(["-device", "nvme,serial=upaon,drive=dados"])
             .args(["-nic", "none"]);
@@ -679,23 +705,46 @@ fn testar_instalador(arq: Arq, iso: &Path, porta: u16) -> Result<(), String> {
             .map_err(|e| format!("copiando {}: {e}", vars_original.display()))
     };
     recomecar()?;
-    let resultado = instalar_e_ligar(arq, iso, porta);
+    let mut resultado = instalar_e_ligar(arq, iso, porta, Hardware::Pc);
     recomecar()?;
+    if resultado.is_ok() {
+        resultado = instalar_e_ligar(arq, iso, porta, Hardware::PcPendrive);
+        recomecar()?;
+    }
     resultado
 }
 
-fn instalar_e_ligar(arq: Arq, iso: &Path, porta: u16) -> Result<(), String> {
+/// As partidas 2f a 2h (o disco SATA) e 2k a 2m (o pendrive, Etapa 12c):
+/// instala da ISO num disco vazio e liga por ele duas vezes.
+fn instalar_e_ligar(arq: Arq, iso: &Path, porta: u16, hardware: Hardware) -> Result<(), String> {
     let limite = Duration::from_secs(60);
-    let alvo = caminhos::saida().join(format!("instalado-{arq}.img"));
+    let pendrive = hardware == Hardware::PcPendrive;
+    let (partidas, tipo) = if pendrive {
+        (["2k", "2l", "2m"], "USB, QEMU QEMU HARDDISK")
+    } else {
+        (["2f", "2g", "2h"], "SATA")
+    };
+    let alvo = caminhos::saida().join(format!(
+        "instalado-{arq}{}.img",
+        if pendrive { "-pendrive" } else { "" }
+    ));
     let _ = fs::remove_file(&alvo);
     fs::File::create(&alvo)
         .and_then(|f| f.set_len(1 << 30))
         .map_err(|e| format!("criando {}: {e}", alvo.display()))?;
 
-    println!("==> [{arq}] Partida 2f: o instalador, da ISO para um disco vazio");
-    let mut sessao = Sessao::abrir_com(arq, iso, &alvo, porta, Hardware::Pc)?;
+    println!(
+        "==> [{arq}] Partida {}: o instalador, da ISO para {}",
+        partidas[0],
+        if pendrive {
+            "um pendrive vazio atrás de um hub USB"
+        } else {
+            "um disco vazio"
+        }
+    );
+    let mut sessao = Sessao::abrir_com(arq, iso, &alvo, porta, hardware)?;
     sessao.esperar("Instalação: ", TEMPO_LIMITE)?;
-    sessao.esperar("Disco disco0: SATA, 1024 MiB", limite)?;
+    sessao.esperar(&format!("Disco disco0: {tipo}, 1024 MiB"), limite)?;
     sessao.esperar_inicio()?;
     entrar(&mut sessao, USUARIO, SENHA)?;
     sessao.comando("instalar")?;
@@ -720,9 +769,12 @@ fn instalar_e_ligar(arq: Arq, iso: &Path, porta: u16) -> Result<(), String> {
     sessao.esperar_fim_do_qemu(limite)?;
     drop(sessao);
 
-    println!("==> [{arq}] Partida 2g: ligando pelo disco instalado, sem a ISO");
+    println!(
+        "==> [{arq}] Partida {}: ligando pelo disco instalado, sem a ISO",
+        partidas[1]
+    );
     let sem_iso = Path::new("");
-    let mut sessao = Sessao::abrir_com(arq, sem_iso, &alvo, porta, Hardware::Pc)?;
+    let mut sessao = Sessao::abrir_com(arq, sem_iso, &alvo, porta, hardware)?;
     sessao.esperar(
         "ligando a imagem de boot (assinatura conferida)",
         TEMPO_LIMITE,
@@ -736,8 +788,11 @@ fn instalar_e_ligar(arq: Arq, iso: &Path, porta: u16) -> Result<(), String> {
     sessao.esperar_fim_do_qemu(limite)?;
     drop(sessao);
 
-    println!("==> [{arq}] Partida 2h: o boot seguinte liga a geração 1 do disco");
-    let mut sessao = Sessao::abrir_com(arq, sem_iso, &alvo, porta, Hardware::Pc)?;
+    println!(
+        "==> [{arq}] Partida {}: o boot seguinte liga a geração 1 do disco",
+        partidas[2]
+    );
+    let mut sessao = Sessao::abrir_com(arq, sem_iso, &alvo, porta, hardware)?;
     sessao.esperar("ligando a geração 1 (assinatura conferida)", TEMPO_LIMITE)?;
     sessao.esperar_inicio()?;
     entrar(&mut sessao, USUARIO, SENHA)?;
@@ -1240,6 +1295,7 @@ fn testar_usb(sessao: &mut Sessao, mouse: bool) -> Result<(), String> {
     // A ordem depende do barramento PCI: junta o que aparecer até o início.
     let mut faltam = vec![
         "Disco disco0: NVMe",
+        "USB: hub de",
         "Entrada: teclado USB",
         if mouse {
             "Entrada: mouse USB"
