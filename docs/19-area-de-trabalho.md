@@ -86,6 +86,12 @@ A janela da frente é a que tem o foco: as teclas vão para ela, e a barra de t�
 
 **Os avisos** ficam presos à janela que os pediu: uma caixa no meio dela, na cor da ilha, com o texto e um botão OK. Enquanto o aviso está aberto, só aquela janela fica bloqueada: ela não recebe toques nem teclas, mas pode ser movida, trocada de ilha ou fechada, e o aviso vai junto; o resto da área de trabalho segue normal. Enter, Esc ou o OK fecham o aviso. Na calculadora, F1 mostra o aviso "Sobre". Os diálogos do sistema que cobrem a tela inteira (a senha do `elevar`, o desligar) e os diálogos com conteúdo próprio do app ficam para depois.
 
+**As notificações** aparecem no canto de cima à direita, com o nome do app e o texto, por 5 segundos; as três mais novas ficam umas embaixo das outras. Um toque numa notificação leva ao app e a tira da tela. Na calculadora, Ctrl+C mostra "10 copiado" (com o número da tela).
+
+**Copiar e colar.** A área de transferência fica no `vitral` e guarda um texto. Na calculadora, Ctrl+C copia o número da tela, e Ctrl+V cola o que estiver na área de transferência, como se fosse digitado (só os números e a vírgula). O texto copiado numa janela pode ser colado em qualquer outra, de qualquer ilha.
+
+**Arrastar entre ilhas.** Um app pode começar a arrastar um texto no toque que está acontecendo na janela dele. O `vitral` mostra o texto numa caixa junto do dedo; passar com o dedo por um botão de ilha na barra mostra aquela ilha, e soltar numa janela entrega o texto a ela. Soltar no fundo, na barra ou na própria janela cancela. Na calculadora, arrastar o visor leva o número, e um número solto numa calculadora entra como se fosse digitado.
+
 **A busca.** A tecla do sistema sozinha, ou Super+Espaço, abre uma caixa no meio da tela. O que se digita filtra os resultados em grupos fixos: as janelas abertas (com a ilha de cada uma), os apps do catálogo e as ações (Nova ilha, Reduzir movimento, Sair e Desligar). A busca não liga para acentos nem maiúsculas, aceita uma letra errada, a mais ou a menos (`termnal` acha o Terminal) e entende os nomes do Linux, como o shell (`bash` e `shell` acham o Terminal, `shutdown` acha Desligar). As setas escolhem, Enter abre, Esc fecha, e um toque num resultado também abre. Os arquivos, as configurações e os comandos entram na busca com o serviço de índice do `farol`.
 
 Se um dedo já estava tocando o app quando o segundo chegou, o toque do primeiro é cancelado: o app recebe o fim fora da janela, onde nada acontece. Depois da pinça, o dedo que fica é ignorado até todos saírem.
@@ -142,6 +148,16 @@ vitral: desligando
 
 **Avisos (Etapa 12b).** `janela.avisar("texto")` manda o texto ao `vitral` em pedaços de 20 bytes (a mensagem `Aviso`, código 22, com o último pedaço marcado), e o `vitral` mostra a caixa presa à janela. Quando a pessoa fecha, o app recebe `Evento::AvisoFechado` (a mensagem `AvisoFechado`, código 23). Enquanto o aviso está aberto, o app não recebe toques nem teclas.
 
+**Notificações, copiar, colar e arrastar (Etapa 12b).** Os textos vão em pedaços de 20 bytes, como o do aviso (até 4 KiB), com `libtela::protocolo::pedacos_de_texto`:
+
+| Na `Janela` | Mensagem | O que faz |
+|---|---|---|
+| `notificar(texto)` | `Notificar` (24) | Mostra uma notificação |
+| `copiar(texto)` | `Copiar` (25) | Põe o texto na área de transferência |
+| `pedir_colar()` | `PedirColar` (26), e a resposta `Colado` (27) | O texto chega como `Evento::Colado(texto)` (vazio se não havia nada) |
+| `arrastar(texto)` | `Arrastar` (28) | Começa a arrastar o texto; o app não recebe mais esse toque |
+| | `SoltoEm` (29) e `Soltar` (30) | O app onde o texto caiu recebe `Evento::Solto { texto, x, y }`, com o ponto na área dele |
+
 **Mudança de tamanho.** Na `libtela`, `proximo_evento` agora devolve `Evento::Redimensionar { largura, altura }`. Antes de devolver, a `Janela` já trocou para a memória nova e soltou a antiga (com a chamada nova `desmapear`, número 46). O app só redesenha tudo no tamanho novo. A calculadora refaz o lugar das teclas e mantém a conta que estava na tela.
 
 **Teclas.** `Evento::Tecla` ganhou `modificadores`, com os bits de `libtela::modificador` (`CTRL`, `ALT`, `SHIFT` e `SISTEMA`). Há teclas novas: `Tab`, `Sistema` (Super) e `F(1)` a `F(12)`. O serviço `entrada` acompanha Shift, Ctrl, Alt e Super apertados no teclado PS/2, USB e virtio.
@@ -176,7 +192,7 @@ A partida 2b do `cargo xtask testar` agora faz, no QEMU com virtio-gpu e tablet:
 7. fecha a calculadora com Alt+F4 e sai pelo menu, com Ctrl+Esc, seta para cima e Enter;
 8. confere que a tela de entrada voltou e que o login do console segue funcionando pela serial.
 
-A partida 2i liga o QEMU com uma tela de toque de vários dedos (`virtio-multitouch-pci`) no lugar do tablet, nas duas arquiteturas. Ela faz 4+5 = 9 na calculadora com um dedo, pinça a janela afastando os dedos (a coluna passa para 1/2) e aproximando (volta a 1/3), abre o aviso da calculadora com F1, confere que o toque no 7 não chega à calculadora enquanto ele está aberto e que, fechado com Enter, a conta segue (9+1 = 10), abre mais duas calculadoras e confere que as três ficam lado a lado no trilho (o marco da Etapa 12b), e desliga com um toque no botão Desligar da tela de entrada.
+A partida 2i liga o QEMU com uma tela de toque de vários dedos (`virtio-multitouch-pci`) no lugar do tablet, nas duas arquiteturas. Ela faz 4+5 = 9 na calculadora com um dedo, pinça a janela afastando os dedos (a coluna passa para 1/2) e aproximando (volta a 1/3), abre o aviso da calculadora com F1, confere que o toque no 7 não chega à calculadora enquanto ele está aberto e que, fechado com Enter, a conta segue (9+1 = 10), copia o 10 com Ctrl+C (com a notificação "10 copiado", que some com um toque) e o cola com Ctrl+V (10+10 = 20), abre mais duas calculadoras e confere que as três ficam lado a lado no trilho (o marco da Etapa 12b), cola o 10 na calculadora nova (10+1 = 11), leva essa calculadora para a Ilha 2 e, da Ilha 1, arrasta o 20 do visor da primeira até o botão da Ilha 2 e o solta na calculadora de lá (20+1 = 21), e desliga com um toque no botão Desligar da tela de entrada.
 
 As partidas 2c (PC com PS/2) e 2d e 2e (USB) entram pela tela de entrada com o teclado da máquina, usam a posição da janela e saem com Alt+F4 e o menu. A 2c desliga pelo botão Desligar da tela de entrada, com o mouse.
 
@@ -187,4 +203,4 @@ As partidas 2c (PC com PS/2) e 2d e 2e (USB) entram pela tela de entrada com o t
 - Telas de toque USB com vários dedos (hoje, o USB lê um dedo só), e mais de um monitor.
 - Áudio HDA e USB.
 - O notebook: touchpad, bateria e tampa pelo ACPI, brilho da tela.
-- As outras partes da Etapa 12b ([documento 21](21-ilhas-e-trilho.md)): os diálogos com conteúdo próprio do app, presos à janela dele (o tipo de janela nas mensagens da `libtela`), os diálogos do sistema que cobrem a tela, a visão geral (Super+Tab), a mola das animações no que a pessoa arrasta, os arquivos e as configurações na busca, as notificações, copiar e colar e arrastar entre ilhas, e rolar o trilho com Shift+roda e com dois dedos.
+- As outras partes da Etapa 12b ([documento 21](21-ilhas-e-trilho.md)): os diálogos com conteúdo próprio do app, presos à janela dele (o tipo de janela nas mensagens da `libtela`), os diálogos do sistema que cobrem a tela, a visão geral (Super+Tab), a mola das animações no que a pessoa arrasta, os arquivos e as configurações na busca, e rolar o trilho com Shift+roda e com dois dedos. Imagens e arquivos na área de transferência e no arrastar, e o histórico das notificações, também ficam para depois.

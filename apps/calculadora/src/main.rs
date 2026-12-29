@@ -57,6 +57,8 @@ struct Calculadora {
     teclas: Vec<Tecla_>,
     focada: Option<usize>,
     apertada: Option<usize>,
+    /// Onde começou um toque no visor, que pode virar um arraste do número.
+    no_visor: Option<(i32, i32)>,
     caixa: Retangulo,
     painel: Retangulo,
     visor: Retangulo,
@@ -82,7 +84,14 @@ fn principal() -> i32 {
     while let Some(evento) = janela.proximo_evento() {
         match evento {
             Evento::Fechar => break,
-            Evento::Toque { fase, x, y } => c.toque(fase, x, y),
+            Evento::Toque { fase, x, y } => {
+                // Arrastar o visor leva o número para outro app.
+                if c.toque(fase, x, y) {
+                    janela.arrastar(&c.tela);
+                    continue;
+                }
+            }
+            Evento::Solto { texto, .. } => c.colar(&texto),
             // F1: o aviso "Sobre", preso à janela.
             Evento::Tecla {
                 tecla: Tecla::F(1),
@@ -94,6 +103,26 @@ fn principal() -> i32 {
                 );
                 continue;
             }
+            // Ctrl+C copia o número da tela (com uma notificação); Ctrl+V
+            // pede o texto da área de transferência.
+            Evento::Tecla {
+                tecla: Tecla::Caractere('c' | 'C'),
+                apertada: true,
+                modificadores,
+            } if modificadores & libtela::modificador::CTRL != 0 => {
+                janela.copiar(&c.tela);
+                janela.notificar(&alloc::format!("{} copiado", c.tela));
+                continue;
+            }
+            Evento::Tecla {
+                tecla: Tecla::Caractere('v' | 'V'),
+                apertada: true,
+                modificadores,
+            } if modificadores & libtela::modificador::CTRL != 0 => {
+                janela.pedir_colar();
+                continue;
+            }
+            Evento::Colado(texto) => c.colar(&texto),
             Evento::Tecla {
                 tecla,
                 apertada: true,
@@ -142,7 +171,8 @@ fn anunciar(c: &Calculadora) {
         let (x, y) = t.botao.area.centro();
         posicoes.push_str(&alloc::format!(" {}={x},{y}", nome_da_tecla(t.acao)));
     }
-    eimprimirln!("calculadora: pronta; teclas:{posicoes}");
+    let (vx, vy) = c.visor.centro();
+    eimprimirln!("calculadora: pronta; teclas:{posicoes} visor={vx},{vy}");
 }
 
 /// O nome de uma tecla na lista do começo (para os testes).
@@ -233,6 +263,7 @@ impl Calculadora {
             teclas,
             focada: None,
             apertada: None,
+            no_visor: None,
             caixa,
             painel,
             visor,
@@ -317,6 +348,18 @@ impl Calculadora {
         self.tela = "0".into();
     }
 
+    /// O que veio da área de transferência: os números e a vírgula, como
+    /// se fossem digitados.
+    fn colar(&mut self, texto: &str) {
+        for c in texto.chars() {
+            match c {
+                '0'..='9' => self.digitar(c),
+                '.' | ',' => self.colocar_ponto(),
+                _ => {}
+            }
+        }
+    }
+
     fn calcular(&mut self) {
         if self.vazia() {
             return;
@@ -359,9 +402,20 @@ impl Calculadora {
         self.teclas.iter().position(|t| t.botao.area.contem(x, y))
     }
 
-    fn toque(&mut self, fase: Fase, x: i32, y: i32) {
+    /// Devolve `true` quando o toque virou um arraste do número do visor.
+    fn toque(&mut self, fase: Fase, x: i32, y: i32) -> bool {
         match fase {
-            Fase::Comeco => self.apertada = self.tecla_em(x, y),
+            Fase::Comeco => {
+                self.apertada = self.tecla_em(x, y);
+                self.no_visor = self.visor.contem(x, y).then_some((x, y));
+            }
+            Fase::Movendo if self.no_visor.is_some() => {
+                let (x0, y0) = self.no_visor.unwrap_or((x, y));
+                if (x - x0).abs().max((y - y0).abs()) >= 8 {
+                    self.no_visor = None;
+                    return true;
+                }
+            }
             Fase::Movendo => {
                 if self.apertada != self.tecla_em(x, y) {
                     self.apertada = None;
@@ -383,6 +437,7 @@ impl Calculadora {
                 }
             }
         }
+        false
     }
 
     fn tecla(&mut self, tecla: Tecla) {
