@@ -122,7 +122,7 @@ Entre com o usuário `upaon` e a senha `upaon`. No prompt, experimente `ajuda`, 
 
 ## Próxima meta
 
-A Etapa 12b (o modelo Ilhas e Trilho, [documento 21](docs/21-ilhas-e-trilho.md)) e a 12c (os drivers dos PCs reais, [documento 23](docs/23-drivers-para-pcs.md)) estão prontas. A Etapa 12d, testar ou instalar, também: a imagem liga em "Testar o Upaon", sem senha e sem mexer no computador, e o ícone "Instalar o Upaon" abre o instalador com telas, que cria a sua conta ([documento 18](docs/18-pc-e-virtualbox.md)). A próxima é a Etapa 13, a Edição Móvel: o PinePhone, o primeiro aparelho ARM de verdade. A bateria, a tampa e o brilho do notebook, e mais de um monitor, entram quando houver um notebook para testar. Detalhes nas [etapas](docs/06-etapas.md).
+A Etapa 12b (o modelo Ilhas e Trilho, [documento 21](docs/21-ilhas-e-trilho.md)) e a 12c (os drivers dos PCs reais, [documento 23](docs/23-drivers-para-pcs.md)) estão prontas. A Etapa 12d, testar ou instalar, também: a imagem liga em "Testar o Upaon", sem senha e sem mexer no computador, e o ícone "Instalar o Upaon" abre o instalador com telas, que cria a sua conta ([documento 18](docs/18-pc-e-virtualbox.md)). A próxima é a Etapa 12e, o visual do Upaon: as fontes Inter, Noto e JetBrains Mono com a `zinidtech-desenho` 0.2, os temas claro e escuro, a escala da interface de 100% a 200%, a troca de resolução e vários monitores. Depois, a Etapa 13, a Edição Móvel: o PinePhone, o primeiro aparelho ARM de verdade. A bateria, a tampa e o brilho do notebook entram quando houver um notebook para testar. Detalhes nas [etapas](docs/06-etapas.md).
 
 ## Para estudar
 

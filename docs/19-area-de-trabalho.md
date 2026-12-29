@@ -200,7 +200,8 @@ As partidas 2c (PC com PS/2) e 2d e 2e (USB) entram pela tela de entrada com o t
 
 - Um teclado na tela, para entrar só com o toque (vem com a Edição Móvel, na Etapa 13).
 - Trocar de usuário sem sair, e bloquear a tela.
-- Telas de toque USB com vários dedos (hoje, o USB lê um dedo só), e mais de um monitor.
+- Telas de toque USB com vários dedos (hoje, o USB lê um dedo só).
+- As fontes de verdade, os temas claro e escuro, a escala da interface, a troca de resolução e vários monitores: Etapa 12e ([documento 6](06-etapas.md)).
 - Áudio HDA e USB.
 - O notebook: touchpad, bateria e tampa pelo ACPI, brilho da tela.
 - As outras partes da Etapa 12b ([documento 21](21-ilhas-e-trilho.md)): os diálogos com conteúdo próprio do app, presos à janela dele (o tipo de janela nas mensagens da `libtela`), os diálogos do sistema que cobrem a tela, a visão geral (Super+Tab), a mola das animações no que a pessoa arrasta, os arquivos e as configurações na busca, e rolar o trilho com Shift+roda e com dois dedos. Imagens e arquivos na área de transferência e no arrastar, e o histórico das notificações, também ficam para depois.
