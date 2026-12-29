@@ -439,6 +439,12 @@ já ajuda a achar o problema.
 - **Guardar arquivos sem instalar**: ligado pela imagem, sem disco de
   dados, os arquivos ficam só na memória até desligar. Instale num disco
   (18.2) para guardar.
+- **Testar ou instalar, como no Ubuntu**: a imagem entra direto na conta
+  de teste `upaon`, e o instalador só existe como o comando
+  `elevar instalar` no Terminal (18.2). O menu "Testar o Upaon" ou
+  "Instalar o Upaon" no boot, o ícone de instalar na área de trabalho de
+  teste e o instalador com telas, que cria a conta da pessoa, vêm na
+  Etapa 12d ([documento 6](06-etapas.md)).
 - **Instalar ao lado de outro sistema**: o instalador usa o disco inteiro
   e apaga o que houver nele. Dividir o disco com o Windows ou o Linux fica
   para depois.

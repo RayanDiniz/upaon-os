@@ -2,7 +2,7 @@
 
 Cada etapa termina com um marco que dá para testar, nas duas arquiteturas (aarch64 e x86_64). Os testes rodam no QEMU sem janela, dentro do GitHub Actions, lendo o que o sistema escreve na serial. Uma etapa só começa depois da anterior aprovada.
 
-As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas as edições. As etapas 10 a 16 trazem a parte gráfica e as edições na ordem decidida pelo Rayan: primeiro a Desktop, no computador (Etapas 11, 12, 12b e 12c), depois a Móvel, no celular (Etapa 13), o Tablet (Etapa 14), os apps de terceiros e a loja (Etapa 15) e a TV (Etapa 16). A Etapa 17 traz o Relógio, e as 18 a 21 a integração, a aceleração gráfica e o Desktop como estação de desenvolvimento e de criação (vídeo, jogos e office).
+As etapas 0 a 9 constroem o núcleo e a linha de comando, que servem para todas as edições. As etapas 10 a 16 trazem a parte gráfica e as edições na ordem decidida pelo Rayan: primeiro a Desktop, no computador (Etapas 11, 12, 12b, 12c e 12d), depois a Móvel, no celular (Etapa 13), o Tablet (Etapa 14), os apps de terceiros e a loja (Etapa 15) e a TV (Etapa 16). A Etapa 17 traz o Relógio, e as 18 a 21 a integração, a aceleração gráfica e o Desktop como estação de desenvolvimento e de criação (vídeo, jogos e office).
 
 ## Etapa 0 — Ambiente
 
@@ -259,6 +259,19 @@ Os drivers que tiram o Upaon do VirtualBox e o fazem funcionar na maioria dos PC
 - O notebook (leitor de AML do ACPI, touchpad e tela de toque I2C-HID, bateria, tampa e brilho) e mais de um monitor na Intel integrada continuam como a Etapa 12 diz: entram quando houver um notebook para testar.
 - **Marco:** um PC de mesa comum liga pelo pendrive, acha o teclado e o mouse atrás de um hub USB, pega endereço pela placa de rede da placa-mãe ou pelo celular ligado no USB, e copia um arquivo para outro pendrive.
 - Em partes. A parte 1, de 28/12/2026, traz os hubs USB (USB 2 e USB 3, até 5 níveis) e os pendrives e HDs externos pelo Bulk-Only; o instalador grava o Upaon num pendrive, e o Upaon liga por ele ([documento do PC e do VirtualBox](18-pc-e-virtualbox.md)). A parte 2, também de 28/12/2026, traz a rede cabeada dos PCs: Intel I219 (e 82579, I217, I218), 82574, I210, I211, I225 e I226 e Realtek RTL8111/8168 e RTL8125. O QEMU testa o 82574 e o 82576; as outras esperam um PC de verdade. A parte 3, também de 28/12/2026, traz a internet pelo USB: o celular ancorado e os adaptadores, pelo RNDIS, o CDC-ECM e o CDC-NCM, com a preferência sobre a placa da placa-mãe; o QEMU testa o RNDIS. A parte 4, também de 28/12/2026, ajusta o som HDA para os codecs dos PCs: o codec do HDMI fica de lado, e todas as saídas (alto-falante, fone e saída de linha) tocam juntas, cada uma com o próprio caminho até um conversor ([documento do som](20-som.md)). A parte 5, pedida pelo Rayan em 28/12/2026, traz o comando `usb` (com o atalho `lsusb`, lendo `/info/usb`) e os aparelhos USB ligados e tirados com o sistema rodando, nas portas do controlador e dos hubs, com uma linha no diário.
+
+## Etapa 12d — Testar ou instalar
+
+O jeito de começar que o Ubuntu usa, pedido pelo Rayan em 29/12/2026: quem liga a imagem (a ISO ou o pendrive) pode experimentar o Upaon antes de instalar, e a instalação começa por um ícone na própria área de trabalho de teste. Hoje o instalador só existe como o comando `elevar instalar` no Terminal, e a imagem entra direto com a conta de teste `upaon`. Fica antes da Etapa 13 porque só precisa do PC e do VirtualBox, que já funcionam, e é o que falta para alguém de fora instalar o Upaon sozinho.
+
+- **Menu no boot da imagem**: "Testar o Upaon" (o primeiro, que liga sozinho depois de alguns segundos) e "Instalar o Upaon", no nosso gerenciador de boot e no Limine (o boot sem UEFI). Só a imagem mostra esse menu; o sistema instalado liga direto.
+- **Modo de teste**: entra sem senha numa sessão de teste. Os arquivos ficam na memória e somem ao desligar, e a barra avisa disso. Os discos do computador não são tocados.
+- **Ícone "Instalar o Upaon"** na área de trabalho de teste e no menu Início, que abre o instalador numa janela.
+- **O instalador com telas** (um app novo, `instalador`, com a `libtela`), em passos com Voltar e Avançar: idioma e teclado, fuso horário, o disco (a lista com o tamanho e o modelo de cada um, avisando que tudo nele será apagado e pedindo a confirmação), a conta da pessoa (nome, usuário e senha, que vira a conta de administrador), o andamento da cópia e, no fim, reiniciar e tirar a ISO ou o pendrive. Funciona com o mouse, o teclado e o toque. Por baixo, ele usa o mesmo trabalho do `instalar` de hoje (a `libformatar`), que continua no Terminal para quem preferir.
+- **"Instalar o Upaon" direto no menu do boot** abre só o instalador, na tela inteira, sem a área de trabalho.
+- **O sistema instalado** já liga na tela de entrada com a conta criada no instalador. A conta de teste `upaon` com a senha `upaon` fica só na imagem e não vai para o disco.
+- Ficam para depois: instalar ao lado do Windows ou de outro sistema (dividir o disco) e o disco criptografado.
+- **Marco:** no QEMU, a ISO liga no modo de teste, o teste toca no ícone "Instalar o Upaon", preenche o instalador pelo teclado e pelo toque, instala num NVMe vazio, e o sistema liga pelo disco, sem a ISO, e entra com a conta criada.
 
 ## Etapa 13 — Edição Upaon Móvel
 
