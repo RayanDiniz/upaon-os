@@ -1187,6 +1187,8 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar("vitral: terminal levada para a Ilha 2", limite)?;
     conferir_trilho(sessao, 2, &format!("terminal 0+{metade}"), limite)?;
     let (tx, ty, _, _) = janela_do_vitral(sessao, "terminal", "em", limite)?;
+    // O terminal entra na ilha nova deslizando de baixo (o nível leve).
+    sessao.esperar("vitral: animação de 1 janela(s)", limite)?;
     // Pelo toque, arrastar a barra de título até o botão da Ilha 1 na barra
     // o traz de volta, no fim do trilho de lá.
     let ilha_1 = (4 + 112 + 8 + 15, altura - 20);
@@ -1217,6 +1219,7 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
     // aberta, e "termnal", com uma letra a menos, o terminal.
     for (digitado, achado) in [
         ("calc", "Calculadora (Ilha 1)"),
+        ("reduzir", "Reduzir movimento: ligar"),
         ("termnal", "Terminal (Ilha 1)"),
     ] {
         qmp.atalho(&["meta_l"])?;
@@ -1225,6 +1228,9 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
         qmp.tecla("ret")?;
         sessao.esperar(&format!("vitral: busca: {achado}"), limite)?;
     }
+    sessao.esperar_do_vitral("o reduzir movimento", limite, |l| {
+        l == "vitral: reduzir movimento ligado"
+    })?;
     std::thread::sleep(Duration::from_millis(500));
     qmp.digitar("diz ola-do-terminal")?;
     qmp.tecla("ret")?;
@@ -1314,7 +1320,22 @@ fn testar_pinca(sessao: &mut Sessao) -> Result<(), String> {
             largura / 3 - 2
         ));
     }
-    Teclas::esperar(sessao, (0, 0), limite)?;
+    let teclas = Teclas::esperar(sessao, (1, 31), limite)?;
+
+    // Um aviso preso à janela (F1 na calculadora): enquanto ele está
+    // aberto, a calculadora não recebe o toque no 7; Enter fecha, e a conta
+    // segue de onde estava (9 + 1 = 10, e não 7 + 1).
+    qmp.tecla("f1")?;
+    sessao.esperar("vitral: aviso de calculadora: Calculadora do Upaon", limite)?;
+    let (x7, y7) = teclas.tecla("7")?;
+    qmp.tocar_com_dedo(x7, y7, largura, altura)?;
+    qmp.tecla("ret")?;
+    sessao.esperar("vitral: aviso de calculadora fechado", limite)?;
+    sessao.esperar("calculadora: aviso fechado", limite)?;
+    for codigo in ["kp_add", "1", "equal"] {
+        qmp.tecla(codigo)?;
+    }
+    sessao.esperar("calculadora: 9+1 = 10", limite)?;
 
     // O marco da Etapa 12b: três apps abrem lado a lado no trilho, sem
     // nenhum redimensionamento à mão.

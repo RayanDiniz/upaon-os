@@ -37,6 +37,8 @@ pub enum Evento {
     Texto(Vec<u8>),
     /// A pessoa pediu para fechar o app.
     Fechar,
+    /// A pessoa fechou o aviso que o app pediu ([`Janela::avisar`]).
+    AvisoFechado,
 }
 
 pub struct Janela {
@@ -147,6 +149,32 @@ impl Janela {
         self.mostrar(Retangulo::novo(0, 0, self.largura(), self.altura()));
     }
 
+    /// Mostra um aviso preso à janela, com o texto e um botão OK (Etapa
+    /// 12b). Enquanto ele está aberto, o `vitral` não passa toques nem
+    /// teclas para a janela; quando a pessoa fecha, chega
+    /// [`Evento::AvisoFechado`].
+    pub fn avisar(&self, texto: &str) {
+        use crate::protocolo::AVISO_MAXIMO;
+        let bytes = texto.as_bytes();
+        let pedacos: Vec<&[u8]> = if bytes.is_empty() {
+            alloc::vec![&[][..]]
+        } else {
+            bytes.chunks(AVISO_MAXIMO).take(16).collect()
+        };
+        let n = pedacos.len();
+        for (i, pedaco) in pedacos.into_iter().enumerate() {
+            let mut campo = [0u8; AVISO_MAXIMO];
+            campo[..pedaco.len()].copy_from_slice(pedaco);
+            let _ = Mensagem::Aviso {
+                id: self.id,
+                fim: i + 1 == n,
+                tamanho: pedaco.len() as u8,
+                bytes: campo,
+            }
+            .enviar(descritor::SAIDA);
+        }
+    }
+
     /// Avisa que o primeiro desenho está pronto.
     pub fn pronto(&self) {
         let _ = Mensagem::Pronto { id: self.id }.enviar(descritor::SAIDA);
@@ -169,6 +197,9 @@ impl Janela {
                     });
                 }
                 Mensagem::Fechar => return Some(Evento::Fechar),
+                Mensagem::AvisoFechado { id } if id == self.id => {
+                    return Some(Evento::AvisoFechado);
+                }
                 Mensagem::Texto { tamanho, bytes } => {
                     let n = if tamanho == crate::protocolo::TEXTO_FIM {
                         0

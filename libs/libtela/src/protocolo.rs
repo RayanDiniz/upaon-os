@@ -17,6 +17,9 @@
 //! | `Fechar` | `vitral` para o app: a pessoa pediu para fechar |
 //! | `Saiu` | app para o `vitral`: o app terminou |
 //! | `Texto` | de um ajudante do app para o próprio app: bytes de fora (a saída do shell, no `terminal`) |
+//! | `Aviso` | app para o `vitral`: um diálogo de aviso preso à janela (o texto vai em pedaços) |
+//! | `AvisoFechado` | `vitral` para o app: a pessoa fechou o aviso |
+//! | `Batida` | do relógio de quadros do `vitral` para ele mesmo: hora de desenhar o próximo quadro de uma animação |
 
 pub const TAMANHO: usize = 32;
 
@@ -118,7 +121,22 @@ pub enum Mensagem {
         tamanho: u8,
         bytes: [u8; TEXTO_MAXIMO],
     },
+    Batida,
+    /// Um pedaço do texto de um aviso (até [`AVISO_MAXIMO`] bytes); `fim`
+    /// diz que o texto acabou e o aviso pode aparecer.
+    Aviso {
+        id: u32,
+        fim: bool,
+        tamanho: u8,
+        bytes: [u8; AVISO_MAXIMO],
+    },
+    AvisoFechado {
+        id: u32,
+    },
 }
+
+/// Quantos bytes do texto de um aviso cabem numa mensagem.
+pub const AVISO_MAXIMO: usize = 20;
 
 /// Quantos bytes cabem numa mensagem `Texto`.
 pub const TEXTO_MAXIMO: usize = 28;
@@ -246,6 +264,23 @@ impl Mensagem {
                 b[0] = 13;
             }
             Mensagem::Fechar => b[0] = 12,
+            Mensagem::Batida => b[0] = 21,
+            Mensagem::Aviso {
+                id,
+                fim,
+                tamanho,
+                bytes,
+            } => {
+                b[0] = 22;
+                b[8] = fim as u8;
+                b[9] = tamanho;
+                b[4..8].copy_from_slice(&id.to_le_bytes());
+                b[12..12 + AVISO_MAXIMO].copy_from_slice(&bytes);
+            }
+            Mensagem::AvisoFechado { id } => {
+                b[0] = 23;
+                b[4..8].copy_from_slice(&id.to_le_bytes());
+            }
             Mensagem::Saiu { id } => {
                 por(4, id);
                 b[0] = 15;
@@ -304,6 +339,14 @@ impl Mensagem {
                 altura: palavra(b, 20),
             },
             12 => Mensagem::Fechar,
+            21 => Mensagem::Batida,
+            22 => Mensagem::Aviso {
+                id: palavra(b, 4),
+                fim: b[8] != 0,
+                tamanho: b[9].min(AVISO_MAXIMO as u8),
+                bytes: b[12..12 + AVISO_MAXIMO].try_into().ok()?,
+            },
+            23 => Mensagem::AvisoFechado { id: palavra(b, 4) },
             13 => Mensagem::Pronto { id: palavra(b, 4) },
             15 => Mensagem::Saiu { id: palavra(b, 4) },
             20 => Mensagem::Texto {

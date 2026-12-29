@@ -28,6 +28,21 @@
 //! do trilho para ela e de volta. Uma janela flutuante se move arrastando a
 //! barra de título e muda de tamanho pelo canto, livremente.
 //!
+//! As animações ficam no nível leve: quando as janelas mudam de lugar
+//! sozinhas (abrir, fechar, trocar o tamanho, trocar de ilha), elas
+//! deslizam do lugar velho para o novo em 200 ms, sem escala nem
+//! desfoque. O relógio de quadros é o próprio `vitral --relogio`, que
+//! manda `Batida` umas 60 vezes por segundo só enquanto há animação.
+//! "Reduzir movimento" (na busca, ou `reduzir_movimento = true` em
+//! `/config/vitral/acessibilidade.toml`) troca tudo por cortes diretos, e
+//! um quadro que atrasa demais também.
+//!
+//! Um app pode pedir um aviso (`Aviso`): uma caixa com o texto e um botão
+//! OK, presa à janela dele. Enquanto o aviso está aberto, a janela não
+//! recebe toques nem teclas (só ela; o resto da área de trabalho segue
+//! normal), e o aviso vai junto quando a janela muda de lugar ou de ilha.
+//! Enter, Esc ou o OK fecham, e o app recebe `AvisoFechado`.
+//!
 //! A busca única (`busca.rs`) abre no meio da tela com a tecla do sistema
 //! sozinha ou Super+Espaço: digite, e os resultados aparecem em grupos
 //! (janelas abertas, apps e ações); as setas escolhem e Enter abre.
@@ -94,6 +109,14 @@ const ALTURA_CAMPO_BUSCA: i32 = 48;
 const ALTURA_RESULTADO: i32 = 34;
 const ALTURA_GRUPO: i32 = 26;
 const RESULTADOS_NA_BUSCA: usize = 9;
+/// Quanto dura uma animação do sistema (abrir, fechar, trocar de ilha).
+const DURACAO_ANIMACAO: u64 = 200;
+/// De onde as janelas de outra ilha entram, em pontos, ao trocar de ilha.
+const ENTRADA_DA_ILHA: i32 = 60;
+/// Um quadro que leva mais que isto (ms) para montar acaba a animação: o
+/// compositor cai para o nível mínimo, com cortes diretos.
+const QUADRO_LENTO: u64 = 40;
+const ARQUIVO_ACESSIBILIDADE: &str = "/config/vitral/acessibilidade.toml";
 /// Quanto o dedo anda antes de um arraste começar (acessibilidade: um
 /// toque tremido não move nada).
 const COMECO_DO_ARRASTE: i32 = 8;
@@ -155,6 +178,9 @@ struct App {
     minimizada: bool,
     /// Numa ilha que não é a da tela.
     fora: bool,
+    /// O aviso aberto, preso à janela, e o texto que ainda está chegando.
+    aviso: Option<String>,
+    aviso_chegando: Vec<u8>,
     /// O app ainda não desenhou no tamanho atual.
     sem_desenho: bool,
 }
@@ -272,6 +298,13 @@ struct Busca {
     item: usize,
 }
 
+/// As janelas deslizando do lugar velho para o novo.
+struct Animacao {
+    comeco: u64,
+    /// De onde cada janela sai (o canto da área do app).
+    de: Vec<(u32, (i32, i32))>,
+}
+
 /// Uma linha da caixa da busca: o nome de um grupo, ou um resultado.
 enum LinhaDaBusca {
     Grupo(&'static str, Retangulo),
@@ -335,9 +368,60 @@ struct Vitral {
     /// O que o último `arrumar` escreveu, para não repetir.
     ultimo_trilho: String,
     busca: Option<Busca>,
+    animacao: Option<Animacao>,
+    /// Cortes diretos no lugar das animações (acessibilidade).
+    reduzir_movimento: bool,
+    /// Os quadros atrasaram: sem animações até o fim da sessão.
+    nivel_minimo: bool,
+    /// Ao trocar de ilha: de que lado as janelas entram (-1 de cima, 1 de
+    /// baixo).
+    entrada_de_ilha: i32,
+    /// Por onde se pede batidas ao relógio de quadros, e o processo dele.
+    relogio: Option<(Arquivo, u32)>,
+    /// A ilha de antes da última troca.
+    ilha_antes: usize,
+}
+
+/// `reduzir_movimento = true` em `/config/vitral/acessibilidade.toml`.
+fn ler_reduzir_movimento() -> bool {
+    libupaon::arquivos::ler_arquivo(ARQUIVO_ACESSIBILIDADE)
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .is_some_and(|t| {
+            t.lines().any(|l| {
+                let l = l.split('#').next().unwrap_or("");
+                l.split_once('=').is_some_and(|(chave, valor)| {
+                    chave.trim() == "reduzir_movimento" && valor.trim() == "true"
+                })
+            })
+        })
+}
+
+/// `vitral --relogio`: o relógio de quadros. Cada pedido que chega pela
+/// entrada vale umas batidas, uma a cada 16 ms, pelo tempo de uma
+/// animação; sem pedido, ele dorme no `ler`.
+fn relogio() -> i32 {
+    let pedidos = Arquivo::do_descritor(0);
+    let mut espaco = [0u8; 64];
+    loop {
+        match pedidos.ler(&mut espaco) {
+            Ok(0) | Err(_) => return 0,
+            Ok(_) => {}
+        }
+        let fim = libupaon::tempo() + DURACAO_ANIMACAO + 32;
+        while libupaon::tempo() < fim {
+            libupaon::dormir(16);
+            if Mensagem::Batida.enviar(1).is_err() {
+                return 0;
+            }
+        }
+    }
 }
 
 fn principal() -> i32 {
+    if libupaon::argumentos().nth(1) == Some("--relogio") {
+        return relogio();
+    }
     let mut nomes: Vec<&str> = libupaon::argumentos().skip(1).collect();
     let modo_sessao = nomes.first() == Some(&"--sessao");
     if modo_sessao {
@@ -414,6 +498,12 @@ fn principal() -> i32 {
         sistema_sozinha: false,
         ultimo_trilho: String::new(),
         busca: None,
+        animacao: None,
+        reduzir_movimento: ler_reduzir_movimento(),
+        nivel_minimo: false,
+        entrada_de_ilha: 0,
+        relogio: None,
+        ilha_antes: 0,
     };
     // Pelo `elevar vitral`: os apps rodam com a conta de quem chamou.
     let eu = libupaon::usuario::quem_sou();
@@ -444,6 +534,21 @@ fn principal() -> i32 {
         }
     };
     vitral.entrada = Some(entrada);
+    // O relógio de quadros, ligado ao canal do vitral.
+    if let Ok((leitura, escrita)) = criar_canal() {
+        match processo::criar(
+            &format!("{PASTA_PROGRAMAS}/vitral"),
+            &["vitral", "--relogio"],
+            [
+                leitura.descritor() as i64,
+                vitral.saida.descritor() as i64,
+                HERDAR,
+            ],
+        ) {
+            Ok(pid) => vitral.relogio = Some((escrita, pid)),
+            Err(e) => eimprimirln!("vitral: sem o relógio de quadros (sem animações): {e}"),
+        }
+    }
     if modo_sessao {
         vitral.anunciar_tela_de_entrada();
     } else {
@@ -468,6 +573,7 @@ fn principal() -> i32 {
         let _ = processo::matar(entrada);
         let _ = processo::esperar(entrada, false);
     }
+    vitral.parar_relogio();
     eimprimirln!("vitral: fim");
     0
 }
@@ -637,13 +743,26 @@ impl Vitral {
             .trilho
             .lugares(self.area_de_trabalho(), |j| minimizadas.contains(&j));
         let mut mudaram = Vec::new();
+        let mut de = Vec::new();
+        let entrada_de_ilha = core::mem::take(&mut self.entrada_de_ilha);
         for i in 0..self.apps.len() {
             let id = self.apps[i].id;
             let lugar = lugares.iter().find(|(j, _)| *j == id).map(|&(_, q)| q);
             let app = &mut self.apps[i];
+            let estava_fora = app.fora;
             app.fora = self.trilho.ilha_de(id) != Some(self.trilho.atual);
             let Some(moldura) = lugar else { continue };
             let area = area_de(moldura);
+            // De onde a janela desliza: de outra ilha, um pouco acima ou
+            // abaixo do lugar novo; do lugar velho, se já estava na tela.
+            if entrada_de_ilha != 0 && estava_fora {
+                de.push((id, (area.x, area.y + entrada_de_ilha * ENTRADA_DA_ILHA)));
+            } else if !estava_fora
+                && app.area.largura > 0
+                && (app.area.x, app.area.y) != (area.x, area.y)
+            {
+                de.push((id, (app.area.x, app.area.y)));
+            }
             if area != app.area {
                 let tamanho = (area.largura, area.altura) != (app.area.largura, app.area.altura);
                 app.area = area;
@@ -669,8 +788,80 @@ impl Vitral {
             eimprimirln!("vitral: {texto}");
             self.ultimo_trilho = texto;
         }
+        self.animar(de);
         let r = juntar(self.area_de_trabalho(), self.barra());
         self.recompor(r);
+    }
+
+    /// Começa uma animação das janelas em `de` até o lugar de agora, se as
+    /// animações estão ligadas.
+    fn animar(&mut self, de: Vec<(u32, (i32, i32))>) {
+        if de.is_empty() || self.reduzir_movimento || self.nivel_minimo || self.relogio.is_none() {
+            return;
+        }
+        eimprimirln!(
+            "vitral: animação de {} janela(s), {DURACAO_ANIMACAO} ms",
+            de.len()
+        );
+        self.animacao = Some(Animacao {
+            comeco: libupaon::tempo(),
+            de,
+        });
+        if let Some((relogio, _)) = &self.relogio {
+            let _ = relogio.escrever(&[1]);
+        }
+    }
+
+    /// Uma batida do relógio: o próximo quadro da animação, ou o fim dela.
+    fn batida(&mut self) {
+        let Some(animacao) = &self.animacao else {
+            return;
+        };
+        if libupaon::tempo().saturating_sub(animacao.comeco) >= DURACAO_ANIMACAO {
+            self.animacao = None;
+        }
+        let comeco = libupaon::tempo();
+        let r = self.area_de_trabalho();
+        self.recompor(r);
+        if self.animacao.is_some() && libupaon::tempo() - comeco > QUADRO_LENTO {
+            // O quadro atrasou: cortes diretos daqui em diante.
+            eimprimirln!("vitral: animações no nível mínimo (os quadros atrasaram)");
+            self.nivel_minimo = true;
+            self.animacao = None;
+            self.recompor(r);
+        }
+    }
+
+    /// Onde cada janela que anda está agora, na curva da animação (rápida
+    /// no começo e devagar no fim).
+    fn lugares_da_animacao(&self) -> Vec<(usize, Retangulo)> {
+        let Some(animacao) = &self.animacao else {
+            return Vec::new();
+        };
+        let t = (libupaon::tempo().saturating_sub(animacao.comeco) * 1000 / DURACAO_ANIMACAO)
+            .min(1000) as i64;
+        // 1 - (1 - t)³, em milésimos.
+        let falta = 1000 - t;
+        let p = 1000 - falta * falta * falta / 1_000_000;
+        animacao
+            .de
+            .iter()
+            .filter_map(|&(id, (x0, y0))| {
+                let i = self.apps.iter().position(|a| a.id == id)?;
+                let a = self.apps[i].area;
+                let x = x0 + ((a.x - x0) as i64 * p / 1000) as i32;
+                let y = y0 + ((a.y - y0) as i64 * p / 1000) as i32;
+                Some((i, Retangulo::novo(x, y, a.largura, a.altura)))
+            })
+            .collect()
+    }
+
+    fn parar_relogio(&mut self) {
+        if let Some((relogio, pid)) = self.relogio.take() {
+            drop(relogio);
+            let _ = processo::matar(pid);
+            let _ = processo::esperar(pid, false);
+        }
     }
 
     /// A largura do trilho: a da tela.
@@ -747,6 +938,14 @@ impl Vitral {
             let (l, a) = (self.largura, self.altura);
             tela.desenhar(&mut vista, l, a, ox, oy, |c| self.nativa(c));
         }
+        // Numa animação, as janelas que andam são desenhadas no lugar do
+        // quadro (o toque e o app usam o lugar de verdade).
+        let animadas = self.lugares_da_animacao();
+        let mut de_verdade = Vec::new();
+        for &(i, q) in &animadas {
+            de_verdade.push((i, self.apps[i].area));
+            self.apps[i].area = q;
+        }
         // O trilho, e por cima a camada flutuante.
         for flutuantes in [false, true] {
             for i in 0..self.apps.len() {
@@ -758,6 +957,9 @@ impl Vitral {
                     self.desenhar_janela(&mut vista, i, r, ox, oy);
                 }
             }
+        }
+        for (i, q) in de_verdade {
+            self.apps[i].area = q;
         }
         if let Toque::Arraste(
             Arraste::Redimensionar { nova, .. }
@@ -883,6 +1085,85 @@ impl Vitral {
                 vista.pintar(x + ox, y + oy, valor);
             }
         }
+        self.desenhar_aviso(vista, i, ox, oy);
+    }
+
+    /// A caixa do aviso de uma janela: o lugar dela, o do botão OK e as
+    /// linhas do texto, já quebradas.
+    fn caixa_do_aviso(&self, app: &App) -> Option<(Retangulo, Retangulo, Vec<String>)> {
+        let texto = app.aviso.as_ref()?;
+        let a = app.area;
+        let largura = (a.largura - 32).clamp(160, 440);
+        let por_linha = ((largura - 32) / 16).max(8) as usize;
+        let mut linhas: Vec<String> = Vec::new();
+        let mut linha = String::new();
+        for palavra in texto.split_whitespace() {
+            if !linha.is_empty() && linha.chars().count() + 1 + palavra.chars().count() > por_linha
+            {
+                linhas.push(core::mem::take(&mut linha));
+            }
+            if !linha.is_empty() {
+                linha.push(' ');
+            }
+            linha.push_str(palavra);
+        }
+        if !linha.is_empty() {
+            linhas.push(linha);
+        }
+        linhas.truncate(((a.altura - 100) / 22).max(1) as usize);
+        let altura = 24 + linhas.len() as i32 * 22 + 16 + 40 + 16;
+        let caixa = Retangulo::novo(
+            a.x + (a.largura - largura) / 2,
+            a.y + ((a.altura - altura) / 2).max(4),
+            largura,
+            altura,
+        );
+        let ok = Retangulo::novo(
+            caixa.x + caixa.largura - 16 - 96,
+            caixa.y + caixa.altura - 16 - 40,
+            96,
+            40,
+        );
+        Some((caixa, ok, linhas))
+    }
+
+    fn desenhar_aviso(&self, vista: &mut Superficie, i: usize, ox: i32, oy: i32) {
+        let app = &self.apps[i];
+        let Some((caixa, ok, linhas)) = self.caixa_do_aviso(app) else {
+            return;
+        };
+        let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
+        vista.arredondado(
+            desloca(caixa),
+            10,
+            self.nativa(self.trilho.ilha().cor),
+            false,
+        );
+        vista.arredondado(desloca(caixa.dentro(2)), 8, self.nativa(cor::PAINEL), false);
+        for (n, linha) in linhas.iter().enumerate() {
+            vista.texto(
+                linha,
+                caixa.x + 16 + ox,
+                caixa.y + 24 + n as i32 * 22 + oy,
+                2,
+                self.nativa(cor::BRANCO),
+            );
+        }
+        vista.arredondado(desloca(ok), 6, self.nativa(cor::TECLA_SINAL), false);
+        let x = ok.x + (ok.largura - largura_texto("OK", 2)) / 2;
+        vista.texto("OK", x + ox, ok.y + 12 + oy, 2, self.nativa(cor::BRANCO));
+    }
+
+    /// Fecha o aviso da janela e avisa o app.
+    fn fechar_aviso(&mut self, id: u32) {
+        let Some(app) = self.app_mut(id) else { return };
+        if app.aviso.take().is_none() {
+            return;
+        }
+        let _ = Mensagem::AvisoFechado { id }.enviar(app.eventos.descritor());
+        eimprimirln!("vitral: aviso de {} fechado", app.programa);
+        let m = app.moldura();
+        self.recompor(m);
     }
 
     /// O contorno da janela enquanto ela muda de tamanho.
@@ -1033,13 +1314,19 @@ impl Vitral {
                 ));
             }
         }
-        let mut acoes: Vec<&'static str> = alloc::vec!["Nova ilha"];
+        let movimento = if self.reduzir_movimento {
+            "Reduzir movimento: desligar"
+        } else {
+            "Reduzir movimento: ligar"
+        };
+        let mut acoes: Vec<&'static str> = alloc::vec!["Nova ilha", movimento];
         acoes.extend_from_slice(self.itens_do_sistema());
         for nome in acoes {
             let outros: &[&str] = match nome {
                 "Desligar" => &["shutdown", "poweroff", "halt"],
                 "Sair" => &["logout", "exit", "sair da sessao"],
                 "Nova ilha" => &["area de trabalho", "workspace"],
+                n if n.starts_with("Reduzir") => &["animacoes", "acessibilidade", "movimento"],
                 _ => &[],
             };
             let nota = busca::nota(&pedido, nome, outros);
@@ -1177,6 +1464,18 @@ impl Vitral {
                 if self.trilho.ir_para(n) {
                     self.depois_de_trocar_ilha();
                 }
+            }
+            Acao::Sistema(nome) if nome.starts_with("Reduzir movimento") => {
+                self.reduzir_movimento = !self.reduzir_movimento;
+                self.animacao = None;
+                eimprimirln!(
+                    "vitral: reduzir movimento {}",
+                    if self.reduzir_movimento {
+                        "ligado"
+                    } else {
+                        "desligado"
+                    }
+                );
             }
             Acao::Sistema(nome) => self.acao_do_sistema(nome),
         }
@@ -1362,6 +1661,8 @@ impl Vitral {
             area: Retangulo::novo(0, 0, 0, 0),
             minimizada: false,
             fora: false,
+            aviso: None,
+            aviso_chegando: Vec::new(),
             sem_desenho: true,
         });
         eimprimirln!("vitral: abri {programa} (processo {pid})");
@@ -1485,6 +1786,7 @@ impl Vitral {
     fn guardar_foco(&mut self) {
         let foco = self.foco;
         let atual = self.trilho.atual;
+        self.ilha_antes = atual;
         if let Some(ilha) = self.trilho.ilhas.get_mut(atual) {
             ilha.foco = foco;
         }
@@ -1493,6 +1795,13 @@ impl Vitral {
     /// Depois de trocar de ilha: o foco que a ilha tinha, e tudo no lugar.
     fn depois_de_trocar_ilha(&mut self) {
         eimprimirln!("vitral: {}", self.trilho.ilha().nome);
+        // As janelas da ilha nova entram de baixo ou de cima, como se as
+        // ilhas estivessem empilhadas.
+        self.entrada_de_ilha = if self.trilho.atual >= self.ilha_antes {
+            1
+        } else {
+            -1
+        };
         self.foco = self.trilho.ilha().foco;
         self.arrumar();
         match self.foco {
@@ -1852,6 +2161,30 @@ impl Vitral {
                     self.recompor(r);
                 }
             }
+            Mensagem::Batida => self.batida(),
+            Mensagem::Aviso {
+                id,
+                fim,
+                tamanho,
+                bytes,
+            } => {
+                let Some(app) = self.app_mut(id) else { return };
+                if app.aviso_chegando.len() < 1024 {
+                    app.aviso_chegando
+                        .extend_from_slice(&bytes[..(tamanho as usize).min(bytes.len())]);
+                }
+                if !fim {
+                    return;
+                }
+                let texto =
+                    String::from_utf8_lossy(&core::mem::take(&mut app.aviso_chegando)).into_owned();
+                eimprimirln!("vitral: aviso de {}: {texto}", app.programa);
+                app.aviso = Some(texto);
+                self.focar(id);
+                if let Some(m) = self.app(id).map(|a| a.moldura()) {
+                    self.recompor(m);
+                }
+            }
             Mensagem::Pronto { id } => {
                 if let Some(app) = self.app(id) {
                     eimprimirln!("vitral: {} pronto", app.programa);
@@ -1971,6 +2304,13 @@ impl Vitral {
                 dy: area.y + area.altura - y,
                 livre: self.trilho.flutuante(id),
             });
+        } else if area.contem(x, y) && app.aviso.is_some() {
+            // Com o aviso aberto, a janela não recebe toques: só o OK fecha.
+            if let Some((_, ok, _)) = self.caixa_do_aviso(app)
+                && ok.contem(x, y)
+            {
+                self.fechar_aviso(id);
+            }
         } else if area.contem(x, y) {
             self.toque = Toque::App(id);
             self.repassar_toque(id, Fase::Comeco, x, y);
@@ -2307,6 +2647,17 @@ impl Vitral {
                 return;
             }
         } else if self.menu {
+            return;
+        }
+        if let Some(app) = self.foco.and_then(|id| self.app(id))
+            && app.aviso.is_some()
+        {
+            // Com o aviso aberto, Enter e Esc fecham, e as outras teclas
+            // não vão para a janela.
+            if apertada && matches!(tecla, Tecla::Ok | Tecla::Voltar) {
+                let id = app.id;
+                self.fechar_aviso(id);
+            }
             return;
         }
         if let Some(app) = self.foco.and_then(|id| self.app(id)) {

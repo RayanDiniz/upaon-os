@@ -83,11 +83,26 @@ fn principal() -> i32 {
         match evento {
             Evento::Fechar => break,
             Evento::Toque { fase, x, y } => c.toque(fase, x, y),
+            // F1: o aviso "Sobre", preso à janela.
+            Evento::Tecla {
+                tecla: Tecla::F(1),
+                apertada: true,
+                ..
+            } => {
+                janela.avisar(
+                    "Calculadora do Upaon. Toque nas teclas ou use o teclado: números, + - * / e Enter.",
+                );
+                continue;
+            }
             Evento::Tecla {
                 tecla,
                 apertada: true,
                 ..
             } => c.tecla(tecla),
+            Evento::AvisoFechado => {
+                eimprimirln!("calculadora: aviso fechado");
+                continue;
+            }
             Evento::Tecla { .. } | Evento::Texto(_) => continue,
             Evento::Redimensionar { largura, altura } => {
                 // A mesma conta e o mesmo histórico, no tamanho novo.
