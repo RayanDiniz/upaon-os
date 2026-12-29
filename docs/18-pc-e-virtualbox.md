@@ -365,7 +365,9 @@ Em **Configurações** da máquina:
    **Testar o Upaon** (Etapa 12d): a área de trabalho abre sem senha, na
    conta de teste, e nada no computador muda. A barra mostra **Modo de
    teste**, e os arquivos ficam na memória até desligar. Para ir direto ao
-   instalador, escolha **Instalar o Upaon** no menu, com as setas.
+   instalador, escolha **Instalar o Upaon** no menu, com as setas. As
+   reservas (um processador só, o monitor do núcleo e o Limine) ficam em
+   **Opções avançadas**.
 2. Depois de instalado (com a ISO ainda no leitor), o menu liga sozinho o
    sistema do disco, e a tela de entrada pede a conta criada no
    instalador.
@@ -411,7 +413,7 @@ Se algo ainda falhar, a imagem também liga sem UEFI, pelo Limine:
 1. Em **Sistema > Placa-mãe**, desmarque **Habilitar EFI**.
 2. Ligue. Se a máquina parar ao ligar os processadores, escolha **Upaon (um
    processador só)** no menu, com as setas (no menu do `arranque`, com o
-   UEFI, é **Upaon, com um processador só**).
+   UEFI, é **Upaon, com um processador só**, em **Opções avançadas**).
 
 Sem o UEFI não há a conferência da assinatura do núcleo nem as gerações do
 disco, e o `instalar` não funciona (o sistema instalado liga pelo UEFI).

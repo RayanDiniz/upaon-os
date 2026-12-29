@@ -135,11 +135,21 @@ impl<'a> Pintor<'a> {
     }
 
     /// O menu: uma linha por entrada, a escolhida marcada em vermelho.
-    pub fn menu(&self, topo: usize, itens: &[&str], escolhido: usize, rodape: &str) {
+    /// `linhas_antes`: quantas entradas o menu tinha antes (o submenu pode
+    /// ter mais), para apagar todas.
+    pub fn menu(
+        &self,
+        topo: usize,
+        itens: &[&str],
+        escolhido: usize,
+        rodape: &str,
+        linhas_antes: usize,
+    ) {
         let largura = self.tela.largura as usize;
         let altura_linha = 8 * ESCALA + 8;
         let x = MARGEM * 2;
-        self.retangulo(0, topo, largura, altura_linha * (itens.len() + 3), FUNDO);
+        let linhas = itens.len().max(linhas_antes);
+        self.retangulo(0, topo, largura, altura_linha * (linhas + 3), FUNDO);
         for (i, item) in itens.iter().enumerate() {
             let y = topo + i * altura_linha;
             if i == escolhido {

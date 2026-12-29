@@ -73,17 +73,25 @@ A imagem de teste do monitor (`upaon-<arq>-monitor.iso`) vem com `padrao = "moni
 
 A imagem de instalação (o pendrive ou a ISO) tem também `imagem = true` (Etapa 12d). O instalador grava no disco a versão sem essa linha (`boot/instalacao/arranque.toml`), e o mesmo vale para o `limine.conf` (`boot/instalacao/limine.conf`).
 
-O menu tem, nesta ordem:
+O menu mostra só o que uma pessoa usa (Etapa 12d). À vista, nesta ordem:
 
 | Entrada | O que liga |
 |---|---|
-| `Testar o Upaon` (só com `imagem = true`) | O núcleo da imagem com `modo=teste`: a área de trabalho abre sem senha, e o `farol` não monta os discos do computador. É a entrada padrão quando o computador não tem um disco do Upaon. |
-| `Instalar o Upaon` (só com `imagem = true`) | O mesmo, com `modo=instalar`: o `vitral` abre só o instalador, na tela inteira. |
-| `Upaon, geração N`, uma por geração no disco, da mais nova para a mais velha | O núcleo dessa geração. A em uso diz `(em uso)`; uma que não ligou da última vez diz `(não ligou)`. |
-| `Upaon, da imagem de boot` | O núcleo da partição EFI. No primeiro boot, com o disco vazio, é este que instala a geração 1. |
-| `Upaon, com um processador só` | O mesmo núcleo da entrada padrão, com `processadores=1` na linha de comando: o núcleo não acorda os outros processadores. Serve para máquinas virtuais em que isso derruba a máquina. |
+| `Testar o Upaon` (só na imagem, com `imagem = true`) | O núcleo da imagem com `modo=teste`: a área de trabalho abre sem senha, e o `farol` não monta os discos do computador. É a entrada padrão quando o computador não tem um disco do Upaon. |
+| `Instalar o Upaon` (só na imagem) | O mesmo, com `modo=instalar`: o `vitral` abre só o instalador, na tela inteira. |
+| `Upaon` (no sistema instalado, ou na imagem quando o computador tem um disco do Upaon) | A geração em uso. No primeiro boot, sem geração, o núcleo da partição de boot, que instala a geração 1. É a entrada padrão quando há um disco do Upaon. |
+| `Opções avançadas` | Abre o submenu, que termina em `Voltar`. |
+
+Em `Opções avançadas`:
+
+| Entrada | O que liga |
+|---|---|
+| `Upaon, geração N`, uma por geração no disco, da mais nova para a mais velha | O núcleo dessa geração, para voltar a uma anterior depois de uma atualização. A em uso diz `(em uso)`; uma que não ligou da última vez diz `(não ligou)`. |
+| `Upaon, com um processador só` | O mesmo núcleo da entrada `Upaon`, com `processadores=1` na linha de comando: o núcleo não acorda os outros processadores. Serve para máquinas virtuais em que isso derruba a máquina. |
 | `Monitor do núcleo (testes)` | O núcleo da imagem de boot com o prompt `upaon>` |
 | `Limine (reserva)` | O Limine, que liga o núcleo da imagem de boot como antes |
+
+Quando a entrada padrão é avançada (o monitor, na imagem de teste do monitor), o menu já abre no submenu, e a contagem liga essa entrada sozinha. No console, o menu aparece inteiro, com as entradas avançadas embaixo de `Opções avançadas:`. A entrada antiga `Upaon, da imagem de boot` saiu: na imagem, ela repetia `Testar o Upaon`, e no sistema instalado ela é a `Upaon` do primeiro boot.
 
 ## 16.5 A volta sozinha
 
