@@ -25,7 +25,7 @@ Barramento PCI, discos SATA (AHCI) e NVMe, a placa de rede Intel PRO/1000 nos mo
 | Driver | O que cobre | Documentação | Dificuldade | No Upaon |
 |---|---|---|---|---|
 | Tela do UEFI (GOP) | Imagem em qualquer PC com UEFI | Especificação UEFI pública | Baixa | Tem |
-| USB xHCI com hubs | Todas as portas USB | [xHCI 1.2c e 2.0](https://www.intel.com/content/www/us/en/products/docs/io/universal-serial-bus/universal-serial-bus-specifications.html), públicas | Média | Tem, sem hubs |
+| USB xHCI com hubs | Todas as portas USB | [xHCI 1.2c e 2.0](https://www.intel.com/content/www/us/en/products/docs/io/universal-serial-bus/universal-serial-bus-specifications.html), públicas | Média | Tem, com hubs e aparelhos ligados e tirados com o sistema rodando (Etapa 12c) |
 | USB HID | Teclado, mouse, tablet, toque, controle de jogo | [HID 1.11](https://usb.org/node/1826) | Baixa | Tem |
 | USB mass storage (BOT e UASP) | Pendrive, HD externo, leitor de cartão | USB-IF | Baixa a média | Não |
 | USB rede (CDC-NCM, CDC-ECM, RNDIS) | Celular ancorado, adaptadores USB de rede | USB-IF; a Microsoft recomenda NCM no lugar de RNDIS ([classes USB do Windows](https://learn.microsoft.com/windows-hardware/drivers/usbcon/supported-usb-classes)) | Média | Tem (Etapa 12c) |

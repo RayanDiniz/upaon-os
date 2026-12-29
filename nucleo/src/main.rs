@@ -278,6 +278,8 @@ extern "C" fn inicio() -> ! {
                         logln!("Não consegui rodar o desligar ({erro}).");
                     }
                 }
+                // Etapa 12c: os aparelhos USB ligados e tirados.
+                drivers::trabalhar_usb();
                 if !proc::ceder() {
                     arq::esperar_interrupcao();
                 }

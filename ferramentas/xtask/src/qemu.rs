@@ -1359,6 +1359,46 @@ fn testar_usb(sessao: &mut Sessao, mouse: bool) -> Result<(), String> {
     sessao.comando("ping -c 2 10.0.2.2")?;
     sessao.esperar("resposta de 10.0.2.2", limite)?;
 
+    if !mouse {
+        // O comando `usb` e os aparelhos ligados e tirados com o sistema
+        // rodando (Etapa 12c): um teclado numa porta do controlador e outro
+        // no hub.
+        sessao.comando("usb")?;
+        // A porta do xHCI, não a do QEMU: no qemu-xhci, as portas USB 2 vêm
+        // depois das quatro USB 3.
+        let hub = sessao.esperar_linha("o hub no usb", limite, |l| l.contains("hub de"))?;
+        let hub = hub.split_whitespace().next().unwrap_or("").to_string();
+        sessao.esperar_linha("o tablet atrás do hub no usb", limite, |l| {
+            l.starts_with(&format!("{hub}.1 ")) && l.contains("tablet USB")
+        })?;
+        let raiz: u32 = hub.parse().map_err(|_| format!("a porta do hub: {hub}"))?;
+        // A porta 3 do QEMU é a do xHCI logo depois da do hub (a 2 do QEMU).
+        let livre = (raiz + 1).to_string();
+        let no_hub = format!("{hub}.2");
+        for (id, porta_qemu, porta) in [("teclado2", "3", &livre), ("teclado3", "2.2", &no_hub)] {
+            qmp.executar(&format!(
+                r#"{{"execute":"device_add","arguments":{{"driver":"usb-kbd","bus":"usb.0","port":"{porta_qemu}","id":"{id}"}}}}"#
+            ))?;
+            sessao.esperar(
+                &format!("USB: ligado na porta {porta}: teclado USB"),
+                limite,
+            )?;
+        }
+        sessao.comando("lsusb")?;
+        sessao.esperar_linha("o teclado novo no hub", limite, |l| {
+            l.starts_with(&format!("{no_hub} ")) && l.contains("teclado USB")
+        })?;
+        for (id, porta) in [("teclado3", &no_hub), ("teclado2", &livre)] {
+            qmp.executar(&format!(
+                r#"{{"execute":"device_del","arguments":{{"id":"{id}"}}}}"#
+            ))?;
+            sessao.esperar(
+                &format!("USB: tirado da porta {porta}: teclado USB"),
+                limite,
+            )?;
+        }
+    }
+
     // O teclado USB na tela de entrada.
     let (largura, altura) = entrar_na_area_de_trabalho(sessao, &mut qmp, limite)?;
     let (teclas, _) = abrir_calculadora(sessao, &mut qmp, limite)?;

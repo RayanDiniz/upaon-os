@@ -119,6 +119,11 @@ const COMANDOS: &[(&str, Comando, &str)] = &[
     ("reiniciar", sistema::reiniciar, "reinicia o aparelho"),
     ("tirapasta", arquivos::tirapasta, "remove pastas vazias"),
     (
+        "usb",
+        sistema::usb,
+        "lista os aparelhos USB (porta, velocidade, id e o que é)",
+    ),
+    (
         "ver",
         sistema::ver,
         "versão do Upaon, arquitetura e aparelho",
@@ -139,6 +144,7 @@ const ATALHOS: &[(&str, &str)] = &[
     ("id", "quem"),
     ("kill", "fecha"),
     ("lsblk", "discos"),
+    ("lsusb", "usb"),
     ("ls", "lista"),
     ("mkdir", "pasta"),
     ("mount", "monta"),
