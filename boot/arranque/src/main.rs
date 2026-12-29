@@ -428,6 +428,8 @@ struct Item {
     /// Liga só o primeiro processador (`processadores=1`), para máquinas
     /// virtuais em que acordar os outros derruba a máquina.
     um_processador: bool,
+    /// `modo=teste` ou `modo=instalar` (Etapa 12d): só na imagem.
+    modo: Option<&'static str>,
 }
 
 /// Os arquivos de um núcleo: núcleo, initrd, assinatura e lista de chaves.
@@ -477,8 +479,8 @@ fn ler_origem(origem: Origem, disco: Option<&ext2::Disco>) -> Result<Arquivos, S
     Ok(Arquivos { nucleo, initrd })
 }
 
-/// `espera` e `padrao` de `boot/arranque.toml`.
-fn configuracao() -> (u64, String) {
+/// `espera`, `padrao` e `imagem` de `boot/arranque.toml`.
+fn configuracao() -> (u64, String, bool) {
     let blocos = ler("\\boot\\arranque.toml")
         .ok()
         .and_then(|b| String::from_utf8(b).ok())
@@ -492,7 +494,10 @@ fn configuracao() -> (u64, String) {
         .and_then(|b| b.texto("padrao"))
         .unwrap_or("upaon")
         .into();
-    (espera, padrao)
+    let imagem = bloco
+        .and_then(|b| b.valor("imagem"))
+        .is_some_and(|v| v.logico() == Some(true));
+    (espera, padrao, imagem)
 }
 
 /// Mostra o menu (na tela e no console) e espera `espera` segundos; as
@@ -586,7 +591,7 @@ fn arrancar() -> Result<(), String> {
             pular::nivel()
         ));
     }
-    let (espera, padrao) = configuracao();
+    let (espera, padrao, imagem) = configuracao();
     let tela = tela();
 
     // As gerações do disco de dados, da mais nova para a mais velha.
@@ -645,6 +650,22 @@ fn arrancar() -> Result<(), String> {
     ordem.push(Origem::Imagem);
 
     let mut itens: Vec<Item> = Vec::new();
+    // A imagem de instalação (Etapa 12d): testar sem instalar, ou instalar.
+    if imagem {
+        for (titulo, modo) in [
+            ("Testar o Upaon", "teste"),
+            ("Instalar o Upaon", "instalar"),
+        ] {
+            itens.push(Item {
+                titulo: titulo.into(),
+                origem: Origem::Imagem,
+                monitor: false,
+                limine: false,
+                um_processador: false,
+                modo: Some(modo),
+            });
+        }
+    }
     for g in &geracoes {
         let mut titulo = alloc::format!("Upaon, geração {g}");
         if Some(*g) == em_uso {
@@ -659,6 +680,7 @@ fn arrancar() -> Result<(), String> {
             monitor: false,
             limine: false,
             um_processador: false,
+            modo: None,
         });
     }
     itens.push(Item {
@@ -667,6 +689,7 @@ fn arrancar() -> Result<(), String> {
         monitor: false,
         limine: false,
         um_processador: false,
+        modo: None,
     });
     itens.push(Item {
         titulo: "Upaon, com um processador só".into(),
@@ -674,6 +697,7 @@ fn arrancar() -> Result<(), String> {
         monitor: false,
         limine: false,
         um_processador: true,
+        modo: None,
     });
     itens.push(Item {
         titulo: "Monitor do núcleo (testes)".into(),
@@ -681,6 +705,7 @@ fn arrancar() -> Result<(), String> {
         monitor: true,
         limine: false,
         um_processador: false,
+        modo: None,
     });
     itens.push(Item {
         titulo: "Limine (reserva)".into(),
@@ -688,13 +713,16 @@ fn arrancar() -> Result<(), String> {
         monitor: false,
         limine: true,
         um_processador: false,
+        modo: None,
     });
     let padrao_indice = match padrao.as_str() {
         "monitor" => itens.iter().position(|i| i.monitor),
         "limine" => itens.iter().position(|i| i.limine),
-        _ => itens
-            .iter()
-            .position(|i| !i.monitor && !i.limine && !i.um_processador && i.origem == ordem[0]),
+        // Na imagem, sem disco do Upaon no computador: testar.
+        _ if imagem && disco.is_none() => itens.iter().position(|i| i.modo == Some("teste")),
+        _ => itens.iter().position(|i| {
+            !i.monitor && !i.limine && !i.um_processador && i.modo.is_none() && i.origem == ordem[0]
+        }),
     }
     .unwrap_or(0);
     let escolha = menu(&itens, padrao_indice, espera, tela.as_ref());
@@ -754,6 +782,10 @@ fn arrancar() -> Result<(), String> {
     }
     if item.um_processador {
         linha_de_comando += " processadores=1";
+    }
+    if let Some(modo) = item.modo {
+        linha_de_comando += &alloc::format!(" modo={modo}");
+        dizer!("Upaon: {}", item.titulo);
     }
     match origem {
         Origem::Geracao(n) => dizer!("Upaon: ligando a geração {n} (assinatura conferida)"),

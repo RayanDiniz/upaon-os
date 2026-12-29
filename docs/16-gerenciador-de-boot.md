@@ -71,10 +71,14 @@ padrao = "upaon"
 
 A imagem de teste do monitor (`upaon-<arq>-monitor.iso`) vem com `padrao = "monitor"`.
 
+A imagem de instalação (o pendrive ou a ISO) tem também `imagem = true` (Etapa 12d). O instalador grava no disco a versão sem essa linha (`boot/instalacao/arranque.toml`), e o mesmo vale para o `limine.conf` (`boot/instalacao/limine.conf`).
+
 O menu tem, nesta ordem:
 
 | Entrada | O que liga |
 |---|---|
+| `Testar o Upaon` (só com `imagem = true`) | O núcleo da imagem com `modo=teste`: a área de trabalho abre sem senha, e o `farol` não monta os discos do computador. É a entrada padrão quando o computador não tem um disco do Upaon. |
+| `Instalar o Upaon` (só com `imagem = true`) | O mesmo, com `modo=instalar`: o `vitral` abre só o instalador, na tela inteira. |
 | `Upaon, geração N`, uma por geração no disco, da mais nova para a mais velha | O núcleo dessa geração. A em uso diz `(em uso)`; uma que não ligou da última vez diz `(não ligou)`. |
 | `Upaon, da imagem de boot` | O núcleo da partição EFI. No primeiro boot, com o disco vazio, é este que instala a geração 1. |
 | `Upaon, com um processador só` | O mesmo núcleo da entrada padrão, com `processadores=1` na linha de comando: o núcleo não acorda os outros processadores. Serve para máquinas virtuais em que isso derruba a máquina. |

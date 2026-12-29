@@ -483,7 +483,7 @@ mod testes {
         // Todo programa do sistema (menos os de teste do monitor e o
         // instalador, que só serve na imagem) tem um pacote essencial.
         for programa in programas::PROGRAMAS {
-            if ["ola", "contar", "provas", "instalar"].contains(programa) {
+            if ["ola", "contar", "provas", "instalar", "instalador"].contains(programa) {
                 continue;
             }
             assert!(

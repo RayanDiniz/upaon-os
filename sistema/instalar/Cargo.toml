@@ -12,4 +12,4 @@ bench = false
 
 [dependencies]
 libupaon = { path = "../../libs/libupaon" }
-libformatar = { path = "../../libs/libformatar" }
+libinstalar = { path = "../../libs/libinstalar" }

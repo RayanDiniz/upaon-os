@@ -770,10 +770,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "instalador"
+version = "0.12.0"
+dependencies = [
+ "libcontas",
+ "libinstalar",
+ "libtela",
+ "libupaon",
+]
+
+[[package]]
 name = "instalar"
 version = "0.12.0"
 dependencies = [
- "libformatar",
+ "libinstalar",
  "libupaon",
 ]
 
@@ -831,6 +841,15 @@ dependencies = [
  "rustls-rustcrypto",
  "sha2 0.10.9",
  "webpki-roots",
+]
+
+[[package]]
+name = "libinstalar"
+version = "0.12.0"
+dependencies = [
+ "libcontas",
+ "libformatar",
+ "libupaon",
 ]
 
 [[package]]

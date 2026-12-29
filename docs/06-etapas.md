@@ -272,6 +272,7 @@ O jeito de começar que o Ubuntu usa, pedido pelo Rayan em 29/12/2026: quem liga
 - **O sistema instalado** já liga na tela de entrada com a conta criada no instalador. A conta de teste `upaon` com a senha `upaon` fica só na imagem e não vai para o disco.
 - Ficam para depois: instalar ao lado do Windows ou de outro sistema (dividir o disco) e o disco criptografado.
 - **Marco:** no QEMU, a ISO liga no modo de teste, o teste toca no ícone "Instalar o Upaon", preenche o instalador pelo teclado e pelo toque, instala num NVMe vazio, e o sistema liga pelo disco, sem a ISO, e entra com a conta criada.
+- Feita em 29/12/2026 ([documento do PC e do VirtualBox](18-pc-e-virtualbox.md)). O menu da imagem liga sozinho em "Testar o Upaon" quando o computador não tem um disco do Upaon; com um, liga o sistema do disco, como antes. O `farol` não monta os discos do computador nos dois modos. O instalador com telas é o app `instalador` (só na imagem, rodando como a raiz), com o trabalho de instalar na `libinstalar`, que o `instalar` do Terminal também usa; ele grava em `config/` do disco de dados a conta da pessoa, no grupo `admin`, a senha, o nome e a região (`regiao.toml`, com o fuso que o relógio da barra usa). O idioma e o teclado ainda têm uma opção só (português e o teclado americano). No Limine (o boot sem UEFI), as entradas "Testar o Upaon" e "Instalar o Upaon" ficam no fim do menu, e a primeira continua a de sempre. O teste é a partida 2n (instalar pelas telas) e a 2o (ligar pelo disco e entrar com a conta).
 
 ## Etapa 13 — Edição Upaon Móvel
 
