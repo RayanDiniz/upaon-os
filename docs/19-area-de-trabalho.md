@@ -37,11 +37,14 @@ Ao ligar, o Upaon mostra a tela de entrada. Entre com o usuário e a senha (na i
 
 | Para | Mouse ou toque | Teclado |
 |---|---|---|
-| Abrir um app | Botão "Upaon." da barra, depois o app no menu | Super (a tecla do Windows) ou Ctrl+Esc, as setas e Enter |
-| Trazer uma janela para a frente | Tocar nela ou no botão dela na barra | Alt+Tab |
-| Mover | Arrastar a barra de título | |
-| Mudar o tamanho | Arrastar o canto de baixo à direita, ou pinçar a janela com dois dedos | |
-| Maximizar e voltar | Botão □ ou dois toques na barra de título | |
+| Abrir um app | Botão "Upaon." da barra, depois o app no menu | Super (a tecla do Windows) sozinha ou Ctrl+Esc, as setas e Enter |
+| Ir para uma janela | Tocar nela ou no botão dela na barra | Alt+Tab, ou Super+← e Super+→ |
+| Mover | Arrastar a barra de título até onde ela deve cair | Super+Shift+← e Super+Shift+→ |
+| Mudar o tamanho (1/3, 1/2, 2/3, a tela inteira) | Arrastar o canto de baixo à direita, ou pinçar a janela com dois dedos | Super+R (Super+Shift+R volta) |
+| Dividir a tela entre as últimas colunas | | Super+2 e Super+3 |
+| Trocar de ilha | Os números das ilhas na barra; o "+" abre uma nova | Super+PgUp e Super+PgDn |
+| Levar a janela para outra ilha | Arrastar a barra de título até o número da ilha, ou até o alto da tela (uma ilha nova) | Super+Shift+PgUp e Super+Shift+PgDn |
+| Tela inteira e voltar | Botão □ ou dois toques na barra de título | |
 | Minimizar | Botão _ ou tocar no botão dela na barra, com ela na frente | |
 | Fechar | Botão × | Alt+F4 |
 | Sair (voltar à tela de entrada) | Menu Início, "Sair" | Ctrl+Esc, seta para cima, Enter |
@@ -65,13 +68,17 @@ O `vitral` agora desenha numa cópia da tela (o quadro de trás) e só manda par
 
 A janela da frente é a que tem o foco: as teclas vão para ela, e a barra de título fica mais clara.
 
-**Mover.** Enquanto o dedo arrasta a barra de título, a janela vai junto. Ela não sai inteira da tela: a barra de título fica sempre ao alcance.
+**As Ilhas e o Trilho** (Etapa 12b, [documento 21](21-ilhas-e-trilho.md)). As janelas não se sobrepõem. Cada **ilha** é uma área de trabalho para um assunto, com um número e uma cor; a barra mostra um botão para cada uma, e o da ilha de agora fica na cor dela. Dentro da ilha, as janelas ficam lado a lado no **trilho**, em colunas de 1/3, 1/2, 2/3 ou a tela inteira. O trilho pode ser mais largo que a tela: ele rola sozinho para mostrar a coluna em foco. Uma coluna pode ter duas janelas, uma em cima da outra.
 
-**Pinçar.** Numa tela de toque de vários dedos, dois dedos na janela mudam o tamanho dela a partir do meio: afastar aumenta, aproximar diminui, na mesma proporção da distância entre os dedos. Como no canto, aparece só o contorno até os dedos saírem. Se um dedo já estava tocando o app quando o segundo chegou, o toque do primeiro é cancelado: o app recebe o fim fora da janela, onde nada acontece. Depois da pinça, o dedo que fica é ignorado até todos saírem.
+- **Abrir.** A janela nova entra como coluna logo à direita da janela em foco, no tamanho fixo mais perto do que o app pede no catálogo (a calculadora pede 440 pontos e fica com 1/3; o terminal pede 720 e fica com 1/2). O trilho rola até ela e mostra junto as colunas de antes que couberem: com duas ou três janelas, elas ficam lado a lado sem ninguém mexer no tamanho.
+- **Mover.** Arrastar a barra de título (depois de 8 pontos, para um toque tremido não mover nada) mostra um contorno onde a janela vai cair: na metade de cima ou de baixo de uma coluna, ela fica em cima ou embaixo da janela de lá; perto da borda esquerda ou direita, vira uma coluna antes ou depois; no número de uma ilha na barra, vai para lá; no alto da tela, vai para uma ilha nova. A tela vai junto com a janela.
+- **Mudar o tamanho.** O canto de baixo à direita e a pinça mostram o contorno do tamanho fixo escolhido, e, ao soltar, a coluna fica com ele. Na pinça, afastar os dedos passa para o tamanho maior, e aproximar, para o menor. Ao mudar de tamanho, o `vitral` cria uma memória compartilhada nova e manda ao app uma mensagem `Janela` com o nome dela e o tamanho.
+- **Tela inteira.** O botão □, ou dois toques no título em menos de 400 ms, põe a coluna na tela inteira, e o mesmo volta ao tamanho de antes.
+- **Minimizar** tira a coluna do trilho até a janela voltar pelo botão dela na barra; as outras colunas fecham o espaço.
+- **O foco** tem um traço na cor da ilha em cima da barra de título, além da barra mais clara, para não depender só de uma cor.
+- Uma ilha que fica vazia some quando a pessoa vai para outra, e as que sobram são numeradas de novo.
 
-**Mudar o tamanho.** Enquanto o dedo arrasta o canto, aparece só o contorno do tamanho novo, sem redesenhar o app a cada passo. Ao soltar, o `vitral` cria uma memória compartilhada nova e manda ao app uma mensagem `Janela` com o nome dela e o tamanho. A janela tem no mínimo 220 x 140 pontos.
-
-**Maximizar** guarda o lugar e o tamanho de antes e faz a janela ocupar toda a área acima da barra. O mesmo botão, ou dois toques no título em menos de 400 ms, volta ao que era.
+Se um dedo já estava tocando o app quando o segundo chegou, o toque do primeiro é cancelado: o app recebe o fim fora da janela, onde nada acontece. Depois da pinça, o dedo que fica é ignorado até todos saírem.
 
 **O menu Início** lê os apps de `/config/vitral/apps.toml`, na ordem do arquivo, e põe "Sair" no fim:
 
@@ -83,19 +90,20 @@ largura = 720           # o tamanho da janela ao abrir, sem a barra de título
 altura = 440
 ```
 
-Sem esse arquivo, o menu mostra a Calculadora e o Terminal. Cada janela nova abre um pouco abaixo e à direita da anterior.
+Sem esse arquivo, o menu mostra a Calculadora e o Terminal. A largura do catálogo escolhe o tamanho fixo da coluna; a altura é sempre a da área de trabalho.
 
 Pela serial, o `vitral` conta o que acontece. Os testes leem essas linhas:
 
 ```
-vitral: calculadora em 40,54 440x640
-vitral: calculadora movida para 190,84 440x640
-vitral: calculadora redimensionada para 190,84 340x560
+vitral: calculadora em 1,31 424x728
+vitral: trilho da Ilha 1: calculadora 0+426, terminal 426+640
+vitral: calculadora na coluna de 1/2
+vitral: terminal levada para a Ilha 2
 vitral: terminal saiu
 vitral: saindo da área de trabalho
 ```
 
-Os números são a posição e o tamanho da área do app, sem a barra de título.
+Em "em", os números são a posição e o tamanho da área do app, sem a barra de título; o `vitral` escreve a linha sempre que a janela muda de lugar. Na linha do trilho, cada janela da ilha com o x da coluna na tela e a largura dela.
 
 ## 19.3 A tela de entrada e a sessão
 
@@ -147,13 +155,13 @@ A partida 2b do `cargo xtask testar` agora faz, no QEMU com virtio-gpu e tablet:
 1. confere a tela de entrada na tela, entra pelo toque com uma senha errada (recusada) e depois com a certa;
 2. abre a calculadora pelo menu, com o teclado, e confere na tela a barra de tarefas, a barra de título da janela em foco e a tecla = vermelha;
 3. faz 7+8 = 15 pelo toque e 8×7 = 56 pelas setas;
-4. arrasta a barra de título, confere o lugar novo e faz 2+2 = 4 no lugar novo;
-5. arrasta o canto, confere o tamanho novo e faz 3×3 = 9 com as teclas no lugar novo;
-6. abre o Terminal pelo menu Início, digita `diz ola-do-terminal` e `quem` (que mostra `upaon`), confere que a senha pedida pelo `senha` não aparece e fecha com `exit`;
+4. confere que a calculadora abriu numa coluna de 1/3 à esquerda, passa para 1/2 com Super+R e faz 2+2 = 4 no tamanho novo;
+5. arrasta o canto de volta para perto de 1/3, confere o tamanho e faz 3×3 = 9 com as teclas no lugar novo;
+6. abre o Terminal pelo menu Início, confere que ele entrou lado a lado com a calculadora, leva o terminal para a Ilha 2 com Super+Shift+PgDn e traz de volta pelo toque, arrastando a barra de título até o botão da Ilha 1; depois digita `diz ola-do-terminal` e `quem` (que mostra `upaon`), confere que a senha pedida pelo `senha` não aparece e fecha com `exit`;
 7. fecha a calculadora com Alt+F4 e sai pelo menu, com Ctrl+Esc, seta para cima e Enter;
 8. confere que a tela de entrada voltou e que o login do console segue funcionando pela serial.
 
-A partida 2i liga o QEMU com uma tela de toque de vários dedos (`virtio-multitouch-pci`) no lugar do tablet, nas duas arquiteturas. Ela faz 4+5 = 9 na calculadora com um dedo, pinça a janela de 300 para 180 pontos entre os dedos e confere que a janela ficou com 60% do tamanho, e desliga com um toque no botão Desligar da tela de entrada.
+A partida 2i liga o QEMU com uma tela de toque de vários dedos (`virtio-multitouch-pci`) no lugar do tablet, nas duas arquiteturas. Ela faz 4+5 = 9 na calculadora com um dedo, pinça a janela afastando os dedos (a coluna passa para 1/2) e aproximando (volta a 1/3), abre mais duas calculadoras e confere que as três ficam lado a lado no trilho (o marco da Etapa 12b), e desliga com um toque no botão Desligar da tela de entrada.
 
 As partidas 2c (PC com PS/2) e 2d e 2e (USB) entram pela tela de entrada com o teclado da máquina, usam a posição da janela e saem com Alt+F4 e o menu. A 2c desliga pelo botão Desligar da tela de entrada, com o mouse.
 
@@ -164,4 +172,4 @@ As partidas 2c (PC com PS/2) e 2d e 2e (USB) entram pela tela de entrada com o t
 - Telas de toque USB com vários dedos (hoje, o USB lê um dedo só), e mais de um monitor.
 - Áudio HDA e USB.
 - O notebook: touchpad, bateria e tampa pelo ACPI, brilho da tela.
-- Copiar e colar entre apps, e o encaixe das janelas: entram com o modelo Ilhas e Trilho, na Etapa 12b ([documento 21](21-ilhas-e-trilho.md)).
+- As outras partes da Etapa 12b ([documento 21](21-ilhas-e-trilho.md)): as janelas flutuantes e os diálogos presos à janela, a visão geral (Super+Tab), as animações, a busca única, as notificações, copiar e colar e arrastar entre ilhas, e rolar o trilho com Shift+roda e com dois dedos.
