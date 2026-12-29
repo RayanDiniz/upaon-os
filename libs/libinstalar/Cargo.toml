@@ -1,0 +1,15 @@
+[package]
+name = "libinstalar"
+description = "O trabalho de instalar o Upaon num disco, usado pelo instalar (no Terminal) e pelo instalador (com telas)"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+bench = false
+test = false
+
+[dependencies]
+libupaon = { path = "../libupaon" }
+libformatar = { path = "../libformatar" }
+libcontas = { path = "../libcontas" }

@@ -305,6 +305,25 @@ fn cortar_inicio(texto: &str, largura: i32) -> String {
     String::new()
 }
 
+/// A sessão da conta de teste, sem a senha: só no modo de teste da imagem
+/// de instalação (Etapa 12d), quem chama confere.
+pub fn sessao_de_teste() -> Option<Sessao> {
+    let contas = Contas::ler().ok()?;
+    let conta = contas.conta(CONTA_DE_TESTE.0)?;
+    let (gid, grupos) = contas.gids(conta);
+    if arquivos::info(&conta.pasta).is_err() && arquivos::criar_pasta(&conta.pasta).is_ok() {
+        let _ = arquivos::mudar_dono(&conta.pasta, Some(conta.uid), Some(gid));
+        let _ = arquivos::mudar_permissoes(&conta.pasta, 0o700);
+    }
+    Some(Sessao {
+        nome: conta.nome.clone(),
+        uid: conta.uid,
+        gid,
+        grupos,
+        pasta: conta.pasta.clone(),
+    })
+}
+
 fn senha_de_teste_ainda_vale() -> bool {
     matches!(
         senhas::da_conta(CONTA_DE_TESTE.0),

@@ -347,6 +347,51 @@ enum LinhaDaBusca {
     Resultado(usize, Retangulo),
 }
 
+/// Como a imagem de instalação ligou (`modo=` em `/info/partida`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ModoImagem {
+    Teste,
+    Instalar,
+}
+
+/// O modo da imagem, só quando o sistema ligou mesmo pela imagem de
+/// instalação.
+fn ler_modo_imagem() -> Option<ModoImagem> {
+    libupaon::arquivos::info("/info/instalacao").ok()?;
+    let texto = libupaon::arquivos::ler_arquivo("/info/partida").ok()?;
+    let texto = String::from_utf8_lossy(&texto).into_owned();
+    match texto
+        .split_whitespace()
+        .find_map(|o| o.strip_prefix("modo="))?
+    {
+        "teste" => Some(ModoImagem::Teste),
+        "instalar" => Some(ModoImagem::Instalar),
+        _ => None,
+    }
+}
+
+/// O fuso do instalador (`/config/regiao.toml`), em minutos: os do Brasil
+/// não têm horário de verão desde 2019.
+fn ler_fuso() -> Option<i64> {
+    let texto = libupaon::arquivos::ler_arquivo("/config/regiao.toml").ok()?;
+    let texto = String::from_utf8_lossy(&texto).into_owned();
+    let fuso = texto.lines().find_map(|l| {
+        let (chave, valor) = l.split_once('=')?;
+        (chave.trim() == "fuso").then(|| String::from(valor.trim().trim_matches('"')))
+    })?;
+    match fuso.as_str() {
+        "America/Noronha" => Some(-120),
+        "America/Sao_Paulo" => Some(-180),
+        "America/Manaus" => Some(-240),
+        "America/Rio_Branco" => Some(-300),
+        "UTC" => Some(0),
+        _ => None,
+    }
+}
+
+/// O ícone "Instalar o Upaon" na área de trabalho de teste.
+const ICONE_INSTALAR: Retangulo = Retangulo::novo(24, 24, 150, 118);
+
 /// Para onde vão os toques até o dedo sair.
 enum Toque {
     Nenhum,
@@ -391,6 +436,12 @@ struct Vitral {
     sair: bool,
     /// Aberto pelo `farol` (`--sessao`): com a tela de entrada.
     modo_sessao: bool,
+    /// A imagem de instalação ligou para testar ou para instalar (Etapa
+    /// 12d): sem a tela de entrada, com o instalador.
+    modo_imagem: Option<ModoImagem>,
+    /// O fuso de `/config/regiao.toml`, em minutos a partir do UTC, e o
+    /// nome curto; sem ele, o relógio mostra o UTC.
+    fuso: Option<i64>,
     /// Com quem os apps rodam (quem entrou, ou quem rodou o `elevar
     /// vitral`).
     sessao: Option<Sessao>,
@@ -534,6 +585,8 @@ fn principal() -> i32 {
         saida: escrita,
         sair: false,
         modo_sessao,
+        modo_imagem: if modo_sessao { ler_modo_imagem() } else { None },
+        fuso: ler_fuso(),
         sessao: None,
         tela_de_entrada: modo_sessao.then(TelaDeEntrada::nova),
         entrada: None,
@@ -596,7 +649,9 @@ fn principal() -> i32 {
             Err(e) => eimprimirln!("vitral: sem o relógio de quadros (sem animações): {e}"),
         }
     }
-    if modo_sessao {
+    if let Some(modo) = vitral.modo_imagem {
+        vitral.comecar_modo_imagem(modo);
+    } else if modo_sessao {
         vitral.anunciar_tela_de_entrada();
     } else {
         for nome in nomes {
@@ -1065,6 +1120,12 @@ impl Vitral {
         if self.tela_de_entrada.is_some() {
             cy = TelaDeEntrada::painel(self.largura, self.altura).y - 70;
         }
+        if self.modo_imagem == Some(ModoImagem::Teste)
+            && self.tela_de_entrada.is_none()
+            && cruzar(ICONE_INSTALAR, r).is_some()
+        {
+            self.desenhar_icone_instalar(vista, ox, oy);
+        }
         let escala = 6;
         let largura = largura_texto("Upaon", escala);
         let x = cx - largura / 2;
@@ -1235,6 +1296,35 @@ impl Vitral {
         }
     }
 
+    /// O ícone "Instalar o Upaon": um disco com a seta para dentro.
+    fn desenhar_icone_instalar(&self, vista: &mut Superficie, ox: i32, oy: i32) {
+        let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
+        let q = ICONE_INSTALAR;
+        vista.arredondado(desloca(q), 14, self.nativa(0x1c1d24), false);
+        // O disco.
+        let disco = Retangulo::novo(q.x + q.largura / 2 - 28, q.y + 18, 56, 40);
+        vista.arredondado(desloca(disco), 8, self.nativa(cor::TECLA_SINAL), false);
+        let luz = Retangulo::novo(
+            disco.x + disco.largura - 14,
+            disco.y + disco.altura - 10,
+            6,
+            4,
+        );
+        vista.preencher(desloca(luz), self.nativa(cor::VERMELHO));
+        // A seta.
+        let haste = Retangulo::novo(disco.x + 25, disco.y + 6, 6, 16);
+        vista.preencher(desloca(haste), self.nativa(cor::VERMELHO));
+        for i in 0..8 {
+            let linha = Retangulo::novo(disco.x + 20 + i / 2, disco.y + 22 + i / 2, 16 - i, 1);
+            vista.preencher(desloca(linha), self.nativa(cor::VERMELHO));
+        }
+        let branco = self.nativa(cor::BRANCO);
+        for (i, linha) in ["Instalar", "o Upaon"].iter().enumerate() {
+            let x = q.x + (q.largura - largura_texto(linha, 2)) / 2;
+            vista.texto(linha, x + ox, q.y + 70 + i as i32 * 20 + oy, 2, branco);
+        }
+    }
+
     fn desenhar_barra(&self, vista: &mut Superficie, ox: i32, oy: i32) {
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
         let barra = self.barra();
@@ -1293,9 +1383,18 @@ impl Vitral {
             vista.texto(&nome, botao.x + 8 + ox, botao.y + 8 + oy, 2, letra);
         }
         // O relógio.
-        let segundos = libupaon::relogio().unwrap_or(0);
-        let (_, _, _, hora, minuto, _) = libupaon::data(segundos);
-        let relogio = format!("{hora:02}:{minuto:02} UTC");
+        let segundos = libupaon::relogio().unwrap_or(0) as i64;
+        let relogio = match self.fuso {
+            Some(minutos) => {
+                let (_, _, _, hora, minuto, _) =
+                    libupaon::data((segundos + minutos * 60).max(0) as u64);
+                format!("{hora:02}:{minuto:02}")
+            }
+            None => {
+                let (_, _, _, hora, minuto, _) = libupaon::data(segundos.max(0) as u64);
+                format!("{hora:02}:{minuto:02} UTC")
+            }
+        };
         let x = self.largura - 12 - largura_texto(&relogio, 2);
         vista.texto(
             &relogio,
@@ -1304,6 +1403,18 @@ impl Vitral {
             2,
             self.nativa(cor::CINZA),
         );
+        // No modo de teste, um aviso ao lado do relógio.
+        if self.modo_imagem == Some(ModoImagem::Teste) {
+            let aviso = "Modo de teste";
+            let xa = x - 24 - largura_texto(aviso, 2);
+            vista.texto(
+                aviso,
+                xa + ox,
+                barra.y + 12 + oy,
+                2,
+                self.nativa(cor::VERMELHO),
+            );
+        }
     }
 
     fn desenhar_menu(&self, vista: &mut Superficie, ox: i32, oy: i32) {
@@ -1877,7 +1988,10 @@ impl Vitral {
             self.saida.descritor() as i64,
             HERDAR,
         ];
+        // O instalador roda como a raiz, só na imagem de instalação.
+        let como_raiz = programa == "instalador" && self.modo_imagem.is_some();
         let pid = match &self.sessao {
+            Some(_) if como_raiz => processo::criar(&caminho, &[programa], descritores)?,
             Some(s) => {
                 processo::criar_como(&caminho, &[programa], descritores, s.uid, s.gid, &s.grupos)?
             }
@@ -2182,6 +2296,50 @@ impl Vitral {
         self.abertas = 0;
         self.recompor(self.tela_toda());
         eimprimirln!("vitral: área de trabalho pronta");
+    }
+
+    /// A imagem de instalação ligou para testar ou para instalar (Etapa
+    /// 12d): entra sem senha na conta de teste e, para instalar, abre o
+    /// instalador na tela inteira.
+    fn comecar_modo_imagem(&mut self, modo: ModoImagem) {
+        self.catalogo.push(catalogo::Entrada {
+            nome: "Instalar o Upaon".into(),
+            programa: "instalador".into(),
+            largura: 760,
+            altura: 600,
+            flutuante: false,
+        });
+        let Some(sessao) = entrar::sessao_de_teste() else {
+            eimprimirln!("vitral: sem a conta de teste; mostrando a tela de entrada");
+            self.anunciar_tela_de_entrada();
+            return;
+        };
+        self.comecar_sessao(sessao);
+        match modo {
+            ModoImagem::Teste => {
+                eimprimirln!(
+                    "vitral: modo de teste; ícone Instalar o Upaon em {},{}",
+                    ICONE_INSTALAR.centro().0,
+                    ICONE_INSTALAR.centro().1
+                );
+                self.notificacoes.push(Notificacao {
+                    id: 0,
+                    de: "Upaon".into(),
+                    texto: "Nada fica guardado".into(),
+                    ate: libupaon::tempo() + 3 * DURACAO_NOTIFICACAO,
+                });
+                let r = self.area_das_notificacoes();
+                self.recompor(r);
+            }
+            ModoImagem::Instalar => {
+                eimprimirln!("vitral: modo de instalação");
+                self.abrir_app("instalador");
+                if let Some(id) = self.apps.last().map(|a| a.id) {
+                    self.trilho.alternar_inteira(id);
+                    self.depois_de_mudar_tamanho(id);
+                }
+            }
+        }
     }
 
     /// "Sair" na sessão do farol: fecha os apps e volta à tela de entrada.
@@ -2616,6 +2774,12 @@ impl Vitral {
             return;
         }
         let Some(id) = self.janela_em(x, y) else {
+            // O ícone "Instalar o Upaon", no fundo da área de trabalho de
+            // teste.
+            if self.modo_imagem == Some(ModoImagem::Teste) && ICONE_INSTALAR.contem(x, y) {
+                eimprimirln!("vitral: ícone Instalar o Upaon tocado");
+                self.abrir_app("instalador");
+            }
             return;
         };
         if self.foco != Some(id) || self.apps.last().is_some_and(|a| a.id != id) {

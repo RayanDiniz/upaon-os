@@ -191,7 +191,16 @@ fn comando(
             .args(["-device", "usb-kbd,bus=usb.0,port=1"])
             .args(["-device", "usb-hub,bus=usb.0,port=2"])
             .args(["-device", ponteiro])
-            .args(["-device", "nvme,serial=upaon,drive=dados"])
+            .args([
+                "-device",
+                // Sem a imagem, o NVMe entra na ordem de boot do firmware
+                // (o sistema instalado pelo instalador com telas).
+                if iso.as_os_str().is_empty() {
+                    "nvme,serial=upaon,drive=dados,bootindex=1"
+                } else {
+                    "nvme,serial=upaon,drive=dados"
+                },
+            ])
             .args(["-nic", "none", "-netdev"])
             .arg(format!(
                 "user,id=rede,hostfwd=tcp:127.0.0.1:{porta_ponte}-:{PORTA_CAIS}"
@@ -730,7 +739,157 @@ fn testar_instalador(arq: Arq, iso: &Path, porta: u16) -> Result<(), String> {
         resultado = instalar_e_ligar(arq, iso, porta, Hardware::PcPendrive);
         recomecar()?;
     }
+    if resultado.is_ok() {
+        resultado = instalar_com_telas(arq, iso, porta);
+        recomecar()?;
+    }
     resultado
+}
+
+/// Os lugares de uma tela do instalador, da linha `instalador: tela <nome>;
+/// avancar=x,y ...`, já com a posição da janela na tela.
+struct TelaDoInstalador {
+    linha: String,
+    origem: (i32, i32),
+}
+
+impl TelaDoInstalador {
+    fn esperar(
+        sessao: &mut Sessao,
+        nome: &str,
+        origem: (i32, i32),
+        limite: Duration,
+    ) -> Result<Self, String> {
+        let prefixo = format!("instalador: tela {nome};");
+        let linha = sessao.esperar_linha(&format!("a tela {nome} do instalador"), limite, |l| {
+            l.starts_with(&prefixo)
+        })?;
+        Ok(TelaDoInstalador { linha, origem })
+    }
+
+    fn lugar(&self, nome: &str) -> Result<(i32, i32), String> {
+        self.linha
+            .split_whitespace()
+            .find_map(|campo| {
+                let (n, posicao) = campo.split_once('=')?;
+                let (x, y) = posicao.split_once(',')?;
+                let (x, y) = (x.parse::<i32>().ok()?, y.parse::<i32>().ok()?);
+                (n == nome).then_some((x + self.origem.0, y + self.origem.1))
+            })
+            .ok_or(format!("o instalador não disse onde fica \"{nome}\""))
+    }
+}
+
+/// As partidas 2n e 2o (Etapa 12d, o marco): a ISO liga sozinha em
+/// "Testar o Upaon" num computador sem o Upaon (o NVMe vazio, com o USB,
+/// como o VirtualBox), sem senha. O ícone "Instalar o Upaon" abre o
+/// instalador com telas, que o teste preenche pelo toque e pelo teclado e
+/// que instala no NVMe com a conta maria. Sem a ISO, o sistema liga pelo
+/// disco e entra na tela de entrada com a conta criada.
+fn instalar_com_telas(arq: Arq, iso: &Path, porta: u16) -> Result<(), String> {
+    let limite = Duration::from_secs(60);
+    let alvo = caminhos::saida().join(format!("instalado-telas-{arq}.img"));
+    let _ = fs::remove_file(&alvo);
+    fs::File::create(&alvo)
+        .and_then(|f| f.set_len(1 << 30))
+        .map_err(|e| format!("criando {}: {e}", alvo.display()))?;
+    println!(
+        "==> [{arq}] Partida 2n: testar o Upaon pela ISO e instalar pelo instalador com telas"
+    );
+    let mut sessao = Sessao::abrir_com(arq, iso, &alvo, porta, Hardware::Usb)?;
+    sessao.esperar("Upaon: Testar o Upaon", TEMPO_LIMITE)?;
+    sessao.esperar(
+        "farol: modo teste: os discos do computador não são usados",
+        TEMPO_LIMITE,
+    )?;
+    let (largura, altura) = tamanho_da_tela(&mut sessao, TEMPO_LIMITE)?;
+    let linha = sessao.esperar_do_vitral("o ícone de instalar", limite, |l| {
+        l.starts_with("vitral: modo de teste; ícone Instalar o Upaon em ")
+    })?;
+    let (ix, iy) = linha
+        .rsplit(' ')
+        .next()
+        .and_then(|p| p.split_once(','))
+        .and_then(|(x, y)| Some((x.trim().parse::<i32>().ok()?, y.trim().parse::<i32>().ok()?)))
+        .ok_or("o vitral não disse onde fica o ícone de instalar")?;
+    let mut qmp = sessao.qmp()?;
+    qmp.tocar(ix, iy, largura, altura)?;
+    sessao.esperar("vitral: ícone Instalar o Upaon tocado", limite)?;
+    let (jx, jy, _, _) = janela_do_vitral(&mut sessao, "instalador", "em", limite)?;
+    let origem = (jx, jy);
+    let avancar = |sessao: &mut Sessao,
+                   qmp: &mut crate::qmp::Qmp,
+                   tela: &str|
+     -> Result<TelaDoInstalador, String> {
+        let t = TelaDoInstalador::esperar(sessao, tela, origem, limite)?;
+        let (x, y) = t.lugar("avancar")?;
+        qmp.tocar(x, y, largura, altura)?;
+        Ok(t)
+    };
+    avancar(&mut sessao, &mut qmp, "boas-vindas")?;
+    avancar(&mut sessao, &mut qmp, "idioma")?;
+    avancar(&mut sessao, &mut qmp, "fuso")?;
+    // O disco: sem a confirmação, não avança; com ela, sim.
+    avancar(&mut sessao, &mut qmp, "disco")?;
+    let disco = TelaDoInstalador::esperar(&mut sessao, "disco", origem, limite)?;
+    let (cx, cy) = disco.lugar("confirmar")?;
+    qmp.tocar(cx, cy, largura, altura)?;
+    avancar(&mut sessao, &mut qmp, "disco")?;
+    // A conta, pelo teclado: o nome sugere o usuário (maria).
+    let conta = TelaDoInstalador::esperar(&mut sessao, "conta", origem, limite)?;
+    let (nx, ny) = conta.lugar("campo0")?;
+    qmp.tocar(nx, ny, largura, altura)?;
+    qmp.digitar("maria")?;
+    qmp.tecla("tab")?;
+    qmp.tecla("tab")?;
+    qmp.digitar("segredo1")?;
+    qmp.tecla("tab")?;
+    qmp.digitar("segredo1")?;
+    qmp.tecla("ret")?;
+    avancar(&mut sessao, &mut qmp, "resumo")?;
+    sessao.esperar(
+        "instalador: instalando no disco0, com a conta maria",
+        limite,
+    )?;
+    sessao.esperar(
+        "instalador: 6/6 Criando a conta maria",
+        Duration::from_secs(300),
+    )?;
+    sessao.esperar(
+        "instalador: pronto, o Upaon está instalado no disco0",
+        limite,
+    )?;
+    TelaDoInstalador::esperar(&mut sessao, "pronto", origem, limite)?;
+    // O botão de energia (ACPI) desliga.
+    qmp.executar(r#"{"execute":"system_powerdown"}"#)?;
+    sessao.esperar_fim_do_qemu(limite)?;
+    drop(qmp);
+    drop(sessao);
+
+    println!("==> [{arq}] Partida 2o: ligando pelo NVMe sem a ISO e entrando com a conta criada");
+    let sem_iso = Path::new("");
+    let mut sessao = Sessao::abrir_com(arq, sem_iso, &alvo, porta, Hardware::Usb)?;
+    sessao.esperar(
+        "ligando a imagem de boot (assinatura conferida)",
+        TEMPO_LIMITE,
+    )?;
+    let (largura, altura) = tamanho_da_tela(&mut sessao, Duration::from_secs(240))?;
+    let tela = TelaDeEntrada::esperar(&mut sessao, limite)?;
+    let mut qmp = sessao.qmp()?;
+    let (ux, uy) = tela.lugar("usuario")?;
+    qmp.tocar(ux, uy, largura, altura)?;
+    qmp.digitar("maria")?;
+    qmp.tecla("tab")?;
+    qmp.digitar("segredo1")?;
+    qmp.tecla("ret")?;
+    sessao.esperar("vitral: maria entrou", limite)?;
+    sessao.esperar("vitral: área de trabalho pronta", limite)?;
+    qmp.executar(r#"{"execute":"system_powerdown"}"#)?;
+    sessao.esperar_fim_do_qemu(limite)?;
+    drop(qmp);
+    drop(sessao);
+    let _ = fs::remove_file(&alvo);
+    Ok(())
 }
 
 /// As partidas 2f a 2h (o disco SATA) e 2k a 2m (o pendrive, Etapa 12c):

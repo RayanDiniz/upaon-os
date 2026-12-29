@@ -361,8 +361,14 @@ Em **Configurações** da máquina:
 ### Ligar
 
 1. **Iniciar**. Aparece o menu do gerenciador de boot, com a marca da
-   ZinidTech, e o Upaon liga sozinho em **Upaon, da imagem de boot**.
-2. Na tela de entrada, use o usuário `upaon` e a senha `upaon`.
+   ZinidTech. Num computador sem o Upaon instalado, ele liga sozinho em
+   **Testar o Upaon** (Etapa 12d): a área de trabalho abre sem senha, na
+   conta de teste, e nada no computador muda. A barra mostra **Modo de
+   teste**, e os arquivos ficam na memória até desligar. Para ir direto ao
+   instalador, escolha **Instalar o Upaon** no menu, com as setas.
+2. Depois de instalado (com a ISO ainda no leitor), o menu liga sozinho o
+   sistema do disco, e a tela de entrada pede a conta criada no
+   instalador.
 3. O botão **Upaon.** da barra de baixo abre o menu, com a Calculadora e
    o Terminal.
 4. Com o tablet USB, a seta aparece onde o mouse estiver. Com o mouse
@@ -412,6 +418,25 @@ disco, e o `instalar` não funciona (o sistema instalado liga pelo UEFI).
 
 ### Instalar no disco
 
+Pelo instalador com telas (Etapa 12d):
+
+1. Ligue pela imagem em **Testar o Upaon** e toque no ícone **Instalar o
+   Upaon**, no canto de cima da área de trabalho (ou escolha **Instalar o
+   Upaon** no menu do boot, que abre o instalador na tela inteira).
+2. Siga os passos com **Avançar**: idioma e teclado, fuso horário, o disco
+   (o disco virtual aparece como `disco0`; marque **Apagar o disco0 e
+   instalar o Upaon nele**) e a sua conta (o nome, o usuário, que ele
+   sugere a partir do nome, e a senha duas vezes). No resumo, **Instalar**.
+   Leva menos de um minuto.
+3. No fim, desligue a máquina, tire a ISO do leitor (como no passo 4
+   abaixo) e ligue de novo. O Upaon liga pelo disco, prepara o sistema na
+   primeira vez e mostra a tela de entrada: entre com o usuário e a senha
+   que você criou. A conta de teste `upaon` não existe no sistema
+   instalado. A sua conta é do grupo `admin`, que usa o `elevar` com a
+   sua senha.
+
+Pelo Terminal, como antes (o disco fica com a conta de teste `upaon`):
+
 1. Com a máquina ligada pela imagem, entre com `upaon` e a senha `upaon`
    e abra o **Terminal** pelo menu.
 2. `instalar` lista os discos. O disco virtual do VirtualBox aparece como
@@ -439,12 +464,9 @@ já ajuda a achar o problema.
 - **Guardar arquivos sem instalar**: ligado pela imagem, sem disco de
   dados, os arquivos ficam só na memória até desligar. Instale num disco
   (18.2) para guardar.
-- **Testar ou instalar, como no Ubuntu**: a imagem entra direto na conta
-  de teste `upaon`, e o instalador só existe como o comando
-  `elevar instalar` no Terminal (18.2). O menu "Testar o Upaon" ou
-  "Instalar o Upaon" no boot, o ícone de instalar na área de trabalho de
-  teste e o instalador com telas, que cria a conta da pessoa, vêm na
-  Etapa 12d ([documento 6](06-etapas.md)).
+- **O teclado ABNT2 e outros idiomas**: o instalador mostra o idioma e o
+  teclado, mas por enquanto só há o português e o teclado americano. O
+  fuso horário escolhido vale para o relógio da barra.
 - **Instalar ao lado de outro sistema**: o instalador usa o disco inteiro
   e apaga o que houver nele. Dividir o disco com o Windows ou o Linux fica
   para depois.

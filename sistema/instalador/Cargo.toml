@@ -1,0 +1,17 @@
+[package]
+name = "instalador"
+description = "O instalador do Upaon com telas: idioma, teclado, fuso, disco e a conta da pessoa (Etapa 12d)"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "instalador"
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../../libs/libupaon" }
+libtela = { path = "../../libs/libtela" }
+libinstalar = { path = "../../libs/libinstalar" }
+libcontas = { path = "../../libs/libcontas", features = ["senhas"] }

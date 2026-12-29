@@ -90,7 +90,18 @@ struct Vigiado {
 fn vigiar() -> ! {
     let _ = arquivos::criar_pasta(PASTA_ESTADO);
     anotar("farol iniciado");
-    montar_discos();
+    // Etapa 12d: ligado pela imagem para testar ou para instalar, o farol
+    // não usa os discos do computador; tudo fica na memória até desligar.
+    if let Some(modo) = modo_da_imagem() {
+        anotar(&format!(
+            "modo {modo}: os discos do computador não são usados"
+        ));
+        eimprimirln!(
+            "farol: modo {modo}: os discos do computador não são usados, e os arquivos ficam na memória até desligar"
+        );
+    } else {
+        montar_discos();
+    }
     if sistema::preparar() {
         sistema::seguir_o_boot();
         sistema::ligar_geracao();
@@ -118,6 +129,17 @@ fn vigiar() -> ! {
             _ => libupaon::dormir(1000),
         }
     }
+}
+
+/// `teste` ou `instalar`, se o gerenciador de boot ligou a imagem num
+/// desses modos (`modo=` em `/info/partida`).
+fn modo_da_imagem() -> Option<String> {
+    let texto = arquivos::ler_arquivo("/info/partida").ok()?;
+    String::from_utf8_lossy(&texto)
+        .split_whitespace()
+        .find_map(|o| o.strip_prefix("modo="))
+        .filter(|m| matches!(*m, "teste" | "instalar"))
+        .map(String::from)
 }
 
 /// Monta os discos da configuração. Um disco que falta não impede o resto:

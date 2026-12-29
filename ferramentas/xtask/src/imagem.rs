@@ -72,17 +72,47 @@ pub fn compilar_arranque(arq: Arq, release: bool) -> Result<PathBuf, String> {
         .join("arranque.efi"))
 }
 
-/// A configuração do gerenciador de boot (`boot/arranque.toml`).
-fn configuracao(padrao: &str) -> Vec<u8> {
-    format!(
+/// A configuração do gerenciador de boot (`boot/arranque.toml`). Na
+/// imagem (`imagem`), o menu mostra também "Testar o Upaon" e "Instalar o
+/// Upaon" (Etapa 12d); o sistema instalado recebe a versão sem isso.
+fn configuracao(padrao: &str, imagem: bool) -> Vec<u8> {
+    let mut texto = format!(
         "# Gerenciador de boot do Upaon (ver docs/16-gerenciador-de-boot.md).\n\
          # Segundos com o menu na tela antes de ligar a entrada padrão.\n\
          espera = 3\n\
          # upaon (o sistema), monitor (o prompt do núcleo, para testes) ou limine.\n\
          padrao = \"{padrao}\"\n"
-    )
-    .into_bytes()
+    );
+    if imagem {
+        texto += "# A imagem de instalação (o pendrive ou a ISO): o menu oferece\n\
+                  # testar o Upaon sem instalar ou instalar.\n\
+                  imagem = true\n";
+    }
+    texto.into_bytes()
 }
+
+/// As entradas do Limine (o boot sem UEFI) que só a imagem tem: testar
+/// ou instalar (Etapa 12d). Ficam no fim, para o `default_entry` das outras
+/// não mudar.
+const LIMINE_TESTAR_OU_INSTALAR: &str = "
+# Etapa 12d: experimentar o Upaon sem instalar (nada no computador muda) ou
+# abrir só o instalador. Só a imagem de instalação tem estas entradas.
+/Testar o Upaon
+    comment: Sem instalar: os arquivos ficam na memória até desligar
+    protocol: limine
+    path: boot():/boot/nucleo.elf
+    kaslr: yes
+    cmdline: modo=teste
+    module_path: boot():/boot/initrd.tar
+
+/Instalar o Upaon
+    comment: Abre o instalador na tela inteira
+    protocol: limine
+    path: boot():/boot/nucleo.elf
+    kaslr: yes
+    cmdline: modo=instalar
+    module_path: boot():/boot/initrd.tar
+";
 
 /// A partição EFI da imagem.
 fn particao_efi(
@@ -98,13 +128,23 @@ fn particao_efi(
     let mut arquivos: Vec<(&str, Vec<u8>)> = vec![
         (efi.as_str(), ler(arranque)?),
         ("EFI/UPAON/LIMINE.EFI", ler(&limine.join(arq.efi_limine()))?),
-        ("boot/arranque.toml", configuracao(padrao)),
-        ("boot/limine/limine.conf", conf_limine.as_bytes().to_vec()),
+        ("boot/arranque.toml", configuracao(padrao, true)),
+        (
+            "boot/limine/limine.conf",
+            format!("{conf_limine}{LIMINE_TESTAR_OU_INSTALAR}").into_bytes(),
+        ),
     ];
     arquivos.extend(boot.iter().map(|(c, d)| (c.as_str(), d.clone())));
     let (lista, repositorio) = instalacao(arq, &arquivos)?;
     arquivos.push(("boot/instalacao.lista", lista));
-    arquivos.push(("boot/instalacao/arranque.toml", configuracao("upaon")));
+    arquivos.push((
+        "boot/instalacao/arranque.toml",
+        configuracao("upaon", false),
+    ));
+    arquivos.push((
+        "boot/instalacao/limine.conf",
+        conf_limine.as_bytes().to_vec(),
+    ));
     arquivos.push(("boot/instalacao/repositorio.tar", repositorio));
     let efi = crate::fat::criar(&arquivos)?;
     // O catálogo El Torito guarda o tamanho da partição em setores de 512
@@ -135,10 +175,11 @@ fn instalacao(arq: Arq, esp: &[(&str, Vec<u8>)]) -> Result<(Vec<u8>, Vec<u8>), S
     use crate::tar::Entrada;
     let mut lista = String::new();
     for (caminho, _) in esp {
-        let origem = if *caminho == "boot/arranque.toml" {
-            "boot/instalacao/arranque.toml"
-        } else {
-            caminho
+        // O sistema instalado não tem as entradas de testar e instalar.
+        let origem = match *caminho {
+            "boot/arranque.toml" => "boot/instalacao/arranque.toml",
+            "boot/limine/limine.conf" => "boot/instalacao/limine.conf",
+            _ => caminho,
         };
         lista.push_str(&format!("esp/{caminho} {origem}\n"));
     }
@@ -204,8 +245,11 @@ pub fn gerar(arq: Arq, release: bool) -> Result<PathBuf, String> {
     let gravar_efi = |padrao: &str, conf_limine: &str| -> Result<(), String> {
         let efi = particao_efi(arq, &arranque, &boot, &limine, padrao, conf_limine)?;
         if bios {
-            fs::write(raiz_iso.join("boot/limine/limine.conf"), conf_limine)
-                .map_err(|e| format!("gravando o limine.conf: {e}"))?;
+            fs::write(
+                raiz_iso.join("boot/limine/limine.conf"),
+                format!("{conf_limine}{LIMINE_TESTAR_OU_INSTALAR}"),
+            )
+            .map_err(|e| format!("gravando o limine.conf: {e}"))?;
         }
         fs::write(raiz_iso.join("boot/efi.img"), efi)
             .map_err(|e| format!("gravando a partição EFI: {e}"))
