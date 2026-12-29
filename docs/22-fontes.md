@@ -4,7 +4,7 @@ Hoje o Upaon tem uma fonte só, a `font8x8`, de 8 por 8 pontos e de domínio pú
 
 ## O pacote de fontes
 
-As fontes chegam num pacote `.upa` próprio, o `fontes`, junto com o texto TrueType da `zinidtech-desenho` 0.2, na Etapa 12b ([documento 21](21-ilhas-e-trilho.md)). Os arquivos ficam em `/sistema/atual/dados/fontes/`, e a `libtela` desenha o texto com eles.
+As fontes chegam num pacote `.upa` próprio, o `fontes`, junto com o texto TrueType da `zinidtech-desenho` 0.2, na Etapa 12e, o visual do Upaon ([documento 6](06-etapas.md)). Os arquivos ficam em `/sistema/atual/dados/fontes/`, e a `libtela` desenha o texto com eles.
 
 | Uso | Fonte | Licença |
 |---|---|---|
