@@ -430,6 +430,8 @@ struct Item {
     um_processador: bool,
     /// `modo=teste` ou `modo=instalar` (Etapa 12d): só na imagem.
     modo: Option<&'static str>,
+    /// Fica no submenu "Opções avançadas".
+    avancado: bool,
 }
 
 /// Os arquivos de um núcleo: núcleo, initrd, assinatura e lista de chaves.
@@ -501,24 +503,64 @@ fn configuracao() -> (u64, String, bool) {
 }
 
 /// Mostra o menu (na tela e no console) e espera `espera` segundos; as
-/// setas mudam a escolha, Enter liga, e qualquer tecla para a contagem.
-fn menu(itens: &[Item], mut escolhido: usize, espera: u64, tela: Option<&limine::Tela>) -> usize {
-    let titulos: Vec<&str> = itens.iter().map(|i| i.titulo.as_str()).collect();
+/// setas mudam a escolha, Enter liga, e qualquer tecla para a contagem. Os
+/// itens avançados ficam num submenu, que "Opções avançadas" abre e
+/// "Voltar" fecha; o menu começa na parte da escolha padrão.
+fn menu(itens: &[Item], escolhido: usize, espera: u64, tela: Option<&limine::Tela>) -> usize {
+    const AVANCADAS: &str = "Opções avançadas";
+    const VOLTAR: &str = "Voltar";
+    // Os itens de uma parte do menu, com a linha que troca de parte no fim.
+    let parte = |avancado: bool| -> (Vec<Option<usize>>, Vec<&str>) {
+        let mut indices: Vec<Option<usize>> = itens
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| i.avancado == avancado)
+            .map(|(n, _)| Some(n))
+            .collect();
+        indices.push(None);
+        let titulos = indices
+            .iter()
+            .map(|i| match i {
+                Some(n) => itens[*n].titulo.as_str(),
+                None if avancado => VOLTAR,
+                None => AVANCADAS,
+            })
+            .collect();
+        (indices, titulos)
+    };
+    let mut avancado = itens[escolhido].avancado;
+    let (mut indices, mut titulos) = parte(avancado);
+    let mut cursor = indices
+        .iter()
+        .position(|i| *i == Some(escolhido))
+        .unwrap_or(0);
     dizer!("Upaon: menu de boot");
-    for (i, t) in titulos.iter().enumerate() {
-        dizer!("  {} {t}", if i == escolhido { '>' } else { ' ' });
+    for (n, i) in itens.iter().enumerate().filter(|(_, i)| !i.avancado) {
+        dizer!("  {} {}", if n == escolhido { '>' } else { ' ' }, i.titulo);
+    }
+    dizer!("  {AVANCADAS}:");
+    for (n, i) in itens.iter().enumerate().filter(|(_, i)| i.avancado) {
+        dizer!(
+            "    {} {}",
+            if n == escolhido { '>' } else { ' ' },
+            i.titulo
+        );
     }
     let pintor = tela.map(tela::Pintor::novo);
     let topo = pintor.as_ref().map(|p| p.abertura()).unwrap_or(0);
     let rodape = "Setas: escolher   Enter: ligar";
+    let mut linhas_antes = titulos.len();
     if let Some(p) = &pintor {
-        p.menu(topo, &titulos, escolhido, rodape);
+        p.menu(topo, &titulos, cursor, rodape, linhas_antes);
         p.mostrar();
     }
     let mut decimos = espera * 10;
     let mut contando = true;
     loop {
         if contando && decimos == 0 {
+            if let Some(n) = indices[cursor] {
+                return n;
+            }
             return escolhido;
         }
         let tecla = uefi::system::with_stdin(|entrada| entrada.read_key())
@@ -526,14 +568,24 @@ fn menu(itens: &[Item], mut escolhido: usize, espera: u64, tela: Option<&limine:
             .flatten();
         match tecla {
             Some(Key::Special(ScanCode::UP)) => {
-                escolhido = escolhido.checked_sub(1).unwrap_or(itens.len() - 1);
+                cursor = cursor.checked_sub(1).unwrap_or(indices.len() - 1);
                 contando = false;
             }
             Some(Key::Special(ScanCode::DOWN)) => {
-                escolhido = (escolhido + 1) % itens.len();
+                cursor = (cursor + 1) % indices.len();
                 contando = false;
             }
-            Some(Key::Printable(c)) if u16::from(c) == 13 => return escolhido,
+            Some(Key::Printable(c)) if u16::from(c) == 13 => match indices[cursor] {
+                Some(n) => return n,
+                None => {
+                    // Troca de parte.
+                    contando = false;
+                    avancado = !avancado;
+                    linhas_antes = linhas_antes.max(titulos.len());
+                    (indices, titulos) = parte(avancado);
+                    cursor = 0;
+                }
+            },
             Some(_) => contando = false,
             None => {
                 boot::stall(core::time::Duration::from_millis(100));
@@ -542,8 +594,9 @@ fn menu(itens: &[Item], mut escolhido: usize, espera: u64, tela: Option<&limine:
             }
         }
         if let Some(p) = &pintor {
-            p.menu(topo, &titulos, escolhido, rodape);
+            p.menu(topo, &titulos, cursor, rodape, linhas_antes);
             p.mostrar();
+            linhas_antes = titulos.len();
         }
     }
 }
@@ -649,22 +702,34 @@ fn arrancar() -> Result<(), String> {
     ordem.retain(|o| *o != Origem::Geracao(estado.defeito));
     ordem.push(Origem::Imagem);
 
+    // O menu (Etapa 12d): à vista, só o que uma pessoa usa. Na imagem,
+    // testar e instalar; com o Upaon no disco, "Upaon", que liga a geração
+    // em uso (ou, no primeiro boot, o núcleo da partição de boot). O resto
+    // fica em "Opções avançadas": as gerações, para voltar a uma anterior,
+    // e as reservas.
+    let item = |titulo: String, origem: Origem, avancado: bool| Item {
+        titulo,
+        origem,
+        monitor: false,
+        limine: false,
+        um_processador: false,
+        modo: None,
+        avancado,
+    };
     let mut itens: Vec<Item> = Vec::new();
-    // A imagem de instalação (Etapa 12d): testar sem instalar, ou instalar.
     if imagem {
         for (titulo, modo) in [
             ("Testar o Upaon", "teste"),
             ("Instalar o Upaon", "instalar"),
         ] {
             itens.push(Item {
-                titulo: titulo.into(),
-                origem: Origem::Imagem,
-                monitor: false,
-                limine: false,
-                um_processador: false,
                 modo: Some(modo),
+                ..item(titulo.into(), Origem::Imagem, false)
             });
         }
+    }
+    if !imagem || disco.is_some() {
+        itens.push(item("Upaon".into(), ordem[0], false));
     }
     for g in &geracoes {
         let mut titulo = alloc::format!("Upaon, geração {g}");
@@ -674,46 +739,19 @@ fn arrancar() -> Result<(), String> {
         if *g == estado.defeito {
             titulo += " (não ligou)";
         }
-        itens.push(Item {
-            titulo,
-            origem: Origem::Geracao(*g),
-            monitor: false,
-            limine: false,
-            um_processador: false,
-            modo: None,
-        });
+        itens.push(item(titulo, Origem::Geracao(*g), true));
     }
     itens.push(Item {
-        titulo: "Upaon, da imagem de boot".into(),
-        origem: Origem::Imagem,
-        monitor: false,
-        limine: false,
-        um_processador: false,
-        modo: None,
-    });
-    itens.push(Item {
-        titulo: "Upaon, com um processador só".into(),
-        origem: ordem[0],
-        monitor: false,
-        limine: false,
         um_processador: true,
-        modo: None,
+        ..item("Upaon, com um processador só".into(), ordem[0], true)
     });
     itens.push(Item {
-        titulo: "Monitor do núcleo (testes)".into(),
-        origem: Origem::Imagem,
         monitor: true,
-        limine: false,
-        um_processador: false,
-        modo: None,
+        ..item("Monitor do núcleo (testes)".into(), Origem::Imagem, true)
     });
     itens.push(Item {
-        titulo: "Limine (reserva)".into(),
-        origem: Origem::Imagem,
-        monitor: false,
         limine: true,
-        um_processador: false,
-        modo: None,
+        ..item("Limine (reserva)".into(), Origem::Imagem, true)
     });
     let padrao_indice = match padrao.as_str() {
         "monitor" => itens.iter().position(|i| i.monitor),
@@ -721,7 +759,7 @@ fn arrancar() -> Result<(), String> {
         // Na imagem, sem disco do Upaon no computador: testar.
         _ if imagem && disco.is_none() => itens.iter().position(|i| i.modo == Some("teste")),
         _ => itens.iter().position(|i| {
-            !i.monitor && !i.limine && !i.um_processador && i.modo.is_none() && i.origem == ordem[0]
+            !i.avancado && !i.monitor && !i.limine && !i.um_processador && i.modo.is_none()
         }),
     }
     .unwrap_or(0);
