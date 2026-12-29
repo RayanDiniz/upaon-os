@@ -82,7 +82,11 @@ A janela da frente é a que tem o foco: as teclas vão para ela, e a barra de t�
 
 **A camada flutuante.** Por cima do trilho ficam as janelas pequenas ou passageiras. Super+F leva a janela em foco do trilho para a camada flutuante (no meio da tela) e de volta, à direita das colunas da ilha. Uma janela flutuante se move arrastando a barra de título e muda de tamanho pelo canto, livremente, com no mínimo 220 x 140 pontos; o botão □ a devolve ao trilho. Ela é da ilha em que abriu e fica presa à janela que estava em foco quando ela abriu: quando essa janela vai para outra ilha, a flutuante vai junto. Um app abre direto na camada flutuante com `flutuante = true` no catálogo; por enquanto, nenhum app de fábrica faz isso, e a calculadora continua no trilho.
 
-**A busca.** A tecla do sistema sozinha, ou Super+Espaço, abre uma caixa no meio da tela. O que se digita filtra os resultados em grupos fixos: as janelas abertas (com a ilha de cada uma), os apps do catálogo e as ações (Nova ilha, Sair e Desligar). A busca não liga para acentos nem maiúsculas, aceita uma letra errada, a mais ou a menos (`termnal` acha o Terminal) e entende os nomes do Linux, como o shell (`bash` e `shell` acham o Terminal, `shutdown` acha Desligar). As setas escolhem, Enter abre, Esc fecha, e um toque num resultado também abre. Os arquivos, as configurações e os comandos entram na busca com o serviço de índice do `farol`.
+**As animações** ficam no nível leve, o do desenho pelo processador: quando as janelas mudam de lugar sozinhas (uma coluna fecha, outra muda de tamanho, a ilha muda), elas deslizam do lugar velho para o novo em 200 ms, rápidas no começo e devagar no fim, sem escala nem desfoque; ao trocar de ilha, as janelas da ilha nova entram de baixo ou de cima. O toque e as teclas vão para o lugar novo desde o primeiro quadro. O relógio de quadros é o próprio `vitral`, rodando como `vitral --relogio`: ele manda uma batida a cada 16 ms só enquanto há animação, e dorme no resto do tempo. Se um quadro leva mais que 40 ms para montar, o `vitral` passa para o nível mínimo, com cortes diretos, até o fim da sessão. **Reduzir movimento** troca as animações por cortes diretos: liga pela busca ("Reduzir movimento: ligar") ou com `reduzir_movimento = true` em `/config/vitral/acessibilidade.toml`. O nível cheio, com escala e desfoque, vem com a GPU na Etapa 19.
+
+**Os avisos** ficam presos à janela que os pediu: uma caixa no meio dela, na cor da ilha, com o texto e um botão OK. Enquanto o aviso está aberto, só aquela janela fica bloqueada: ela não recebe toques nem teclas, mas pode ser movida, trocada de ilha ou fechada, e o aviso vai junto; o resto da área de trabalho segue normal. Enter, Esc ou o OK fecham o aviso. Na calculadora, F1 mostra o aviso "Sobre". Os diálogos do sistema que cobrem a tela inteira (a senha do `elevar`, o desligar) e os diálogos com conteúdo próprio do app ficam para depois.
+
+**A busca.** A tecla do sistema sozinha, ou Super+Espaço, abre uma caixa no meio da tela. O que se digita filtra os resultados em grupos fixos: as janelas abertas (com a ilha de cada uma), os apps do catálogo e as ações (Nova ilha, Reduzir movimento, Sair e Desligar). A busca não liga para acentos nem maiúsculas, aceita uma letra errada, a mais ou a menos (`termnal` acha o Terminal) e entende os nomes do Linux, como o shell (`bash` e `shell` acham o Terminal, `shutdown` acha Desligar). As setas escolhem, Enter abre, Esc fecha, e um toque num resultado também abre. Os arquivos, as configurações e os comandos entram na busca com o serviço de índice do `farol`.
 
 Se um dedo já estava tocando o app quando o segundo chegou, o toque do primeiro é cancelado: o app recebe o fim fora da janela, onde nada acontece. Depois da pinça, o dedo que fica é ignorado até todos saírem.
 
@@ -105,6 +109,7 @@ vitral: calculadora em 1,31 424x728
 vitral: trilho da Ilha 1: calculadora 0+426, terminal 426+640
 vitral: calculadora na coluna de 1/2
 vitral: terminal levada para a Ilha 2
+vitral: animação de 1 janela(s), 200 ms
 vitral: terminal flutuante
 vitral: busca: Terminal (Ilha 1)
 vitral: terminal saiu
@@ -134,6 +139,8 @@ vitral: desligando
 ```
 
 ## 19.4 Para os apps
+
+**Avisos (Etapa 12b).** `janela.avisar("texto")` manda o texto ao `vitral` em pedaços de 20 bytes (a mensagem `Aviso`, código 22, com o último pedaço marcado), e o `vitral` mostra a caixa presa à janela. Quando a pessoa fecha, o app recebe `Evento::AvisoFechado` (a mensagem `AvisoFechado`, código 23). Enquanto o aviso está aberto, o app não recebe toques nem teclas.
 
 **Mudança de tamanho.** Na `libtela`, `proximo_evento` agora devolve `Evento::Redimensionar { largura, altura }`. Antes de devolver, a `Janela` já trocou para a memória nova e soltou a antiga (com a chamada nova `desmapear`, número 46). O app só redesenha tudo no tamanho novo. A calculadora refaz o lugar das teclas e mantém a conta que estava na tela.
 
@@ -165,11 +172,11 @@ A partida 2b do `cargo xtask testar` agora faz, no QEMU com virtio-gpu e tablet:
 3. faz 7+8 = 15 pelo toque e 8×7 = 56 pelas setas;
 4. confere que a calculadora abriu numa coluna de 1/3 à esquerda, passa para 1/2 com Super+R e faz 2+2 = 4 no tamanho novo;
 5. arrasta o canto de volta para perto de 1/3, confere o tamanho e faz 3×3 = 9 com as teclas no lugar novo;
-6. abre o Terminal pelo menu Início, confere que ele entrou lado a lado com a calculadora, leva o terminal para a Ilha 2 com Super+Shift+PgDn e traz de volta pelo toque, arrastando a barra de título até o botão da Ilha 1; solta o terminal do trilho com Super+F, arrasta a janela flutuante, prende de volta, e acha a calculadora e o terminal pela busca ("calc" e "termnal"); depois digita `diz ola-do-terminal` e `quem` (que mostra `upaon`), confere que a senha pedida pelo `senha` não aparece e fecha com `exit`;
+6. abre o Terminal pelo menu Início, confere que ele entrou lado a lado com a calculadora, leva o terminal para a Ilha 2 com Super+Shift+PgDn e traz de volta pelo toque, arrastando a barra de título até o botão da Ilha 1; solta o terminal do trilho com Super+F, arrasta a janela flutuante, prende de volta, confere a animação do terminal entrando na Ilha 2, e acha a calculadora e o terminal pela busca ("calc" e "termnal"), onde também liga "Reduzir movimento"; depois digita `diz ola-do-terminal` e `quem` (que mostra `upaon`), confere que a senha pedida pelo `senha` não aparece e fecha com `exit`;
 7. fecha a calculadora com Alt+F4 e sai pelo menu, com Ctrl+Esc, seta para cima e Enter;
 8. confere que a tela de entrada voltou e que o login do console segue funcionando pela serial.
 
-A partida 2i liga o QEMU com uma tela de toque de vários dedos (`virtio-multitouch-pci`) no lugar do tablet, nas duas arquiteturas. Ela faz 4+5 = 9 na calculadora com um dedo, pinça a janela afastando os dedos (a coluna passa para 1/2) e aproximando (volta a 1/3), abre mais duas calculadoras e confere que as três ficam lado a lado no trilho (o marco da Etapa 12b), e desliga com um toque no botão Desligar da tela de entrada.
+A partida 2i liga o QEMU com uma tela de toque de vários dedos (`virtio-multitouch-pci`) no lugar do tablet, nas duas arquiteturas. Ela faz 4+5 = 9 na calculadora com um dedo, pinça a janela afastando os dedos (a coluna passa para 1/2) e aproximando (volta a 1/3), abre o aviso da calculadora com F1, confere que o toque no 7 não chega à calculadora enquanto ele está aberto e que, fechado com Enter, a conta segue (9+1 = 10), abre mais duas calculadoras e confere que as três ficam lado a lado no trilho (o marco da Etapa 12b), e desliga com um toque no botão Desligar da tela de entrada.
 
 As partidas 2c (PC com PS/2) e 2d e 2e (USB) entram pela tela de entrada com o teclado da máquina, usam a posição da janela e saem com Alt+F4 e o menu. A 2c desliga pelo botão Desligar da tela de entrada, com o mouse.
 
@@ -180,4 +187,4 @@ As partidas 2c (PC com PS/2) e 2d e 2e (USB) entram pela tela de entrada com o t
 - Telas de toque USB com vários dedos (hoje, o USB lê um dedo só), e mais de um monitor.
 - Áudio HDA e USB.
 - O notebook: touchpad, bateria e tampa pelo ACPI, brilho da tela.
-- As outras partes da Etapa 12b ([documento 21](21-ilhas-e-trilho.md)): os diálogos que um app abre presos à janela dele (o tipo de janela nas mensagens da `libtela`), a visão geral (Super+Tab), as animações, os arquivos e as configurações na busca, as notificações, copiar e colar e arrastar entre ilhas, e rolar o trilho com Shift+roda e com dois dedos.
+- As outras partes da Etapa 12b ([documento 21](21-ilhas-e-trilho.md)): os diálogos com conteúdo próprio do app, presos à janela dele (o tipo de janela nas mensagens da `libtela`), os diálogos do sistema que cobrem a tela, a visão geral (Super+Tab), a mola das animações no que a pessoa arrasta, os arquivos e as configurações na busca, as notificações, copiar e colar e arrastar entre ilhas, e rolar o trilho com Shift+roda e com dois dedos.
