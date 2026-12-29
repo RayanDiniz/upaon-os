@@ -155,6 +155,43 @@ impl Qmp {
         Ok(())
     }
 
+    /// Arrasta um dedo da tela de vários dedos pelos `pontos`, em passos de
+    /// até 20 pontos, parando `pausa` em cada um.
+    pub fn arrastar_com_dedo(
+        &mut self,
+        pontos: &[(i32, i32)],
+        pausa: Duration,
+        largura: i32,
+        altura: i32,
+    ) -> Result<(), String> {
+        let Some(&(x0, y0)) = pontos.first() else {
+            return Ok(());
+        };
+        let (vx, vy) = absoluto(x0, y0, largura, altura);
+        self.dedos(&[
+            ("begin", 0, 1, "x", 0),
+            ("data", 0, 1, "x", vx),
+            ("data", 0, 1, "y", vy),
+        ])?;
+        std::thread::sleep(pausa);
+        let mut de = (x0, y0);
+        for &para in &pontos[1..] {
+            let passos = ((para.0 - de.0).abs().max((para.1 - de.1).abs()) / 20).max(1);
+            for i in 1..=passos {
+                let x = de.0 + (para.0 - de.0) * i / passos;
+                let y = de.1 + (para.1 - de.1) * i / passos;
+                let (vx, vy) = absoluto(x, y, largura, altura);
+                self.dedos(&[("data", 0, 1, "x", vx), ("data", 0, 1, "y", vy)])?;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            std::thread::sleep(pausa);
+            de = para;
+        }
+        self.dedos(&[("end", 0, -1, "x", 0)])?;
+        std::thread::sleep(Duration::from_millis(250));
+        Ok(())
+    }
+
     /// Uma pinça: dois dedos na horizontal, com o meio em `centro`, vão da
     /// distância `de` até `para`, em passos de 10 pontos.
     pub fn pincar(

@@ -43,6 +43,16 @@
 //! normal), e o aviso vai junto quando a janela muda de lugar ou de ilha.
 //! Enter, Esc ou o OK fecham, e o app recebe `AvisoFechado`.
 //!
+//! As notificações dos apps (`Notificar`) aparecem no canto de cima à
+//! direita por 5 segundos; um toque leva ao app. A área de transferência
+//! fica no `vitral`: um app copia (`Copiar`) e outro pede (`PedirColar`) e
+//! recebe o texto (`Colado`).
+//!
+//! Um app pode começar a arrastar um texto (`Arrastar`) no toque da janela
+//! dele: o `vitral` mostra o texto junto do dedo, troca de ilha quando o
+//! dedo passa por um botão de ilha na barra e entrega o texto à janela onde
+//! o dedo sai (`SoltoEm` e `Soltar`).
+//!
 //! A busca única (`busca.rs`) abre no meio da tela com a tecla do sistema
 //! sozinha ou Super+Espaço: digite, e os resultados aparecem em grupos
 //! (janelas abertas, apps e ações); as setas escolhem e Enter abre.
@@ -117,6 +127,12 @@ const ENTRADA_DA_ILHA: i32 = 60;
 /// compositor cai para o nível mínimo, com cortes diretos.
 const QUADRO_LENTO: u64 = 40;
 const ARQUIVO_ACESSIBILIDADE: &str = "/config/vitral/acessibilidade.toml";
+/// Quanto tempo uma notificação fica na tela.
+const DURACAO_NOTIFICACAO: u64 = 5000;
+const LARGURA_NOTIFICACAO: i32 = 380;
+const ALTURA_NOTIFICACAO: i32 = 64;
+/// Quantas notificações aparecem de uma vez (as mais novas).
+const NOTIFICACOES_NA_TELA: usize = 3;
 /// Quanto o dedo anda antes de um arraste começar (acessibilidade: um
 /// toque tremido não move nada).
 const COMECO_DO_ARRASTE: i32 = 8;
@@ -181,6 +197,10 @@ struct App {
     /// O aviso aberto, preso à janela, e o texto que ainda está chegando.
     aviso: Option<String>,
     aviso_chegando: Vec<u8>,
+    /// Os textos de uma notificação e de uma cópia, enquanto chegam.
+    notificacao_chegando: Vec<u8>,
+    copia_chegando: Vec<u8>,
+    arraste_chegando: Vec<u8>,
     /// O app ainda não desenhou no tamanho atual.
     sem_desenho: bool,
 }
@@ -298,6 +318,22 @@ struct Busca {
     item: usize,
 }
 
+/// Um texto que um app começou a arrastar, e onde o dedo está.
+struct TextoArrastado {
+    de: u32,
+    texto: String,
+    x: i32,
+    y: i32,
+}
+
+/// Uma notificação de um app, até a hora de sumir.
+struct Notificacao {
+    id: u32,
+    de: String,
+    texto: String,
+    ate: u64,
+}
+
 /// As janelas deslizando do lugar velho para o novo.
 struct Animacao {
     comeco: u64,
@@ -318,6 +354,8 @@ enum Toque {
     Arraste(Arraste),
     /// Começou na barra, no menu ou no fundo: o resto do toque é ignorado.
     Ignorado,
+    /// Um app está arrastando um texto (`Vitral::arrastado`).
+    Texto,
 }
 
 struct Vitral {
@@ -380,6 +418,11 @@ struct Vitral {
     relogio: Option<(Arquivo, u32)>,
     /// A ilha de antes da última troca.
     ilha_antes: usize,
+    notificacoes: Vec<Notificacao>,
+    area_de_transferencia: String,
+    arrastado: Option<TextoArrastado>,
+    /// Onde o dedo (ou a seta com o botão apertado) está.
+    ponto: (i32, i32),
 }
 
 /// `reduzir_movimento = true` em `/config/vitral/acessibilidade.toml`.
@@ -504,6 +547,10 @@ fn principal() -> i32 {
         entrada_de_ilha: 0,
         relogio: None,
         ilha_antes: 0,
+        notificacoes: Vec::new(),
+        area_de_transferencia: String::new(),
+        arrastado: None,
+        ponto: (0, 0),
     };
     // Pelo `elevar vitral`: os apps rodam com a conta de quem chamou.
     let eu = libupaon::usuario::quem_sou();
@@ -981,6 +1028,14 @@ impl Vitral {
         if self.busca.is_some() && cruzar(self.retangulo_busca(), r).is_some() {
             self.desenhar_busca(&mut vista, ox, oy);
         }
+        if self.tela_de_entrada.is_none() {
+            self.desenhar_notificacoes(&mut vista, r, ox, oy);
+        }
+        if let Some(q) = self.retangulo_do_arrastado()
+            && cruzar(q, r).is_some()
+        {
+            self.desenhar_arrastado(&mut vista, q, ox, oy);
+        }
         // Para a tela, linha por linha.
         for y in r.y..r.y + r.altura {
             let inicio = (y * largura + r.x) as usize;
@@ -1270,6 +1325,188 @@ impl Vitral {
             let letra = self.nativa(if sistema { cor::CINZA } else { cor::BRANCO });
             vista.texto(nome, q.x + 12 + ox, q.y + 10 + oy, 2, letra);
         }
+    }
+
+    // ---- As notificações e a área de transferência ----
+
+    /// Onde cada notificação na tela fica: as mais novas em cima.
+    fn lugares_das_notificacoes(&self) -> Vec<(usize, Retangulo)> {
+        let x = self.largura - LARGURA_NOTIFICACAO - 16;
+        self.notificacoes
+            .iter()
+            .enumerate()
+            .rev()
+            .take(NOTIFICACOES_NA_TELA)
+            .enumerate()
+            .map(|(k, (i, _))| {
+                let y = 16 + k as i32 * (ALTURA_NOTIFICACAO + 8);
+                (
+                    i,
+                    Retangulo::novo(x, y, LARGURA_NOTIFICACAO, ALTURA_NOTIFICACAO),
+                )
+            })
+            .collect()
+    }
+
+    fn area_das_notificacoes(&self) -> Retangulo {
+        Retangulo::novo(
+            self.largura - LARGURA_NOTIFICACAO - 16,
+            16,
+            LARGURA_NOTIFICACAO,
+            NOTIFICACOES_NA_TELA as i32 * (ALTURA_NOTIFICACAO + 8),
+        )
+    }
+
+    fn desenhar_notificacoes(&self, vista: &mut Superficie, r: Retangulo, ox: i32, oy: i32) {
+        let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
+        for (i, q) in self.lugares_das_notificacoes() {
+            if cruzar(q, r).is_none() {
+                continue;
+            }
+            let n = &self.notificacoes[i];
+            vista.arredondado(desloca(q), 10, self.nativa(cor::BORDA), false);
+            vista.arredondado(desloca(q.dentro(1)), 9, self.nativa(cor::PAINEL), false);
+            let traco = Retangulo::novo(q.x + 1, q.y + 10, 3, q.altura - 20);
+            vista.preencher(desloca(traco), self.nativa(self.trilho.ilha().cor));
+            let de = cortar(&n.de, q.largura - 32);
+            vista.texto(
+                &de,
+                q.x + 16 + ox,
+                q.y + 10 + oy,
+                1,
+                self.nativa(cor::CINZA),
+            );
+            let texto = cortar(&n.texto, q.largura - 32);
+            vista.texto(
+                &texto,
+                q.x + 16 + ox,
+                q.y + 30 + oy,
+                2,
+                self.nativa(cor::BRANCO),
+            );
+        }
+    }
+
+    /// Tira as notificações que já deram o tempo.
+    fn expirar_notificacoes(&mut self) {
+        let agora = libupaon::tempo();
+        let antes = self.notificacoes.len();
+        self.notificacoes.retain(|n| n.ate > agora);
+        if self.notificacoes.len() != antes {
+            let r = self.area_das_notificacoes();
+            self.recompor(r);
+        }
+    }
+
+    /// Um pedaço de texto de um app (aviso, notificação ou cópia): junta no
+    /// lugar certo e devolve o texto inteiro quando ele acaba.
+    fn juntar_texto(
+        &mut self,
+        id: u32,
+        lugar: fn(&mut App) -> &mut Vec<u8>,
+        fim: bool,
+        tamanho: u8,
+        bytes: &[u8],
+    ) -> Option<(String, String)> {
+        let app = self.app_mut(id)?;
+        let chegando = lugar(app);
+        if chegando.len() < 4096 {
+            chegando.extend_from_slice(&bytes[..(tamanho as usize).min(bytes.len())]);
+        }
+        if !fim {
+            return None;
+        }
+        let texto = String::from_utf8_lossy(&core::mem::take(chegando)).into_owned();
+        Some((app.programa.clone(), texto))
+    }
+
+    // ---- Arrastar um texto ----
+
+    /// O texto arrastado, numa caixa logo abaixo e à direita do dedo.
+    fn retangulo_do_arrastado(&self) -> Option<Retangulo> {
+        let a = self.arrastado.as_ref()?;
+        let l = (largura_texto(&a.texto, 2) + 24).clamp(48, 320);
+        Some(Retangulo::novo(a.x + 12, a.y + 12, l, 36))
+    }
+
+    fn desenhar_arrastado(&self, vista: &mut Superficie, q: Retangulo, ox: i32, oy: i32) {
+        let Some(a) = &self.arrastado else { return };
+        let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
+        vista.arredondado(desloca(q), 8, self.nativa(self.trilho.ilha().cor), false);
+        vista.arredondado(desloca(q.dentro(2)), 6, self.nativa(cor::PAINEL), false);
+        let texto = cortar(&a.texto, q.largura - 24);
+        vista.texto(
+            &texto,
+            q.x + 12 + ox,
+            q.y + 10 + oy,
+            2,
+            self.nativa(cor::BRANCO),
+        );
+    }
+
+    /// O dedo andou com um texto: a caixa vai junto, e passar por um botão
+    /// de ilha na barra mostra aquela ilha.
+    fn mover_arrastado(&mut self, x: i32, y: i32) {
+        let antes = self.retangulo_do_arrastado();
+        if let Some(a) = &mut self.arrastado {
+            a.x = x;
+            a.y = y;
+        }
+        let depois = self.retangulo_do_arrastado();
+        let ilha = self
+            .botoes_das_ilhas()
+            .into_iter()
+            .find(|&(n, q)| q.contem(x, y) && n < self.trilho.ilhas.len())
+            .map(|(n, _)| n);
+        if let Some(n) = ilha
+            && n != self.trilho.atual
+        {
+            self.guardar_foco();
+            if self.trilho.ir_para(n) {
+                self.depois_de_trocar_ilha();
+            }
+        }
+        for q in [antes, depois].into_iter().flatten() {
+            self.recompor(q);
+        }
+    }
+
+    /// O dedo saiu: o texto vai para a janela que está embaixo dele.
+    fn soltar_arrastado(&mut self, x: i32, y: i32) {
+        let antes = self.retangulo_do_arrastado();
+        let Some(a) = self.arrastado.take() else {
+            return;
+        };
+        if let Some(q) = antes {
+            self.recompor(q);
+        }
+        let alvo = self
+            .janela_em(x, y)
+            .filter(|&id| id != a.de)
+            .and_then(|id| self.app(id))
+            .filter(|app| app.area.contem(x, y) && app.aviso.is_none());
+        let Some(app) = alvo else {
+            eimprimirln!("vitral: arraste de texto cancelado");
+            return;
+        };
+        let (id, destino) = (app.id, app.eventos.descritor());
+        eimprimirln!("vitral: solto em {}: {}", app.programa, a.texto);
+        let _ = Mensagem::SoltoEm {
+            id,
+            x: x - app.area.x,
+            y: y - app.area.y,
+        }
+        .enviar(destino);
+        for (fim, tamanho, bytes) in libtela::protocolo::pedacos_de_texto(&a.texto) {
+            let _ = Mensagem::Soltar {
+                id,
+                fim,
+                tamanho,
+                bytes,
+            }
+            .enviar(destino);
+        }
+        self.focar(id);
     }
 
     // ---- A busca ----
@@ -1663,6 +1900,9 @@ impl Vitral {
             fora: false,
             aviso: None,
             aviso_chegando: Vec::new(),
+            notificacao_chegando: Vec::new(),
+            copia_chegando: Vec::new(),
+            arraste_chegando: Vec::new(),
             sem_desenho: true,
         });
         eimprimirln!("vitral: abri {programa} (processo {pid})");
@@ -2126,6 +2366,7 @@ impl Vitral {
                 }
             }
             Mensagem::Tique => {
+                self.expirar_notificacoes();
                 let agora = libupaon::relogio().unwrap_or(0) / 60;
                 if Some(agora) != self.minuto {
                     self.minuto = Some(agora);
@@ -2162,24 +2403,103 @@ impl Vitral {
                 }
             }
             Mensagem::Batida => self.batida(),
+            Mensagem::Notificar {
+                id,
+                fim,
+                tamanho,
+                bytes,
+            } => {
+                let Some((programa, texto)) =
+                    self.juntar_texto(id, |a| &mut a.notificacao_chegando, fim, tamanho, &bytes)
+                else {
+                    return;
+                };
+                eimprimirln!("vitral: notificação de {programa}: {texto}");
+                let de = self.app(id).map_or(programa, |a| a.nome.clone());
+                self.notificacoes.push(Notificacao {
+                    id,
+                    de,
+                    texto,
+                    ate: libupaon::tempo() + DURACAO_NOTIFICACAO,
+                });
+                if self.notificacoes.len() > 20 {
+                    self.notificacoes.remove(0);
+                }
+                let r = self.area_das_notificacoes();
+                self.recompor(r);
+            }
+            Mensagem::Copiar {
+                id,
+                fim,
+                tamanho,
+                bytes,
+            } => {
+                if let Some((programa, texto)) =
+                    self.juntar_texto(id, |a| &mut a.copia_chegando, fim, tamanho, &bytes)
+                {
+                    eimprimirln!("vitral: copiado de {programa} ({} bytes)", texto.len());
+                    self.area_de_transferencia = texto;
+                }
+            }
+            Mensagem::Arrastar {
+                id,
+                fim,
+                tamanho,
+                bytes,
+            } => {
+                let Some((programa, texto)) =
+                    self.juntar_texto(id, |a| &mut a.arraste_chegando, fim, tamanho, &bytes)
+                else {
+                    return;
+                };
+                // Só no toque que ainda está na janela desse app.
+                if !matches!(self.toque, Toque::App(dono) if dono == id) {
+                    return;
+                }
+                eimprimirln!("vitral: arrastando de {programa}: {texto}");
+                self.toque = Toque::Texto;
+                let (x, y) = self.ponto;
+                self.arrastado = Some(TextoArrastado {
+                    de: id,
+                    texto,
+                    x,
+                    y,
+                });
+                if let Some(q) = self.retangulo_do_arrastado() {
+                    self.recompor(q);
+                }
+            }
+            Mensagem::PedirColar { id } => {
+                let Some(app) = self.app(id) else { return };
+                eimprimirln!("vitral: colado em {}", app.programa);
+                let destino = app.eventos.descritor();
+                for (fim, tamanho, bytes) in
+                    libtela::protocolo::pedacos_de_texto(&self.area_de_transferencia)
+                {
+                    let _ = Mensagem::Colado {
+                        id,
+                        fim,
+                        tamanho,
+                        bytes,
+                    }
+                    .enviar(destino);
+                }
+            }
             Mensagem::Aviso {
                 id,
                 fim,
                 tamanho,
                 bytes,
             } => {
-                let Some(app) = self.app_mut(id) else { return };
-                if app.aviso_chegando.len() < 1024 {
-                    app.aviso_chegando
-                        .extend_from_slice(&bytes[..(tamanho as usize).min(bytes.len())]);
-                }
-                if !fim {
+                let Some((programa, texto)) =
+                    self.juntar_texto(id, |a| &mut a.aviso_chegando, fim, tamanho, &bytes)
+                else {
                     return;
+                };
+                eimprimirln!("vitral: aviso de {programa}: {texto}");
+                if let Some(app) = self.app_mut(id) {
+                    app.aviso = Some(texto);
                 }
-                let texto =
-                    String::from_utf8_lossy(&core::mem::take(&mut app.aviso_chegando)).into_owned();
-                eimprimirln!("vitral: aviso de {}: {texto}", app.programa);
-                app.aviso = Some(texto);
                 self.focar(id);
                 if let Some(m) = self.app(id).map(|a| a.moldura()) {
                     self.recompor(m);
@@ -2214,10 +2534,25 @@ impl Vitral {
 
     fn comecar_toque(&mut self, x: i32, y: i32) {
         self.toque = Toque::Ignorado;
+        self.ponto = (x, y);
         let (largura, altura) = (self.largura, self.altura);
         if let Some(tela) = &mut self.tela_de_entrada {
             let pedido = tela.toque(x, y, largura, altura);
             self.atender(pedido);
+            return;
+        }
+        let tocada = self
+            .lugares_das_notificacoes()
+            .into_iter()
+            .find(|(_, q)| q.contem(x, y))
+            .map(|(i, _)| i);
+        if let Some(i) = tocada {
+            // Um toque na notificação leva ao app e a tira da tela.
+            let n = self.notificacoes.remove(i);
+            eimprimirln!("vitral: notificação tocada: {}", n.texto);
+            let r = self.area_das_notificacoes();
+            self.recompor(r);
+            self.focar(n.id);
             return;
         }
         if self.busca.is_some() {
@@ -2346,7 +2681,9 @@ impl Vitral {
     }
 
     fn mover_toque(&mut self, x: i32, y: i32) {
+        self.ponto = (x, y);
         match self.toque {
+            Toque::Texto => self.mover_arrastado(x, y),
             Toque::App(id) => self.repassar_toque(id, Fase::Movendo, x, y),
             Toque::Arraste(Arraste::Mover {
                 id,
@@ -2423,6 +2760,7 @@ impl Vitral {
     fn terminar_toque(&mut self, x: i32, y: i32) {
         match core::mem::replace(&mut self.toque, Toque::Nenhum) {
             Toque::App(id) => self.repassar_toque(id, Fase::Fim, x, y),
+            Toque::Texto => self.soltar_arrastado(x, y),
             Toque::Arraste(Arraste::Mover {
                 id,
                 encaixe,

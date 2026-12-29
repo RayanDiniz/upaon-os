@@ -19,6 +19,13 @@
 //! | `Texto` | de um ajudante do app para o próprio app: bytes de fora (a saída do shell, no `terminal`) |
 //! | `Aviso` | app para o `vitral`: um diálogo de aviso preso à janela (o texto vai em pedaços) |
 //! | `AvisoFechado` | `vitral` para o app: a pessoa fechou o aviso |
+//! | `Notificar` | app para o `vitral`: uma notificação (o texto em pedaços) |
+//! | `Copiar` | app para o `vitral`: um texto para a área de transferência (em pedaços) |
+//! | `PedirColar` | app para o `vitral`: mande o texto da área de transferência |
+//! | `Colado` | `vitral` para o app: o texto da área de transferência (em pedaços) |
+//! | `Arrastar` | app para o `vitral`: começa a arrastar um texto (em pedaços) |
+//! | `SoltoEm` | `vitral` para o app: um texto vai ser solto aqui (x, y) |
+//! | `Soltar` | `vitral` para o app: o texto solto (em pedaços) |
 //! | `Batida` | do relógio de quadros do `vitral` para ele mesmo: hora de desenhar o próximo quadro de uma animação |
 
 pub const TAMANHO: usize = 32;
@@ -133,10 +140,80 @@ pub enum Mensagem {
     AvisoFechado {
         id: u32,
     },
+    /// Um pedaço do texto de uma notificação, no formato do `Aviso`.
+    Notificar {
+        id: u32,
+        fim: bool,
+        tamanho: u8,
+        bytes: [u8; AVISO_MAXIMO],
+    },
+    /// Um pedaço do texto que vai para a área de transferência.
+    Copiar {
+        id: u32,
+        fim: bool,
+        tamanho: u8,
+        bytes: [u8; AVISO_MAXIMO],
+    },
+    PedirColar {
+        id: u32,
+    },
+    /// Um pedaço do texto que o app começa a arrastar, no toque que está
+    /// acontecendo na janela dele.
+    Arrastar {
+        id: u32,
+        fim: bool,
+        tamanho: u8,
+        bytes: [u8; AVISO_MAXIMO],
+    },
+    /// O lugar, na área da janela, onde um texto arrastado foi solto; o
+    /// texto vem logo depois, em `Soltar`.
+    SoltoEm {
+        id: u32,
+        x: i32,
+        y: i32,
+    },
+    Soltar {
+        id: u32,
+        fim: bool,
+        tamanho: u8,
+        bytes: [u8; AVISO_MAXIMO],
+    },
+    /// Um pedaço do texto da área de transferência, para o app que pediu.
+    Colado {
+        id: u32,
+        fim: bool,
+        tamanho: u8,
+        bytes: [u8; AVISO_MAXIMO],
+    },
 }
 
 /// Quantos bytes do texto de um aviso cabem numa mensagem.
 pub const AVISO_MAXIMO: usize = 20;
+
+/// Parte um texto nos pedaços das mensagens com texto (`Aviso`,
+/// `Notificar`, `Copiar`, `Colado`): cada um com o tamanho, se é o último
+/// e os bytes. Um texto vazio vira um pedaço vazio; o máximo é 4 KiB.
+pub fn pedacos_de_texto(texto: &str) -> alloc::vec::Vec<(bool, u8, [u8; AVISO_MAXIMO])> {
+    let bytes = texto.as_bytes();
+    let pedacos: alloc::vec::Vec<&[u8]> = if bytes.is_empty() {
+        alloc::vec![&[][..]]
+    } else {
+        bytes
+            .chunks(AVISO_MAXIMO)
+            .take(4096 / AVISO_MAXIMO)
+            .collect()
+    };
+    let n = pedacos.len();
+    pedacos
+        .into_iter()
+        .enumerate()
+        .map(|(i, pedaco)| {
+            let mut campo = [0u8; AVISO_MAXIMO];
+            campo[..pedaco.len()].copy_from_slice(pedaco);
+            (i + 1 == n, pedaco.len() as u8, campo)
+        })
+        .collect()
+}
 
 /// Quantos bytes cabem numa mensagem `Texto`.
 pub const TEXTO_MAXIMO: usize = 28;
@@ -281,6 +358,58 @@ impl Mensagem {
                 b[0] = 23;
                 b[4..8].copy_from_slice(&id.to_le_bytes());
             }
+            Mensagem::Notificar {
+                id,
+                fim,
+                tamanho,
+                bytes,
+            }
+            | Mensagem::Copiar {
+                id,
+                fim,
+                tamanho,
+                bytes,
+            }
+            | Mensagem::Colado {
+                id,
+                fim,
+                tamanho,
+                bytes,
+            }
+            | Mensagem::Arrastar {
+                id,
+                fim,
+                tamanho,
+                bytes,
+            }
+            | Mensagem::Soltar {
+                id,
+                fim,
+                tamanho,
+                bytes,
+            } => {
+                b[0] = match self {
+                    Mensagem::Notificar { .. } => 24,
+                    Mensagem::Copiar { .. } => 25,
+                    Mensagem::Colado { .. } => 27,
+                    Mensagem::Arrastar { .. } => 28,
+                    _ => 30,
+                };
+                b[8] = fim as u8;
+                b[9] = tamanho;
+                b[4..8].copy_from_slice(&id.to_le_bytes());
+                b[12..12 + AVISO_MAXIMO].copy_from_slice(&bytes);
+            }
+            Mensagem::PedirColar { id } => {
+                b[0] = 26;
+                b[4..8].copy_from_slice(&id.to_le_bytes());
+            }
+            Mensagem::SoltoEm { id, x, y } => {
+                b[0] = 29;
+                b[4..8].copy_from_slice(&id.to_le_bytes());
+                b[8..12].copy_from_slice(&x.to_le_bytes());
+                b[12..16].copy_from_slice(&y.to_le_bytes());
+            }
             Mensagem::Saiu { id } => {
                 por(4, id);
                 b[0] = 15;
@@ -347,6 +476,48 @@ impl Mensagem {
                 bytes: b[12..12 + AVISO_MAXIMO].try_into().ok()?,
             },
             23 => Mensagem::AvisoFechado { id: palavra(b, 4) },
+            24 | 25 | 27 | 28 | 30 => {
+                let (id, fim, tamanho) = (palavra(b, 4), b[8] != 0, b[9].min(AVISO_MAXIMO as u8));
+                let bytes: [u8; AVISO_MAXIMO] = b[12..12 + AVISO_MAXIMO].try_into().ok()?;
+                match b[0] {
+                    24 => Mensagem::Notificar {
+                        id,
+                        fim,
+                        tamanho,
+                        bytes,
+                    },
+                    25 => Mensagem::Copiar {
+                        id,
+                        fim,
+                        tamanho,
+                        bytes,
+                    },
+                    27 => Mensagem::Colado {
+                        id,
+                        fim,
+                        tamanho,
+                        bytes,
+                    },
+                    28 => Mensagem::Arrastar {
+                        id,
+                        fim,
+                        tamanho,
+                        bytes,
+                    },
+                    _ => Mensagem::Soltar {
+                        id,
+                        fim,
+                        tamanho,
+                        bytes,
+                    },
+                }
+            }
+            29 => Mensagem::SoltoEm {
+                id: palavra(b, 4),
+                x: palavra(b, 8) as i32,
+                y: palavra(b, 12) as i32,
+            },
+            26 => Mensagem::PedirColar { id: palavra(b, 4) },
             13 => Mensagem::Pronto { id: palavra(b, 4) },
             15 => Mensagem::Saiu { id: palavra(b, 4) },
             20 => Mensagem::Texto {

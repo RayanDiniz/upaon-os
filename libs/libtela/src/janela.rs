@@ -39,6 +39,16 @@ pub enum Evento {
     Fechar,
     /// A pessoa fechou o aviso que o app pediu ([`Janela::avisar`]).
     AvisoFechado,
+    /// O texto da área de transferência que o app pediu
+    /// ([`Janela::pedir_colar`]); vazio se não havia nada.
+    Colado(alloc::string::String),
+    /// Um texto arrastado de outro app (ou de outra ilha) foi solto nesta
+    /// janela, em (x, y) da área.
+    Solto {
+        texto: alloc::string::String,
+        x: i32,
+        y: i32,
+    },
 }
 
 pub struct Janela {
@@ -49,6 +59,11 @@ pub struct Janela {
     /// A memória que o `vitral` lê.
     compartilhada: *mut u32,
     leitor: Leitor,
+    /// O texto colado que ainda está chegando.
+    colando: Vec<u8>,
+    /// O texto solto que ainda está chegando, e onde.
+    soltando: Vec<u8>,
+    solto_em: (i32, i32),
 }
 
 /// Mapeia a memória `nome` da janela e cria a cópia onde o app desenha.
@@ -97,6 +112,9 @@ impl Janela {
             _pontos: copia,
             compartilhada,
             leitor,
+            colando: Vec::new(),
+            soltando: Vec::new(),
+            solto_em: (0, 0),
         })
     }
 
@@ -154,25 +172,62 @@ impl Janela {
     /// teclas para a janela; quando a pessoa fecha, chega
     /// [`Evento::AvisoFechado`].
     pub fn avisar(&self, texto: &str) {
-        use crate::protocolo::AVISO_MAXIMO;
-        let bytes = texto.as_bytes();
-        let pedacos: Vec<&[u8]> = if bytes.is_empty() {
-            alloc::vec![&[][..]]
-        } else {
-            bytes.chunks(AVISO_MAXIMO).take(16).collect()
-        };
-        let n = pedacos.len();
-        for (i, pedaco) in pedacos.into_iter().enumerate() {
-            let mut campo = [0u8; AVISO_MAXIMO];
-            campo[..pedaco.len()].copy_from_slice(pedaco);
+        for (fim, tamanho, bytes) in crate::protocolo::pedacos_de_texto(texto) {
             let _ = Mensagem::Aviso {
                 id: self.id,
-                fim: i + 1 == n,
-                tamanho: pedaco.len() as u8,
-                bytes: campo,
+                fim,
+                tamanho,
+                bytes,
             }
             .enviar(descritor::SAIDA);
         }
+    }
+
+    /// Mostra uma notificação com o texto, no canto da tela (Etapa 12b).
+    pub fn notificar(&self, texto: &str) {
+        for (fim, tamanho, bytes) in crate::protocolo::pedacos_de_texto(texto) {
+            let _ = Mensagem::Notificar {
+                id: self.id,
+                fim,
+                tamanho,
+                bytes,
+            }
+            .enviar(descritor::SAIDA);
+        }
+    }
+
+    /// Põe o texto na área de transferência, para colar em outro app.
+    pub fn copiar(&self, texto: &str) {
+        for (fim, tamanho, bytes) in crate::protocolo::pedacos_de_texto(texto) {
+            let _ = Mensagem::Copiar {
+                id: self.id,
+                fim,
+                tamanho,
+                bytes,
+            }
+            .enviar(descritor::SAIDA);
+        }
+    }
+
+    /// Pede o texto da área de transferência: ele chega como
+    /// [`Evento::Colado`].
+    /// Começa a arrastar o texto, no toque que está acontecendo na janela:
+    /// o `vitral` segue o dedo e entrega o texto ao app onde ele for solto,
+    /// em qualquer ilha. Este app não recebe mais esse toque.
+    pub fn arrastar(&self, texto: &str) {
+        for (fim, tamanho, bytes) in crate::protocolo::pedacos_de_texto(texto) {
+            let _ = Mensagem::Arrastar {
+                id: self.id,
+                fim,
+                tamanho,
+                bytes,
+            }
+            .enviar(descritor::SAIDA);
+        }
+    }
+
+    pub fn pedir_colar(&self) {
+        let _ = Mensagem::PedirColar { id: self.id }.enviar(descritor::SAIDA);
     }
 
     /// Avisa que o primeiro desenho está pronto.
@@ -199,6 +254,43 @@ impl Janela {
                 Mensagem::Fechar => return Some(Evento::Fechar),
                 Mensagem::AvisoFechado { id } if id == self.id => {
                     return Some(Evento::AvisoFechado);
+                }
+                Mensagem::SoltoEm { id, x, y } if id == self.id => {
+                    self.soltando.clear();
+                    self.solto_em = (x, y);
+                }
+                Mensagem::Soltar {
+                    id,
+                    fim,
+                    tamanho,
+                    bytes,
+                } if id == self.id => {
+                    self.soltando
+                        .extend_from_slice(&bytes[..(tamanho as usize).min(bytes.len())]);
+                    if fim {
+                        let texto = alloc::string::String::from_utf8_lossy(&core::mem::take(
+                            &mut self.soltando,
+                        ))
+                        .into_owned();
+                        let (x, y) = self.solto_em;
+                        return Some(Evento::Solto { texto, x, y });
+                    }
+                }
+                Mensagem::Colado {
+                    id,
+                    fim,
+                    tamanho,
+                    bytes,
+                } if id == self.id => {
+                    self.colando
+                        .extend_from_slice(&bytes[..(tamanho as usize).min(bytes.len())]);
+                    if fim {
+                        let texto = alloc::string::String::from_utf8_lossy(&core::mem::take(
+                            &mut self.colando,
+                        ))
+                        .into_owned();
+                        return Some(Evento::Colado(texto));
+                    }
                 }
                 Mensagem::Texto { tamanho, bytes } => {
                     let n = if tamanho == crate::protocolo::TEXTO_FIM {

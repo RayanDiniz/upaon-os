@@ -1253,6 +1253,20 @@ fn testar_pinca(sessao: &mut Sessao) -> Result<(), String> {
     }
     sessao.esperar("calculadora: 9+1 = 10", limite)?;
 
+    // A área de transferência e as notificações: Ctrl+C copia o 10, com uma
+    // notificação no canto de cima à direita, que some com um toque; com
+    // "+" e Ctrl+V, a conta vira 10 + 10.
+    qmp.atalho(&["ctrl", "c"])?;
+    sessao.esperar("vitral: copiado de calculadora (2 bytes)", limite)?;
+    sessao.esperar("vitral: notificação de calculadora: 10 copiado", limite)?;
+    qmp.tocar_com_dedo(largura - 200, 40, largura, altura)?;
+    sessao.esperar("vitral: notificação tocada: 10 copiado", limite)?;
+    qmp.tecla("kp_add")?;
+    qmp.atalho(&["ctrl", "v"])?;
+    sessao.esperar("vitral: colado em calculadora", limite)?;
+    qmp.tecla("equal")?;
+    sessao.esperar("calculadora: 10+10 = 20", limite)?;
+
     // O marco da Etapa 12b: três apps abrem lado a lado no trilho, sem
     // nenhum redimensionamento à mão.
     abrir_calculadora(sessao, &mut qmp, limite)?;
@@ -1267,6 +1281,43 @@ fn testar_pinca(sessao: &mut Sessao) -> Result<(), String> {
         ),
         limite,
     )?;
+    // Colar em outra janela: a calculadora nova recebe o 10 copiado da
+    // primeira.
+    qmp.atalho(&["ctrl", "v"])?;
+    sessao.esperar("vitral: colado em calculadora", limite)?;
+    for codigo in ["kp_add", "1", "equal"] {
+        qmp.tecla(codigo)?;
+    }
+    sessao.esperar("calculadora: 10+1 = 11", limite)?;
+
+    // Arrastar entre ilhas: a calculadora nova vai para a Ilha 2; de volta
+    // na Ilha 1, o número do visor da primeira (20) é arrastado até o botão
+    // da Ilha 2 na barra, que mostra a Ilha 2, e solto na calculadora de lá.
+    qmp.atalho(&["meta_l", "shift", "pgdn"])?;
+    sessao.esperar("vitral: calculadora levada para a Ilha 2", limite)?;
+    let botao_da_ilha = |n: i32| (4 + 112 + 8 + (n - 1) * 34 + 15, altura - 20);
+    let (b1x, b1y) = botao_da_ilha(1);
+    qmp.tocar_com_dedo(b1x, b1y, largura, altura)?;
+    sessao.esperar("vitral: Ilha 1", limite)?;
+    let visor = teclas.tecla("visor")?;
+    qmp.arrastar_com_dedo(
+        &[
+            visor,
+            (visor.0 + 30, visor.1 + 10),
+            botao_da_ilha(2),
+            (largura / 6, altura / 2),
+        ],
+        Duration::from_millis(400),
+        largura,
+        altura,
+    )?;
+    sessao.esperar("vitral: arrastando de calculadora: 20", limite)?;
+    sessao.esperar("vitral: Ilha 2", limite)?;
+    sessao.esperar("vitral: solto em calculadora: 20", limite)?;
+    for codigo in ["kp_add", "1", "equal"] {
+        qmp.tecla(codigo)?;
+    }
+    sessao.esperar("calculadora: 20+1 = 21", limite)?;
 
     let entrada = sair_do_vitral(sessao, &mut qmp, limite)?;
     let (dx, dy) = entrada.lugar("desligar")?;
