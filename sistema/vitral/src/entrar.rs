@@ -12,6 +12,7 @@ use alloc::vec::Vec;
 
 use libcontas::{Contas, senhas};
 use libtela::desenho::largura_texto;
+use libtela::tema::px;
 use libtela::{Retangulo, Superficie, Tecla};
 use libupaon::abi::modo;
 use libupaon::arquivos::{self, Arquivo};
@@ -78,28 +79,38 @@ impl TelaDeEntrada {
     /// O painel, no meio da tela.
     pub fn painel(largura: i32, altura: i32) -> Retangulo {
         Retangulo::novo(
-            (largura - LARGURA_PAINEL) / 2,
-            (altura - ALTURA_PAINEL) / 2 + 40,
-            LARGURA_PAINEL,
-            ALTURA_PAINEL,
+            (largura - px(LARGURA_PAINEL)) / 2,
+            (altura - px(ALTURA_PAINEL)) / 2 + px(40),
+            px(LARGURA_PAINEL),
+            px(ALTURA_PAINEL),
         )
     }
 
     fn campo_usuario(p: Retangulo) -> Retangulo {
-        Retangulo::novo(p.x + 24, p.y + 74, p.largura - 48, ALTURA_CAMPO)
+        Retangulo::novo(
+            p.x + px(24),
+            p.y + px(74),
+            p.largura - px(48),
+            px(ALTURA_CAMPO),
+        )
     }
 
     fn campo_senha(p: Retangulo) -> Retangulo {
-        Retangulo::novo(p.x + 24, p.y + 152, p.largura - 48, ALTURA_CAMPO)
+        Retangulo::novo(
+            p.x + px(24),
+            p.y + px(152),
+            p.largura - px(48),
+            px(ALTURA_CAMPO),
+        )
     }
 
     fn botao_entrar(p: Retangulo) -> Retangulo {
-        Retangulo::novo(p.x + 24, p.y + 222, p.largura - 48, 44)
+        Retangulo::novo(p.x + px(24), p.y + px(222), p.largura - px(48), px(44))
     }
 
     /// No canto de baixo à direita da tela.
     pub fn botao_desligar(largura: i32, altura: i32) -> Retangulo {
-        Retangulo::novo(largura - 140, altura - 56, 124, 40)
+        Retangulo::novo(largura - px(140), altura - px(56), px(124), px(40))
     }
 
     /// Onde fica cada coisa (para quem acompanha pela serial e para os
@@ -131,16 +142,16 @@ impl TelaDeEntrada {
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
         let p = Self::painel(largura, altura);
         let t = libtela::tema::atual();
-        vista.arredondado(desloca(p), 14, nativa(t.borda), false);
-        vista.arredondado(desloca(p.dentro(1)), 13, nativa(t.elevada), false);
+        vista.arredondado(desloca(p), px(14), nativa(t.borda), false);
+        vista.arredondado(desloca(p.dentro(1)), px(13), nativa(t.elevada), false);
         let branco = nativa(t.texto);
         let cinza = nativa(t.texto_suave);
-        vista.texto("Entrar", p.x + 24 + ox, p.y + 22 + oy, 3, branco);
+        vista.texto("Entrar", p.x + px(24) + ox, p.y + px(22) + oy, 3, branco);
         let ponto = Retangulo::novo(
-            p.x + 24 + largura_texto("Entrar", 3) + 4,
-            p.y + 22 + 18,
-            6,
-            6,
+            p.x + px(24) + largura_texto("Entrar", 3) + px(4),
+            p.y + px(22) + px(18),
+            px(6),
+            px(6),
         );
         vista.preencher(desloca(ponto), nativa(t.marca));
 
@@ -159,16 +170,16 @@ impl TelaDeEntrada {
             ),
         ];
         for (rotulo, q, campo, texto) in campos {
-            vista.texto(rotulo, q.x + ox, q.y - 22 + oy, 2, cinza);
+            vista.texto(rotulo, q.x + ox, q.y - px(22) + oy, 2, cinza);
             let foco = self.campo == campo;
             let borda = if foco { t.destaque } else { t.borda };
-            vista.arredondado(desloca(q), 8, nativa(borda), false);
-            vista.arredondado(desloca(q.dentro(2)), 6, nativa(t.campo), false);
-            let mostrar = cortar_inicio(&texto, q.largura - 28);
-            vista.texto(&mostrar, q.x + 12 + ox, q.y + 12 + oy, 2, branco);
+            vista.arredondado(desloca(q), px(8), nativa(borda), false);
+            vista.arredondado(desloca(q.dentro(px(2))), px(6), nativa(t.campo), false);
+            let mostrar = cortar_inicio(&texto, q.largura - px(28));
+            vista.texto(&mostrar, q.x + px(12) + ox, q.y + px(12) + oy, 2, branco);
             if foco {
-                let x = q.x + 12 + largura_texto(&mostrar, 2) + 2;
-                let cursor = Retangulo::novo(x, q.y + 10, 2, 20);
+                let x = q.x + px(12) + largura_texto(&mostrar, 2) + px(2);
+                let cursor = Retangulo::novo(x, q.y + px(10), px(2), px(20));
                 vista.preencher(desloca(cursor), nativa(t.destaque));
             }
         }
@@ -179,19 +190,25 @@ impl TelaDeEntrada {
         } else {
             (t.destaque, t.sobre_destaque)
         };
-        vista.arredondado(desloca(entrar), 8, nativa(fundo), false);
+        vista.arredondado(desloca(entrar), px(8), nativa(fundo), false);
         vista.texto_centrado("Entrar", desloca(entrar), 2, nativa(letra));
         if let Some(aviso) = self.aviso {
             let x = p.x + (p.largura - largura_texto(aviso, 2)) / 2;
-            vista.texto(aviso, x + ox, p.y + p.altura - 42 + oy, 2, nativa(t.perigo));
+            vista.texto(
+                aviso,
+                x + ox,
+                p.y + p.altura - px(42) + oy,
+                2,
+                nativa(t.perigo),
+            );
         }
         if self.conta_de_teste {
             let dica = "Conta de teste: usuário upaon, senha upaon";
             let x = (largura - largura_texto(dica, 2)) / 2;
-            vista.texto(dica, x + ox, p.y + p.altura + 20 + oy, 2, cinza);
+            vista.texto(dica, x + ox, p.y + p.altura + px(20) + oy, 2, cinza);
         }
         let desligar = Self::botao_desligar(largura, altura);
-        vista.arredondado(desloca(desligar), 8, nativa(t.controle), false);
+        vista.arredondado(desloca(desligar), px(8), nativa(t.controle), false);
         vista.texto_centrado("Desligar", desloca(desligar), 2, branco);
     }
 

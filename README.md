@@ -93,7 +93,7 @@ O número sai na abertura do sistema e do gerenciador de boot. Cada versão ganh
 21. [Ilhas e Trilho](docs/21-ilhas-e-trilho.md): o modelo da área de trabalho da Etapa 12b, com as ilhas, o trilho, os tamanhos fixos, o movimento e a acessibilidade.
 22. [Fontes](docs/22-fontes.md): o pacote de fontes abertas (Inter, Noto e JetBrains Mono), a `font8x8` de emergência e as condições da licença OFL num sistema fechado.
 23. [Drivers para PCs de verdade](docs/23-drivers-para-pcs.md): os drivers, por prioridade, que fazem o Upaon funcionar na maioria dos PCs e notebooks, com a documentação, os firmwares e as licenças.
-24. [Temas claro e escuro](docs/24-temas.md): as cores dos dois temas, como os apps trocam de tema na hora, a transparência simples da barra e dos menus e o app Configurações.
+24. [Temas, escala e o app Configurações](docs/24-temas.md): as cores dos dois temas, a escala da interface de 100% a 200%, como os apps trocam na hora, a transparência simples da barra e dos menus e o app Configurações.
 
 ## Como compilar e rodar
 
@@ -125,7 +125,7 @@ Entre com o usuário `upaon` e a senha `upaon`. No prompt, experimente `ajuda`, 
 
 ## Próxima meta
 
-A Etapa 12b (o modelo Ilhas e Trilho, [documento 21](docs/21-ilhas-e-trilho.md)) e a 12c (os drivers dos PCs reais, [documento 23](docs/23-drivers-para-pcs.md)) estão prontas. A Etapa 12d, testar ou instalar, também: a imagem liga em "Testar o Upaon", sem senha e sem mexer no computador, e o ícone "Instalar o Upaon" abre o instalador com telas, que cria a sua conta ([documento 18](docs/18-pc-e-virtualbox.md)). Agora vem a Etapa 12e, o visual do Upaon: o texto já sai com a Inter, a Noto Sans e a JetBrains Mono do pacote `fontes`, desenhadas pela `zinidtech-desenho` 0.2, e há os temas claro (o padrão) e escuro, com a barra e os menus um pouco translúcidos, e o app Configurações para trocar ([documento 24](docs/24-temas.md)); faltam a escala da interface de 100% a 200%, a troca de resolução e vários monitores. Depois, a Etapa 13, a Edição Móvel: o PinePhone, o primeiro aparelho ARM de verdade. A bateria, a tampa e o brilho do notebook entram quando houver um notebook para testar. Detalhes nas [etapas](docs/06-etapas.md).
+A Etapa 12b (o modelo Ilhas e Trilho, [documento 21](docs/21-ilhas-e-trilho.md)) e a 12c (os drivers dos PCs reais, [documento 23](docs/23-drivers-para-pcs.md)) estão prontas. A Etapa 12d, testar ou instalar, também: a imagem liga em "Testar o Upaon", sem senha e sem mexer no computador, e o ícone "Instalar o Upaon" abre o instalador com telas, que cria a sua conta ([documento 18](docs/18-pc-e-virtualbox.md)). Agora vem a Etapa 12e, o visual do Upaon: o texto já sai com a Inter, a Noto Sans e a JetBrains Mono do pacote `fontes`, desenhadas pela `zinidtech-desenho` 0.2, e há os temas claro (o padrão) e escuro, com a barra e os menus um pouco translúcidos, o app Configurações para trocar e a escala da interface de 100% a 200% ([documento 24](docs/24-temas.md)); faltam a troca de resolução e vários monitores. Depois, a Etapa 13, a Edição Móvel: o PinePhone, o primeiro aparelho ARM de verdade. A bateria, a tampa e o brilho do notebook entram quando houver um notebook para testar. Detalhes nas [etapas](docs/06-etapas.md).
 
 ## Para estudar
 

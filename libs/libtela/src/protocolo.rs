@@ -178,14 +178,17 @@ pub enum Mensagem {
         tamanho: u8,
         bytes: [u8; AVISO_MAXIMO],
     },
-    /// O tema da tela (Etapa 12e): o `vitral` manda antes da janela e a
-    /// cada troca, para todos os apps.
+    /// O tema e a escala da tela (Etapa 12e): o `vitral` manda antes da
+    /// janela e a cada troca, para todos os apps.
     Tema {
         escuro: bool,
+        /// A escala da interface, em porcento (100 a 200).
+        escala: u16,
     },
     /// Um app (as Configurações) pede para mudar uma preferência do
-    /// `vitral`: `chave` é [`preferencia::TEMA`] (valor 1 = escuro) ou
-    /// [`preferencia::REDUZIR_MOVIMENTO`] (valor 1 = ligado).
+    /// `vitral`: `chave` é [`preferencia::TEMA`] (valor 1 = escuro),
+    /// [`preferencia::REDUZIR_MOVIMENTO`] (valor 1 = ligado) ou
+    /// [`preferencia::ESCALA`] (em quartos: 6 = 150%).
     Preferencia {
         id: u32,
         chave: u8,
@@ -204,6 +207,8 @@ pub enum Mensagem {
 pub mod preferencia {
     pub const TEMA: u8 = 1;
     pub const REDUZIR_MOVIMENTO: u8 = 2;
+    /// A escala em quartos: 4 = 100%, 6 = 150%, 8 = 200%.
+    pub const ESCALA: u8 = 3;
 }
 
 /// Quantos bytes do texto de um aviso cabem numa mensagem.
@@ -419,9 +424,10 @@ impl Mensagem {
                 b[4..8].copy_from_slice(&id.to_le_bytes());
                 b[12..12 + AVISO_MAXIMO].copy_from_slice(&bytes);
             }
-            Mensagem::Tema { escuro } => {
+            Mensagem::Tema { escuro, escala } => {
                 b[0] = 31;
                 b[1] = escuro as u8;
+                b[2..4].copy_from_slice(&escala.to_le_bytes());
             }
             Mensagem::Preferencia { id, chave, valor } => {
                 b[0] = 32;
@@ -547,7 +553,13 @@ impl Mensagem {
                 y: palavra(b, 12) as i32,
             },
             26 => Mensagem::PedirColar { id: palavra(b, 4) },
-            31 => Mensagem::Tema { escuro: b[1] != 0 },
+            31 => Mensagem::Tema {
+                escuro: b[1] != 0,
+                escala: match u16::from_le_bytes([b[2], b[3]]) {
+                    0 => 100,
+                    e => e,
+                },
+            },
             32 => Mensagem::Preferencia {
                 id: palavra(b, 4),
                 chave: b[1],

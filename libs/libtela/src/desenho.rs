@@ -284,8 +284,8 @@ impl Superficie {
     /// largura com o canto em (x, y), com a JetBrains Mono (todas as letras
     /// com a mesma largura).
     pub fn texto_mono(&mut self, texto: &str, x: i32, y: i32, escala: i32, cor: u32) {
-        let tamanho = 11.0 * escala as f32;
-        let celula = 8 * escala;
+        let tamanho = 11.0 * escala as f32 * crate::tema::fator();
+        let celula = crate::tema::px(8 * escala);
         let largura = crate::letras::medir("0", tamanho, crate::letras::Estilo::Mono);
         let escrito = largura.and_then(|largura| {
             let mut fim = x;
@@ -324,6 +324,8 @@ impl Superficie {
         estilo: crate::letras::Estilo,
         cor: u32,
     ) -> i32 {
+        let pontos = tamanho;
+        let tamanho = tamanho * crate::tema::fator();
         let alturas = crate::letras::altura_da_linha(tamanho, estilo)
             .zip(crate::letras::altura_maiusculas(tamanho, estilo));
         if let Some((linha, maiusculas)) = alturas {
@@ -335,7 +337,7 @@ impl Superficie {
                 return libm_ceil(l);
             }
         }
-        let escala = ((tamanho / 8.5) + 0.5).max(1.0) as i32;
+        let escala = ((pontos / 8.5) + 0.5).max(1.0) as i32;
         self.texto(texto, x, y, escala, cor);
         largura_texto(texto, escala)
     }
@@ -344,7 +346,7 @@ impl Superficie {
     pub fn texto_centrado(&mut self, texto: &str, r: Retangulo, escala: i32, cor: u32) {
         let (cx, cy) = r.centro();
         let x = cx - largura_texto(texto, escala) / 2;
-        let y = cy - 4 * escala;
+        let y = cy - crate::tema::px(4 * escala);
         self.texto(texto, x, y, escala, cor);
     }
 
@@ -403,13 +405,13 @@ pub fn largura_texto(texto: &str, escala: i32) -> i32 {
 /// O tamanho da Inter que ocupa a linha de `8 × escala` pontos da fonte de
 /// emergência: as maiúsculas ficam com perto de 6 × escala.
 fn tamanho_da_escala(escala: i32) -> f32 {
-    8.5 * escala.max(1) as f32
+    8.5 * escala.max(1) as f32 * crate::tema::fator()
 }
 
 /// Onde fica a linha de base dentro da linha de `8 × escala` pontos: a mesma
 /// da fonte de emergência, cujas letras ocupam as 7 primeiras linhas.
 fn base_da_linha(escala: i32) -> i32 {
-    7 * escala.max(1)
+    crate::tema::px(7 * escala.max(1))
 }
 
 fn libm_ceil(v: f32) -> i32 {

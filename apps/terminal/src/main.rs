@@ -28,6 +28,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use libtela::protocolo::{TEXTO_FIM, TEXTO_MAXIMO};
+use libtela::tema::px;
 use libtela::{Evento, Janela, Mensagem, Retangulo, Tecla, modificador, tema};
 use libupaon::abi::descritor;
 use libupaon::arquivos::{self, Arquivo, criar_canal};
@@ -92,7 +93,14 @@ fn principal() -> i32 {
                 modificadores,
             } => t.tecla(tecla, modificadores),
             Evento::Tema => {
-                eimprimirln!("terminal: tema {}", tema::nome(tema::atual().escuro));
+                eimprimirln!(
+                    "terminal: tema {}, escala {}%",
+                    tema::nome(tema::atual().escuro),
+                    tema::escala()
+                );
+                // A escala muda o tamanho das letras, e com ele a grade.
+                let (colunas, linhas) = tamanho_da_grade(janela.largura(), janela.altura());
+                t.grade.redimensionar(colunas, linhas);
                 t.desenhar(&mut janela, true);
                 continue;
             }
@@ -153,8 +161,8 @@ fn embrulhar() -> i32 {
 
 fn tamanho_da_grade(largura: i32, altura: i32) -> (usize, usize) {
     (
-        ((largura - 2 * MARGEM) / LARGURA_LETRA).max(1) as usize,
-        ((altura - 2 * MARGEM) / ALTURA_LETRA).max(1) as usize,
+        ((largura - 2 * px(MARGEM)) / px(LARGURA_LETRA)).max(1) as usize,
+        ((altura - 2 * px(MARGEM)) / px(ALTURA_LETRA)).max(1) as usize,
     )
 }
 
@@ -343,15 +351,20 @@ impl Terminal {
                 continue;
             }
             self.grade.sujas[y] = false;
-            let topo = MARGEM + y as i32 * ALTURA_LETRA;
+            let topo = px(MARGEM) + y as i32 * px(ALTURA_LETRA);
             let sup = janela.superficie();
-            sup.preencher(Retangulo::novo(0, topo, largura, ALTURA_LETRA), fundo());
+            sup.preencher(Retangulo::novo(0, topo, largura, px(ALTURA_LETRA)), fundo());
             for x in 0..self.grade.colunas {
                 let celula = self.grade.celula(x, y);
-                let esquerda = MARGEM + x as i32 * LARGURA_LETRA;
+                let esquerda = px(MARGEM) + x as i32 * px(LARGURA_LETRA);
                 if y == cy && x == self.grade.cx {
                     sup.preencher(
-                        Retangulo::novo(esquerda, topo + ALTURA_LETRA - 3, LARGURA_LETRA, 2),
+                        Retangulo::novo(
+                            esquerda,
+                            topo + px(ALTURA_LETRA) - px(3),
+                            px(LARGURA_LETRA),
+                            px(2),
+                        ),
                         tema::atual().destaque,
                     );
                 }
@@ -360,15 +373,15 @@ impl Terminal {
                     sup.texto_mono(
                         celula.letra.encode_utf8(&mut letra),
                         esquerda,
-                        topo + 2,
+                        topo + px(2),
                         1,
                         grade::tom(celula.cor),
                     );
                 }
             }
             mudou = Some(match mudou {
-                None => (topo, topo + ALTURA_LETRA),
-                Some((a, b)) => (a.min(topo), b.max(topo + ALTURA_LETRA)),
+                None => (topo, topo + px(ALTURA_LETRA)),
+                Some((a, b)) => (a.min(topo), b.max(topo + px(ALTURA_LETRA))),
             });
         }
         self.cursor = (self.grade.cx, cy);

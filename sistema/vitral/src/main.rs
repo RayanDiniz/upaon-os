@@ -103,6 +103,7 @@ use alloc::vec::Vec;
 
 use libtela::desenho::{largura_texto, misturar};
 use libtela::protocolo::Leitor;
+use libtela::tema::px;
 use libtela::{Fase, Mensagem, Retangulo, Superficie, Tecla, cor, modificador, tema};
 use libupaon::abi::InfoTela;
 use libupaon::arquivos::{Arquivo, criar_canal};
@@ -217,16 +218,16 @@ impl App {
     fn titulo(&self) -> Retangulo {
         Retangulo::novo(
             self.area.x,
-            self.area.y - ALTURA_TITULO,
+            self.area.y - px(ALTURA_TITULO),
             self.area.largura,
-            ALTURA_TITULO,
+            px(ALTURA_TITULO),
         )
     }
 
     /// Os botões da barra de título: minimizar, maximizar e fechar.
     fn botoes(&self) -> [Retangulo; 3] {
         let t = self.titulo();
-        let lado = ALTURA_TITULO;
+        let lado = px(ALTURA_TITULO);
         let x = t.x + t.largura - 3 * lado;
         [
             Retangulo::novo(x, t.y, lado, lado),
@@ -238,10 +239,10 @@ impl App {
     fn canto(&self) -> Retangulo {
         let m = self.moldura();
         Retangulo::novo(
-            m.x + m.largura - CANTO,
-            m.y + m.altura - CANTO,
-            CANTO,
-            CANTO,
+            m.x + m.largura - px(CANTO),
+            m.y + m.altura - px(CANTO),
+            px(CANTO),
+            px(CANTO),
         )
     }
 }
@@ -250,9 +251,9 @@ impl App {
 fn moldura_de(area: Retangulo) -> Retangulo {
     Retangulo::novo(
         area.x - 1,
-        area.y - ALTURA_TITULO - 1,
+        area.y - px(ALTURA_TITULO) - 1,
         area.largura + 2,
-        area.altura + ALTURA_TITULO + 2,
+        area.altura + px(ALTURA_TITULO) + 2,
     )
 }
 
@@ -260,9 +261,9 @@ fn moldura_de(area: Retangulo) -> Retangulo {
 fn area_de(moldura: Retangulo) -> Retangulo {
     Retangulo::novo(
         moldura.x + 1,
-        moldura.y + ALTURA_TITULO + 1,
+        moldura.y + px(ALTURA_TITULO) + 1,
         moldura.largura - 2,
-        moldura.altura - ALTURA_TITULO - 2,
+        moldura.altura - px(ALTURA_TITULO) - 2,
     )
 }
 
@@ -393,7 +394,9 @@ fn ler_fuso() -> Option<i64> {
 }
 
 /// O ícone "Instalar o Upaon" na área de trabalho de teste.
-const ICONE_INSTALAR: Retangulo = Retangulo::novo(24, 24, 150, 118);
+fn icone_instalar() -> Retangulo {
+    Retangulo::novo(px(24), px(24), px(150), px(118))
+}
 
 /// Para onde vão os toques até o dedo sair.
 enum Toque {
@@ -431,7 +434,7 @@ struct Vitral {
     /// Onde a seta do mouse está, depois que o mouse andou pela primeira vez.
     seta: Option<(i32, i32)>,
     /// Os pontos da tela debaixo da seta desenhada, e onde.
-    debaixo_da_seta: Option<((i32, i32), Vec<u32>)>,
+    debaixo_da_seta: Option<((i32, i32, i32), Vec<u32>)>,
     /// O que mudou na tela e ainda não foi mandado para o dispositivo.
     sujo: Option<Retangulo>,
     /// A ponta de escrita do canal do `vitral`, que cada app novo recebe.
@@ -518,11 +521,42 @@ fn guardar_config(caminho: &str, texto: &str) -> Result<(), libupaon::Erro> {
     Arquivo::criar(caminho)?.escrever(texto.as_bytes())
 }
 
-/// Guarda o tema para a próxima vez.
-fn guardar_tema(escuro: bool) -> Result<(), libupaon::Erro> {
+/// A escala guardada em `/config/vitral/aparencia.toml` (`escala = 150`),
+/// se houver.
+fn ler_escala() -> Option<u32> {
+    let texto = libupaon::arquivos::ler_arquivo(ARQUIVO_APARENCIA).ok()?;
+    let texto = String::from_utf8(texto).ok()?;
+    texto.lines().find_map(|l| {
+        let l = l.split('#').next().unwrap_or("");
+        let (chave, valor) = l.split_once('=')?;
+        if chave.trim() != "escala" {
+            return None;
+        }
+        let e: u32 = valor.trim().trim_end_matches('%').parse().ok()?;
+        tema::ESCALAS.contains(&e).then_some(e)
+    })
+}
+
+/// A escala que o `vitral` escolhe sozinho quando ninguém escolheu: pelo
+/// tamanho da tela, porque o QEMU e o VirtualBox não dizem o tamanho do
+/// monitor em centímetros (o EDID entra com a troca de resolução).
+fn escala_automatica(largura: u32, altura: u32) -> u32 {
+    match largura.min(altura * 16 / 10) {
+        3000.. => 200,
+        2400.. => 150,
+        1900.. => 125,
+        _ => 100,
+    }
+}
+
+/// Guarda o tema e a escala para a próxima vez.
+fn guardar_aparencia() -> Result<(), libupaon::Erro> {
     let texto = format!(
-        "# O tema do Upaon: \"claro\" ou \"escuro\".\ntema = \"{}\"\n",
-        tema::nome(escuro)
+        "# A aparência do Upaon: o tema (\"claro\" ou \"escuro\") e a escala\n\
+         # da interface, de 100 a 200 em passos de 25.\n\
+         tema = \"{}\"\nescala = {}\n",
+        tema::nome(tema::atual().escuro),
+        tema::escala()
     );
     guardar_config(ARQUIVO_APARENCIA, &texto)
 }
@@ -582,6 +616,9 @@ fn principal() -> i32 {
     };
     eimprimirln!("vitral: tela {}x{}", info.largura, info.altura);
     tema::mudar(ler_tema_escuro());
+    tema::mudar_escala(
+        ler_escala().unwrap_or_else(|| escala_automatica(info.largura, info.altura)),
+    );
     match libtela::letras::fonte_da_interface() {
         Some(fonte) => eimprimirln!("vitral: fonte da interface: {fonte}"),
         None => eimprimirln!("vitral: sem o pacote de fontes; texto com a fonte de emergência"),
@@ -773,34 +810,39 @@ impl Vitral {
 
     /// A área das janelas (a tela sem a barra de tarefas).
     fn area_de_trabalho(&self) -> Retangulo {
-        Retangulo::novo(0, 0, self.largura, self.altura - ALTURA_BARRA)
+        Retangulo::novo(0, 0, self.largura, self.altura - px(ALTURA_BARRA))
     }
 
     fn barra(&self) -> Retangulo {
-        Retangulo::novo(0, self.altura - ALTURA_BARRA, self.largura, ALTURA_BARRA)
+        Retangulo::novo(
+            0,
+            self.altura - px(ALTURA_BARRA),
+            self.largura,
+            px(ALTURA_BARRA),
+        )
     }
 
     fn botao_inicio(&self) -> Retangulo {
         Retangulo::novo(
-            4,
-            self.altura - ALTURA_BARRA + 4,
-            LARGURA_INICIO,
-            ALTURA_BARRA - 8,
+            px(4),
+            self.altura - px(ALTURA_BARRA) + px(4),
+            px(LARGURA_INICIO),
+            px(ALTURA_BARRA) - px(8),
         )
     }
 
     /// Os botões das ilhas, depois do Início: um por ilha e o "+", que
     /// abre uma ilha nova.
     fn botoes_das_ilhas(&self) -> Vec<(usize, Retangulo)> {
-        let x0 = 4 + LARGURA_INICIO + 8;
+        let x0 = px(4) + px(LARGURA_INICIO) + px(8);
         (0..=self.trilho.ilhas.len())
             .map(|i| {
-                let x = x0 + i as i32 * (LARGURA_BOTAO_ILHA + 4);
+                let x = x0 + i as i32 * (px(LARGURA_BOTAO_ILHA) + px(4));
                 let q = Retangulo::novo(
                     x,
-                    self.altura - ALTURA_BARRA + 4,
-                    LARGURA_BOTAO_ILHA,
-                    ALTURA_BARRA - 8,
+                    self.altura - px(ALTURA_BARRA) + px(4),
+                    px(LARGURA_BOTAO_ILHA),
+                    px(ALTURA_BARRA) - px(8),
                 );
                 (i, q)
             })
@@ -810,22 +852,27 @@ impl Vitral {
     /// O botão de cada janela da ilha na barra, na ordem do trilho.
     fn botoes_da_barra(&self) -> Vec<(u32, Retangulo)> {
         let ids: Vec<u32> = self.trilho.ilha().janelas().collect();
-        let x0 = 4
-            + LARGURA_INICIO
-            + 8
-            + (self.trilho.ilhas.len() as i32 + 1) * (LARGURA_BOTAO_ILHA + 4)
-            + 8;
-        let espaco = (self.largura - x0 - 120).max(0);
+        let x0 = px(4)
+            + px(LARGURA_INICIO)
+            + px(8)
+            + (self.trilho.ilhas.len() as i32 + 1) * (px(LARGURA_BOTAO_ILHA) + px(4))
+            + px(8);
+        let espaco = (self.largura - x0 - px(120)).max(0);
         let cada = if ids.is_empty() {
             0
         } else {
-            (espaco / ids.len() as i32 - 4).min(LARGURA_BOTAO_JANELA)
+            (espaco / ids.len() as i32 - px(4)).min(px(LARGURA_BOTAO_JANELA))
         };
         ids.iter()
             .enumerate()
             .map(|(i, &id)| {
-                let x = x0 + i as i32 * (cada + 4);
-                let q = Retangulo::novo(x, self.altura - ALTURA_BARRA + 4, cada, ALTURA_BARRA - 8);
+                let x = x0 + i as i32 * (cada + px(4));
+                let q = Retangulo::novo(
+                    x,
+                    self.altura - px(ALTURA_BARRA) + px(4),
+                    cada,
+                    px(ALTURA_BARRA) - px(8),
+                );
                 (id, q)
             })
             .collect()
@@ -842,8 +889,13 @@ impl Vitral {
 
     fn retangulo_menu(&self) -> Retangulo {
         let quantos = self.catalogo.len() + self.itens_do_sistema().len();
-        let altura = quantos as i32 * ALTURA_ITEM + 16;
-        Retangulo::novo(4, self.altura - ALTURA_BARRA - altura, LARGURA_MENU, altura)
+        let altura = quantos as i32 * px(ALTURA_ITEM) + px(16);
+        Retangulo::novo(
+            px(4),
+            self.altura - px(ALTURA_BARRA) - altura,
+            px(LARGURA_MENU),
+            altura,
+        )
     }
 
     /// Os itens do menu: os apps do catálogo e, por último, "Sair".
@@ -851,10 +903,10 @@ impl Vitral {
         let menu = self.retangulo_menu();
         let item = |i: usize| {
             Retangulo::novo(
-                menu.x + 8,
-                menu.y + 8 + i as i32 * ALTURA_ITEM,
-                LARGURA_MENU - 16,
-                ALTURA_ITEM,
+                menu.x + px(8),
+                menu.y + px(8) + i as i32 * px(ALTURA_ITEM),
+                px(LARGURA_MENU) - px(16),
+                px(ALTURA_ITEM),
             )
         };
         let mut itens: Vec<(String, Retangulo)> = self
@@ -906,7 +958,7 @@ impl Vitral {
             // De onde a janela desliza: de outra ilha, um pouco acima ou
             // abaixo do lugar novo; do lugar velho, se já estava na tela.
             if entrada_de_ilha != 0 && estava_fora {
-                de.push((id, (area.x, area.y + entrada_de_ilha * ENTRADA_DA_ILHA)));
+                de.push((id, (area.x, area.y + entrada_de_ilha * px(ENTRADA_DA_ILHA))));
             } else if !estava_fora
                 && app.area.largura > 0
                 && (app.area.x, app.area.y) != (area.x, area.y)
@@ -1183,19 +1235,24 @@ impl Vitral {
         }
         let (cx, mut cy) = area.centro();
         if self.tela_de_entrada.is_some() {
-            cy = TelaDeEntrada::painel(self.largura, self.altura).y - 70;
+            cy = TelaDeEntrada::painel(self.largura, self.altura).y - px(70);
         }
         if self.modo_imagem == Some(ModoImagem::Teste)
             && self.tela_de_entrada.is_none()
-            && cruzar(ICONE_INSTALAR, r).is_some()
+            && cruzar(icone_instalar(), r).is_some()
         {
             self.desenhar_icone_instalar(vista, ox, oy);
         }
         let escala = 6;
         let largura = largura_texto("Upaon", escala);
         let x = cx - largura / 2;
-        let y = cy - 4 * escala;
-        let marca = Retangulo::novo(x - 8, y - 8, largura + 40, 8 * escala + 16);
+        let y = cy - px(4 * escala);
+        let marca = Retangulo::novo(
+            x - px(8),
+            y - px(8),
+            largura + px(40),
+            px(8 * escala) + px(16),
+        );
         if cruzar(marca, r).is_some() {
             vista.texto(
                 "Upaon",
@@ -1205,10 +1262,10 @@ impl Vitral {
                 self.nativa(misturar(t.fundo_topo, t.texto, 18)),
             );
             let ponto = Retangulo::novo(
-                x + largura + 6 + ox,
-                y + 6 * escala + oy,
-                2 * escala,
-                2 * escala,
+                x + largura + px(6) + ox,
+                y + px(6 * escala) + oy,
+                px(2 * escala),
+                px(2 * escala),
             );
             vista.preencher(ponto, self.nativa(misturar(t.fundo_topo, t.marca, 90)));
         }
@@ -1227,26 +1284,35 @@ impl Vitral {
         if foco {
             // O foco nunca depende só da cor de fundo: um traço na cor da
             // ilha em cima da barra de título.
-            let traco = Retangulo::novo(titulo.x, titulo.y, titulo.largura, 3);
+            let traco = Retangulo::novo(titulo.x, titulo.y, titulo.largura, px(3));
             vista.preencher(desloca(traco), self.nativa(self.trilho.ilha().cor));
         }
         if cruzar(titulo, r).is_some() {
             let letra = self.nativa(if foco { t.texto } else { t.texto_suave });
-            let nome = cortar(&app.nome, titulo.largura - 3 * ALTURA_TITULO - 20);
-            vista.texto(&nome, titulo.x + 10 + ox, titulo.y + 7 + oy, 2, letra);
+            let nome = cortar(&app.nome, titulo.largura - 3 * px(ALTURA_TITULO) - px(20));
+            vista.texto(
+                &nome,
+                titulo.x + px(10) + ox,
+                titulo.y + px(7) + oy,
+                2,
+                letra,
+            );
             let [minimizar, maximizar, fechar] = app.botoes();
             let (cx, cy) = minimizar.centro();
-            vista.preencher(Retangulo::novo(cx - 6 + ox, cy + 4 + oy, 12, 2), letra);
+            vista.preencher(
+                Retangulo::novo(cx - px(6) + ox, cy + px(4) + oy, px(12), px(2)),
+                letra,
+            );
             let (cx, cy) = maximizar.centro();
-            let quadrado = Retangulo::novo(cx - 6 + ox, cy - 6 + oy, 12, 12);
+            let quadrado = Retangulo::novo(cx - px(6) + ox, cy - px(6) + oy, px(12), px(12));
             vista.preencher(quadrado, letra);
-            vista.preencher(quadrado.dentro(2), fundo_titulo);
+            vista.preencher(quadrado.dentro(px(2)), fundo_titulo);
             if foco {
                 vista.preencher(desloca(fechar), self.nativa(t.perigo_fundo));
             }
             let (cx, cy) = fechar.centro();
-            for d in -6..=6 {
-                for g in 0..2 {
+            for d in -px(6)..=px(6) {
+                for g in 0..px(2) {
                     vista.pintar(cx + d + g + ox, cy + d + oy, letra);
                     vista.pintar(cx + d + g + ox, cy - d + oy, letra);
                 }
@@ -1281,8 +1347,8 @@ impl Vitral {
     fn caixa_do_aviso(&self, app: &App) -> Option<(Retangulo, Retangulo, Vec<String>)> {
         let texto = app.aviso.as_ref()?;
         let a = app.area;
-        let largura = (a.largura - 32).clamp(160, 440);
-        let por_linha = ((largura - 32) / 16).max(8) as usize;
+        let largura = (a.largura - px(32)).clamp(px(160), px(440));
+        let por_linha = ((largura - px(32)) / px(16)).max(8) as usize;
         let mut linhas: Vec<String> = Vec::new();
         let mut linha = String::new();
         for palavra in texto.split_whitespace() {
@@ -1298,8 +1364,8 @@ impl Vitral {
         if !linha.is_empty() {
             linhas.push(linha);
         }
-        linhas.truncate(((a.altura - 100) / 22).max(1) as usize);
-        let altura = 24 + linhas.len() as i32 * 22 + 16 + 40 + 16;
+        linhas.truncate(((a.altura - px(100)) / px(22)).max(1) as usize);
+        let altura = px(24) + linhas.len() as i32 * px(22) + px(16) + px(40) + px(16);
         let caixa = Retangulo::novo(
             a.x + (a.largura - largura) / 2,
             a.y + ((a.altura - altura) / 2).max(4),
@@ -1307,10 +1373,10 @@ impl Vitral {
             altura,
         );
         let ok = Retangulo::novo(
-            caixa.x + caixa.largura - 16 - 96,
-            caixa.y + caixa.altura - 16 - 40,
-            96,
-            40,
+            caixa.x + caixa.largura - px(16) - px(96),
+            caixa.y + caixa.altura - px(16) - px(40),
+            px(96),
+            px(40),
         );
         Some((caixa, ok, linhas))
     }
@@ -1324,23 +1390,28 @@ impl Vitral {
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
         vista.arredondado(
             desloca(caixa),
-            10,
+            px(10),
             self.nativa(self.trilho.ilha().cor),
             false,
         );
-        vista.arredondado(desloca(caixa.dentro(2)), 8, self.nativa(t.elevada), false);
+        vista.arredondado(
+            desloca(caixa.dentro(px(2))),
+            px(8),
+            self.nativa(t.elevada),
+            false,
+        );
         for (n, linha) in linhas.iter().enumerate() {
             vista.texto(
                 linha,
-                caixa.x + 16 + ox,
-                caixa.y + 24 + n as i32 * 22 + oy,
+                caixa.x + px(16) + ox,
+                caixa.y + px(24) + n as i32 * px(22) + oy,
                 2,
                 self.nativa(t.texto),
             );
         }
-        vista.arredondado(desloca(ok), 6, self.nativa(t.controle_forte), false);
+        vista.arredondado(desloca(ok), px(6), self.nativa(t.controle_forte), false);
         let x = ok.x + (ok.largura - largura_texto("OK", 2)) / 2;
-        vista.texto("OK", x + ox, ok.y + 12 + oy, 2, self.nativa(t.texto));
+        vista.texto("OK", x + ox, ok.y + px(12) + oy, 2, self.nativa(t.texto));
     }
 
     /// Fecha o aviso da janela e avisa o app.
@@ -1373,34 +1444,45 @@ impl Vitral {
     fn desenhar_icone_instalar(&self, vista: &mut Superficie, ox: i32, oy: i32) {
         let t = tema::atual();
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
-        let q = ICONE_INSTALAR;
+        let q = icone_instalar();
         vista.arredondado_translucido(
             desloca(q),
-            14,
+            px(14),
             self.nativa(t.elevada),
             t.flutuante_opacidade,
         );
         // O disco.
-        let disco = Retangulo::novo(q.x + q.largura / 2 - 28, q.y + 18, 56, 40);
-        vista.arredondado(desloca(disco), 8, self.nativa(t.controle_forte), false);
+        let disco = Retangulo::novo(q.x + q.largura / 2 - px(28), q.y + px(18), px(56), px(40));
+        vista.arredondado(desloca(disco), px(8), self.nativa(t.controle_forte), false);
         let luz = Retangulo::novo(
-            disco.x + disco.largura - 14,
-            disco.y + disco.altura - 10,
-            6,
-            4,
+            disco.x + disco.largura - px(14),
+            disco.y + disco.altura - px(10),
+            px(6),
+            px(4),
         );
         vista.preencher(desloca(luz), self.nativa(t.marca));
         // A seta.
-        let haste = Retangulo::novo(disco.x + 25, disco.y + 6, 6, 16);
+        let haste = Retangulo::novo(disco.x + px(25), disco.y + px(6), px(6), px(16));
         vista.preencher(desloca(haste), self.nativa(t.destaque));
-        for i in 0..8 {
-            let linha = Retangulo::novo(disco.x + 20 + i / 2, disco.y + 22 + i / 2, 16 - i, 1);
+        for i in 0..px(8) {
+            let linha = Retangulo::novo(
+                disco.x + px(20) + i / 2,
+                disco.y + px(22) + i / 2,
+                px(16) - i,
+                1,
+            );
             vista.preencher(desloca(linha), self.nativa(t.destaque));
         }
         let branco = self.nativa(t.texto);
         for (i, linha) in ["Instalar", "o Upaon"].iter().enumerate() {
             let x = q.x + (q.largura - largura_texto(linha, 2)) / 2;
-            vista.texto(linha, x + ox, q.y + 70 + i as i32 * 20 + oy, 2, branco);
+            vista.texto(
+                linha,
+                x + ox,
+                q.y + px(70) + i as i32 * px(20) + oy,
+                2,
+                branco,
+            );
         }
     }
 
@@ -1418,11 +1500,17 @@ impl Vitral {
         } else {
             t.controle
         };
-        vista.arredondado(desloca(inicio), 6, self.nativa(fundo_inicio), false);
+        vista.arredondado(desloca(inicio), px(6), self.nativa(fundo_inicio), false);
         let branco = self.nativa(t.texto);
-        vista.texto("Upaon", inicio.x + 12 + ox, inicio.y + 8 + oy, 2, branco);
-        let fim = inicio.x + 12 + largura_texto("Upaon", 2);
-        let ponto = Retangulo::novo(fim + 3, inicio.y + 8 + 10, 4, 4);
+        vista.texto(
+            "Upaon",
+            inicio.x + px(12) + ox,
+            inicio.y + px(8) + oy,
+            2,
+            branco,
+        );
+        let fim = inicio.x + px(12) + largura_texto("Upaon", 2);
+        let ponto = Retangulo::novo(fim + px(3), inicio.y + px(8) + px(10), px(4), px(4));
         vista.preencher(desloca(ponto), self.nativa(t.marca));
         // As ilhas: o número de cada uma, a de agora na cor dela, e o "+".
         for (i, botao) in self.botoes_das_ilhas() {
@@ -1431,9 +1519,9 @@ impl Vitral {
                 Some(_) => (format!("{}", i + 1), t.controle, t.texto),
                 None => (String::from("+"), t.controle, t.texto_suave),
             };
-            vista.arredondado(desloca(botao), 6, self.nativa(fundo), false);
+            vista.arredondado(desloca(botao), px(6), self.nativa(fundo), false);
             let x = botao.x + (botao.largura - largura_texto(&texto, 2)) / 2;
-            vista.texto(&texto, x + ox, botao.y + 8 + oy, 2, self.nativa(letra));
+            vista.texto(&texto, x + ox, botao.y + px(8) + oy, 2, self.nativa(letra));
         }
         // As janelas.
         for (id, botao) in self.botoes_da_barra() {
@@ -1443,23 +1531,23 @@ impl Vitral {
             }
             let foco = self.foco == Some(id) && !app.minimizada;
             let fundo = if foco { t.controle_forte } else { t.controle };
-            vista.arredondado(desloca(botao), 6, self.nativa(fundo), false);
+            vista.arredondado(desloca(botao), px(6), self.nativa(fundo), false);
             if foco {
                 let traco = Retangulo::novo(
-                    botao.x + 8,
-                    botao.y + botao.altura - 3,
-                    botao.largura - 16,
-                    2,
+                    botao.x + px(8),
+                    botao.y + botao.altura - px(3),
+                    botao.largura - px(16),
+                    px(2),
                 );
                 vista.preencher(desloca(traco), self.nativa(t.destaque));
             }
-            let nome = cortar(&app.nome, botao.largura - 16);
+            let nome = cortar(&app.nome, botao.largura - px(16));
             let letra = self.nativa(if app.minimizada {
                 t.texto_apagado
             } else {
                 t.texto
             });
-            vista.texto(&nome, botao.x + 8 + ox, botao.y + 8 + oy, 2, letra);
+            vista.texto(&nome, botao.x + px(8) + ox, botao.y + px(8) + oy, 2, letra);
         }
         // O relógio.
         let segundos = libupaon::relogio().unwrap_or(0) as i64;
@@ -1474,19 +1562,25 @@ impl Vitral {
                 format!("{hora:02}:{minuto:02} UTC")
             }
         };
-        let x = self.largura - 12 - largura_texto(&relogio, 2);
+        let x = self.largura - px(12) - largura_texto(&relogio, 2);
         vista.texto(
             &relogio,
             x + ox,
-            barra.y + 12 + oy,
+            barra.y + px(12) + oy,
             2,
             self.nativa(t.texto_suave),
         );
         // No modo de teste, um aviso ao lado do relógio.
         if self.modo_imagem == Some(ModoImagem::Teste) {
             let aviso = "Modo de teste";
-            let xa = x - 24 - largura_texto(aviso, 2);
-            vista.texto(aviso, xa + ox, barra.y + 12 + oy, 2, self.nativa(t.marca));
+            let xa = x - px(24) - largura_texto(aviso, 2);
+            vista.texto(
+                aviso,
+                xa + ox,
+                barra.y + px(12) + oy,
+                2,
+                self.nativa(t.marca),
+            );
         }
     }
 
@@ -1520,20 +1614,20 @@ impl Vitral {
         let t = tema::atual();
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
         let menu = self.retangulo_menu();
-        self.painel_flutuante(vista, desloca(menu), 12);
+        self.painel_flutuante(vista, desloca(menu), px(12));
         let itens = self.itens_menu();
         let primeiro_do_sistema = self.catalogo.len();
         for (i, (nome, q)) in itens.iter().enumerate() {
             if i == self.item_menu {
-                vista.arredondado(desloca(*q), 6, self.nativa(t.controle_forte), false);
+                vista.arredondado(desloca(*q), px(6), self.nativa(t.controle_forte), false);
             }
             if i == primeiro_do_sistema {
-                let linha = Retangulo::novo(q.x + 8, q.y - 1, q.largura - 16, 1);
+                let linha = Retangulo::novo(q.x + px(8), q.y - 1, q.largura - px(16), 1);
                 vista.preencher(desloca(linha), self.nativa(t.borda));
             }
             let sistema = i >= primeiro_do_sistema;
             let letra = self.nativa(if sistema { t.texto_suave } else { t.texto });
-            vista.texto(nome, q.x + 12 + ox, q.y + 10 + oy, 2, letra);
+            vista.texto(nome, q.x + px(12) + ox, q.y + px(10) + oy, 2, letra);
         }
     }
 
@@ -1541,7 +1635,7 @@ impl Vitral {
 
     /// Onde cada notificação na tela fica: as mais novas em cima.
     fn lugares_das_notificacoes(&self) -> Vec<(usize, Retangulo)> {
-        let x = self.largura - LARGURA_NOTIFICACAO - 16;
+        let x = self.largura - px(LARGURA_NOTIFICACAO) - px(16);
         self.notificacoes
             .iter()
             .enumerate()
@@ -1549,10 +1643,10 @@ impl Vitral {
             .take(NOTIFICACOES_NA_TELA)
             .enumerate()
             .map(|(k, (i, _))| {
-                let y = 16 + k as i32 * (ALTURA_NOTIFICACAO + 8);
+                let y = px(16) + k as i32 * (px(ALTURA_NOTIFICACAO) + px(8));
                 (
                     i,
-                    Retangulo::novo(x, y, LARGURA_NOTIFICACAO, ALTURA_NOTIFICACAO),
+                    Retangulo::novo(x, y, px(LARGURA_NOTIFICACAO), px(ALTURA_NOTIFICACAO)),
                 )
             })
             .collect()
@@ -1560,10 +1654,10 @@ impl Vitral {
 
     fn area_das_notificacoes(&self) -> Retangulo {
         com_sombra(Retangulo::novo(
-            self.largura - LARGURA_NOTIFICACAO - 16,
-            16,
-            LARGURA_NOTIFICACAO,
-            NOTIFICACOES_NA_TELA as i32 * (ALTURA_NOTIFICACAO + 8),
+            self.largura - px(LARGURA_NOTIFICACAO) - px(16),
+            px(16),
+            px(LARGURA_NOTIFICACAO),
+            NOTIFICACOES_NA_TELA as i32 * (px(ALTURA_NOTIFICACAO) + px(8)),
         ))
     }
 
@@ -1575,22 +1669,22 @@ impl Vitral {
                 continue;
             }
             let n = &self.notificacoes[i];
-            self.painel_flutuante(vista, desloca(q), 12);
-            let traco = Retangulo::novo(q.x + 1, q.y + 10, 3, q.altura - 20);
+            self.painel_flutuante(vista, desloca(q), px(12));
+            let traco = Retangulo::novo(q.x + 1, q.y + px(10), px(3), q.altura - px(20));
             vista.preencher(desloca(traco), self.nativa(self.trilho.ilha().cor));
-            let de = cortar(&n.de, q.largura - 32);
+            let de = cortar(&n.de, q.largura - px(32));
             vista.texto(
                 &de,
-                q.x + 16 + ox,
-                q.y + 10 + oy,
+                q.x + px(16) + ox,
+                q.y + px(10) + oy,
                 1,
                 self.nativa(t.texto_suave),
             );
-            let texto = cortar(&n.texto, q.largura - 32);
+            let texto = cortar(&n.texto, q.largura - px(32));
             vista.texto(
                 &texto,
-                q.x + 16 + ox,
-                q.y + 30 + oy,
+                q.x + px(16) + ox,
+                q.y + px(30) + oy,
                 2,
                 self.nativa(t.texto),
             );
@@ -1635,21 +1729,31 @@ impl Vitral {
     /// O texto arrastado, numa caixa logo abaixo e à direita do dedo.
     fn retangulo_do_arrastado(&self) -> Option<Retangulo> {
         let a = self.arrastado.as_ref()?;
-        let l = (largura_texto(&a.texto, 2) + 24).clamp(48, 320);
-        Some(Retangulo::novo(a.x + 12, a.y + 12, l, 36))
+        let l = (largura_texto(&a.texto, 2) + px(24)).clamp(px(48), px(320));
+        Some(Retangulo::novo(a.x + px(12), a.y + px(12), l, px(36)))
     }
 
     fn desenhar_arrastado(&self, vista: &mut Superficie, q: Retangulo, ox: i32, oy: i32) {
         let t = tema::atual();
         let Some(a) = &self.arrastado else { return };
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
-        vista.arredondado(desloca(q), 8, self.nativa(self.trilho.ilha().cor), false);
-        vista.arredondado(desloca(q.dentro(2)), 6, self.nativa(t.elevada), false);
-        let texto = cortar(&a.texto, q.largura - 24);
+        vista.arredondado(
+            desloca(q),
+            px(8),
+            self.nativa(self.trilho.ilha().cor),
+            false,
+        );
+        vista.arredondado(
+            desloca(q.dentro(px(2))),
+            px(6),
+            self.nativa(t.elevada),
+            false,
+        );
+        let texto = cortar(&a.texto, q.largura - px(24));
         vista.texto(
             &texto,
-            q.x + 12 + ox,
-            q.y + 10 + oy,
+            q.x + px(12) + ox,
+            q.y + px(10) + oy,
             2,
             self.nativa(t.texto),
         );
@@ -1806,31 +1910,41 @@ impl Vitral {
 
     /// A caixa da busca: no meio, em cima, com o campo e até 9 resultados.
     fn retangulo_busca(&self) -> Retangulo {
-        let altura = ALTURA_CAMPO_BUSCA
-            + 16
-            + RESULTADOS_NA_BUSCA as i32 * ALTURA_RESULTADO
-            + 3 * ALTURA_GRUPO
-            + 16;
-        let largura = LARGURA_BUSCA.min(self.largura - 40);
-        Retangulo::novo((self.largura - largura) / 2, 80, largura, altura)
+        let altura = px(ALTURA_CAMPO_BUSCA)
+            + px(16)
+            + RESULTADOS_NA_BUSCA as i32 * px(ALTURA_RESULTADO)
+            + 3 * px(ALTURA_GRUPO)
+            + px(16);
+        let largura = px(LARGURA_BUSCA).min(self.largura - px(40));
+        Retangulo::novo((self.largura - largura) / 2, px(80), largura, altura)
     }
 
     /// As linhas da caixa da busca, com o lugar de cada uma.
     fn linhas_da_busca(&self, resultados: &[Resultado]) -> Vec<LinhaDaBusca> {
         let caixa = self.retangulo_busca();
-        let mut y = caixa.y + 12 + ALTURA_CAMPO_BUSCA + 8;
+        let mut y = caixa.y + px(12) + px(ALTURA_CAMPO_BUSCA) + px(8);
         let mut linhas = Vec::new();
         let mut grupo = None;
         for (i, r) in resultados.iter().enumerate() {
             if grupo != Some(r.grupo) {
                 grupo = Some(r.grupo);
-                let q = Retangulo::novo(caixa.x + 16, y, caixa.largura - 32, ALTURA_GRUPO);
+                let q = Retangulo::novo(
+                    caixa.x + px(16),
+                    y,
+                    caixa.largura - px(32),
+                    px(ALTURA_GRUPO),
+                );
                 linhas.push(LinhaDaBusca::Grupo(r.grupo.nome(), q));
-                y += ALTURA_GRUPO;
+                y += px(ALTURA_GRUPO);
             }
-            let q = Retangulo::novo(caixa.x + 12, y, caixa.largura - 24, ALTURA_RESULTADO);
+            let q = Retangulo::novo(
+                caixa.x + px(12),
+                y,
+                caixa.largura - px(24),
+                px(ALTURA_RESULTADO),
+            );
             linhas.push(LinhaDaBusca::Resultado(i, q));
-            y += ALTURA_RESULTADO;
+            y += px(ALTURA_RESULTADO);
         }
         linhas
     }
@@ -1840,24 +1954,24 @@ impl Vitral {
         let Some(b) = &self.busca else { return };
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
         let caixa = self.retangulo_busca();
-        self.painel_flutuante(vista, desloca(caixa), 12);
+        self.painel_flutuante(vista, desloca(caixa), px(12));
         let campo = Retangulo::novo(
-            caixa.x + 12,
-            caixa.y + 12,
-            caixa.largura - 24,
-            ALTURA_CAMPO_BUSCA,
+            caixa.x + px(12),
+            caixa.y + px(12),
+            caixa.largura - px(24),
+            px(ALTURA_CAMPO_BUSCA),
         );
-        vista.arredondado(desloca(campo), 6, self.nativa(t.controle), false);
+        vista.arredondado(desloca(campo), px(6), self.nativa(t.controle), false);
         let (texto, letra) = if b.texto.is_empty() {
             (String::from("Buscar apps, janelas e ações"), t.texto_suave)
         } else {
             (format!("{}_", b.texto), t.texto)
         };
-        let texto = cortar(&texto, campo.largura - 24);
+        let texto = cortar(&texto, campo.largura - px(24));
         vista.texto(
             &texto,
-            campo.x + 12 + ox,
-            campo.y + 16 + oy,
+            campo.x + px(12) + ox,
+            campo.y + px(16) + oy,
             2,
             self.nativa(letra),
         );
@@ -1867,8 +1981,8 @@ impl Vitral {
                 LinhaDaBusca::Grupo(nome, q) => {
                     vista.escrever(
                         nome,
-                        q.x + 4 + ox,
-                        q.y + 7 + oy,
+                        q.x + px(4) + ox,
+                        q.y + px(7) + oy,
                         12.0,
                         libtela::letras::Estilo::Titulo,
                         self.nativa(t.texto_suave),
@@ -1878,12 +1992,18 @@ impl Vitral {
                     if i == b.item {
                         // O escolhido: fundo mais claro e um traço, para não
                         // depender só da cor.
-                        vista.arredondado(desloca(q), 6, self.nativa(t.controle_forte), false);
-                        let traco = Retangulo::novo(q.x, q.y + 6, 3, q.altura - 12);
+                        vista.arredondado(desloca(q), px(6), self.nativa(t.controle_forte), false);
+                        let traco = Retangulo::novo(q.x, q.y + px(6), px(3), q.altura - px(12));
                         vista.preencher(desloca(traco), self.nativa(self.trilho.ilha().cor));
                     }
-                    let nome = cortar(&resultados[i].nome, q.largura - 24);
-                    vista.texto(&nome, q.x + 12 + ox, q.y + 9 + oy, 2, self.nativa(t.texto));
+                    let nome = cortar(&resultados[i].nome, q.largura - px(24));
+                    vista.texto(
+                        &nome,
+                        q.x + px(12) + ox,
+                        q.y + px(9) + oy,
+                        2,
+                        self.nativa(t.texto),
+                    );
                 }
             }
         }
@@ -1953,13 +2073,46 @@ impl Vitral {
         if !tema::mudar(escuro) {
             return;
         }
-        if let Err(e) = guardar_tema(escuro) {
+        if let Err(e) = guardar_aparencia() {
             eimprimirln!("vitral: não consegui guardar o tema: {e}");
         }
-        for app in &self.apps {
-            let _ = Mensagem::Tema { escuro }.enviar(app.eventos.descritor());
-        }
+        self.avisar_tema();
         self.anunciar_tema();
+        self.recompor(self.tela_toda());
+    }
+
+    /// Manda o tema e a escala de agora para todos os apps.
+    fn avisar_tema(&self) {
+        let mensagem = Mensagem::Tema {
+            escuro: tema::atual().escuro,
+            escala: tema::escala() as u16,
+        };
+        for app in &self.apps {
+            let _ = mensagem.enviar(app.eventos.descritor());
+        }
+    }
+
+    /// Troca a escala da interface: guarda, avisa os apps e arruma as
+    /// janelas no tamanho novo (a barra, os títulos e os menus crescem).
+    fn mudar_escala(&mut self, porcento: u32) {
+        let porcento = tema::ESCALAS
+            .iter()
+            .copied()
+            .min_by_key(|e| e.abs_diff(porcento))
+            .unwrap_or(100);
+        if !tema::mudar_escala(porcento) {
+            return;
+        }
+        if let Err(e) = guardar_aparencia() {
+            eimprimirln!("vitral: não consegui guardar a escala: {e}");
+        }
+        self.avisar_tema();
+        self.anunciar_tema();
+        if self.tela_de_entrada.is_none() {
+            self.arrumar();
+        } else {
+            self.anunciar_tela_de_entrada();
+        }
         self.recompor(self.tela_toda());
     }
 
@@ -1968,8 +2121,9 @@ impl Vitral {
     fn anunciar_tema(&self) {
         let t = tema::atual();
         eimprimirln!(
-            "vitral: tema {}; fundo={:06x} superficie={:06x} destaque={:06x} titulo={:06x} barra={:06x}",
+            "vitral: tema {}; escala={} fundo={:06x} superficie={:06x} destaque={:06x} titulo={:06x} barra={:06x}",
             tema::nome(t.escuro),
+            tema::escala(),
             self.cor_do_fundo(self.altura / 3),
             t.superficie,
             t.destaque,
@@ -2015,27 +2169,29 @@ impl Vitral {
 
     /// Põe de volta o que estava debaixo da seta.
     fn esconder_seta(&mut self) {
-        let Some(((sx, sy), pontos)) = self.debaixo_da_seta.take() else {
+        let Some(((sx, sy, k), pontos)) = self.debaixo_da_seta.take() else {
             return;
         };
         let mut i = 0;
-        for y in sy..sy + SETA_ALTURA {
-            for x in sx..sx + SETA_LARGURA {
+        for y in sy..sy + SETA_ALTURA * k {
+            for x in sx..sx + SETA_LARGURA * k {
                 self.tela.pintar(x, y, pontos[i]);
                 i += 1;
             }
         }
-        self.marcar(Retangulo::novo(sx, sy, SETA_LARGURA, SETA_ALTURA));
+        self.marcar(Retangulo::novo(sx, sy, SETA_LARGURA * k, SETA_ALTURA * k));
     }
 
-    /// Guarda o que está debaixo da seta e a desenha.
+    /// Guarda o que está debaixo da seta e a desenha (com o dobro do
+    /// tamanho a partir de 175% de escala).
     fn mostrar_seta(&mut self) {
         let Some((sx, sy)) = self.seta else {
             return;
         };
-        let mut pontos = Vec::with_capacity((SETA_LARGURA * SETA_ALTURA) as usize);
-        for y in sy..sy + SETA_ALTURA {
-            for x in sx..sx + SETA_LARGURA {
+        let k = if tema::escala() >= 175 { 2 } else { 1 };
+        let mut pontos = Vec::with_capacity((SETA_LARGURA * SETA_ALTURA * k * k) as usize);
+        for y in sy..sy + SETA_ALTURA * k {
+            for x in sx..sx + SETA_LARGURA * k {
                 pontos.push(self.tela.ponto(x, y));
             }
         }
@@ -2047,11 +2203,12 @@ impl Vitral {
                     b'.' => branco,
                     _ => continue,
                 };
-                self.tela.pintar(sx + dx as i32, sy + dy as i32, cor);
+                let (x, y) = (sx + dx as i32 * k, sy + dy as i32 * k);
+                self.tela.preencher(Retangulo::novo(x, y, k, k), cor);
             }
         }
-        self.debaixo_da_seta = Some(((sx, sy), pontos));
-        self.marcar(Retangulo::novo(sx, sy, SETA_LARGURA, SETA_ALTURA));
+        self.debaixo_da_seta = Some(((sx, sy, k), pontos));
+        self.marcar(Retangulo::novo(sx, sy, SETA_LARGURA * k, SETA_ALTURA * k));
     }
 
     // ---- Janelas ----
@@ -2074,6 +2231,14 @@ impl Vitral {
         let (largura, altura) = (app.area.largura.max(1), app.area.altura.max(1));
         let bytes = (largura * altura * 4) as usize;
         let pontos = libupaon::tela::compartilhar(&nome, bytes, convidado)? as *mut u32;
+        // A memória nova começa com a cor das janelas, não preta: se um
+        // desenho velho do app chegar antes do novo, a janela fica lisa.
+        // SEGURANÇA: `compartilhar` mapeou `bytes` bytes (largura x altura
+        // pontos) só para este processo e o app.
+        unsafe {
+            core::slice::from_raw_parts_mut(pontos, (largura * altura) as usize)
+                .fill(tema::atual().superficie);
+        }
         let antiga = core::mem::replace(&mut app.pontos, pontos);
         if !antiga.is_null() {
             let _ = libupaon::tela::desmapear(antiga as *mut u8);
@@ -2085,6 +2250,7 @@ impl Vitral {
         // O tema vai antes, para o app já desenhar com ele.
         Mensagem::Tema {
             escuro: tema::atual().escuro,
+            escala: tema::escala() as u16,
         }
         .enviar(app.eventos.descritor())?;
         Mensagem::Janela {
@@ -2204,11 +2370,11 @@ impl Vitral {
         let largura = largura.clamp(MENOR_JANELA.0, (trabalho.largura - 2).max(MENOR_JANELA.0));
         let altura = altura.clamp(
             MENOR_JANELA.1,
-            (trabalho.altura - ALTURA_TITULO - 2).max(MENOR_JANELA.1),
+            (trabalho.altura - px(ALTURA_TITULO) - 2).max(MENOR_JANELA.1),
         );
         let x = ((trabalho.largura - largura) / 2).max(1);
-        let y =
-            ((trabalho.altura - altura - ALTURA_TITULO) / 2 + ALTURA_TITULO).max(ALTURA_TITULO + 1);
+        let y = ((trabalho.altura - altura - px(ALTURA_TITULO)) / 2 + px(ALTURA_TITULO))
+            .max(px(ALTURA_TITULO) + 1);
         Retangulo::novo(x, y, largura, altura)
     }
 
@@ -2473,8 +2639,8 @@ impl Vitral {
             ModoImagem::Teste => {
                 eimprimirln!(
                     "vitral: modo de teste; ícone Instalar o Upaon em {},{}",
-                    ICONE_INSTALAR.centro().0,
-                    ICONE_INSTALAR.centro().1
+                    icone_instalar().centro().0,
+                    icone_instalar().centro().1
                 );
                 self.notificacoes.push(Notificacao {
                     id: 0,
@@ -2565,8 +2731,8 @@ impl Vitral {
             return (Some(n) != self.trilho.achar(id).map(|(i, _, _)| i))
                 .then_some((Encaixe::Ilha(n), q));
         }
-        if y < FAIXA_NOVA_ILHA {
-            let q = Retangulo::novo(0, 0, trabalho.largura, FAIXA_NOVA_ILHA * 2);
+        if y < px(FAIXA_NOVA_ILHA) {
+            let q = Retangulo::novo(0, 0, trabalho.largura, px(FAIXA_NOVA_ILHA) * 2);
             return Some((Encaixe::NovaIlha, q));
         }
         let minimizadas = self.minimizadas();
@@ -2792,6 +2958,7 @@ impl Vitral {
                     libtela::protocolo::preferencia::REDUZIR_MOVIMENTO => {
                         self.mudar_reduzir_movimento(valor != 0)
                     }
+                    libtela::protocolo::preferencia::ESCALA => self.mudar_escala(valor as u32 * 25),
                     _ => {}
                 }
             }
@@ -2944,7 +3111,7 @@ impl Vitral {
         let Some(id) = self.janela_em(x, y) else {
             // O ícone "Instalar o Upaon", no fundo da área de trabalho de
             // teste.
-            if self.modo_imagem == Some(ModoImagem::Teste) && ICONE_INSTALAR.contem(x, y) {
+            if self.modo_imagem == Some(ModoImagem::Teste) && icone_instalar().contem(x, y) {
                 eimprimirln!("vitral: ícone Instalar o Upaon tocado");
                 self.abrir_app("instalador");
             }
@@ -3025,7 +3192,7 @@ impl Vitral {
                 contorno,
                 ..
             }) => {
-                if !comecou && (x - x0).abs().max((y - y0).abs()) < COMECO_DO_ARRASTE {
+                if !comecou && (x - x0).abs().max((y - y0).abs()) < px(COMECO_DO_ARRASTE) {
                     return;
                 }
                 let achado = self.encaixe_em(id, x, y);
@@ -3049,7 +3216,7 @@ impl Vitral {
                 let trabalho = self.area_de_trabalho();
                 let mut area = app.area;
                 area.x = (x - dx).clamp(80 - area.largura, trabalho.largura - 80);
-                area.y = (y - dy).clamp(ALTURA_TITULO + 1, trabalho.altura - 8);
+                area.y = (y - dy).clamp(px(ALTURA_TITULO) + 1, trabalho.altura - 8);
                 self.mudar_area(id, area);
             }
             Toque::Arraste(Arraste::Redimensionar {
