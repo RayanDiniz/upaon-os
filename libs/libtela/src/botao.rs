@@ -41,11 +41,14 @@ impl Botao {
             area = area.dentro(area.altura.min(area.largura) * 3 / 100 + 1);
             fundo = misturar(fundo, cor::BRANCO, 38);
         }
+        // O raio e o anel do foco seguem a escala da interface.
+        let raio = crate::tema::px(self.raio);
+        let anel = crate::tema::px(3);
         if focado {
-            s.arredondado(area, self.raio, crate::tema::atual().destaque, false);
-            area = area.dentro(3);
+            s.arredondado(area, raio, crate::tema::atual().destaque, false);
+            area = area.dentro(anel);
         }
-        s.arredondado(area, self.raio - if focado { 3 } else { 0 }, fundo, false);
+        s.arredondado(area, raio - if focado { anel } else { 0 }, fundo, false);
         s.texto_centrado(&self.rotulo, area, escala, self.frente);
     }
 }

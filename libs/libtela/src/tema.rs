@@ -9,7 +9,7 @@
 //! por exemplo) continuam com ele: o tema cuida das superfícies, do texto e
 //! do foco.
 
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// As cores de um tema, todas `0x00RRGGBB`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +110,39 @@ pub const CLARO: Tema = Tema {
 };
 
 static ESCURO_EM_USO: AtomicBool = AtomicBool::new(false);
+
+static ESCALA_EM_USO: AtomicU32 = AtomicU32::new(100);
+
+/// As escalas da interface, em porcento (Etapa 12e).
+pub const ESCALAS: [u32; 5] = [100, 125, 150, 175, 200];
+
+/// A escala da interface em uso neste programa, em porcento (100 a 200).
+/// O `vitral` manda junto com o tema; o texto já sai na escala, e o app
+/// passa as medidas dele por [`px`].
+pub fn escala() -> u32 {
+    ESCALA_EM_USO.load(Ordering::Relaxed)
+}
+
+/// Troca a escala deste programa (presa entre 100 e 200). Devolve se mudou.
+pub fn mudar_escala(porcento: u32) -> bool {
+    let porcento = porcento.clamp(100, 200);
+    ESCALA_EM_USO.swap(porcento, Ordering::Relaxed) != porcento
+}
+
+/// Uma medida de pontos a 100% na escala de agora: `px(40)` dá 60 a 150%.
+pub fn px(v: i32) -> i32 {
+    let e = escala() as i32;
+    if v >= 0 {
+        (v * e + 50) / 100
+    } else {
+        -((-v * e + 50) / 100)
+    }
+}
+
+/// A escala como fração (1.0 a 2.0), para os tamanhos das letras.
+pub fn fator() -> f32 {
+    escala() as f32 / 100.0
+}
 
 /// O tema em uso neste programa.
 pub fn atual() -> &'static Tema {

@@ -29,6 +29,7 @@ use alloc::vec::Vec;
 
 use libtela::desenho::misturar;
 use libtela::letras::Estilo;
+use libtela::tema::px;
 use libtela::{Evento, Fase, Janela, Retangulo, Superficie, Tecla, Tema, tema};
 use libupaon::eimprimirln;
 
@@ -69,6 +70,7 @@ impl Secao {
 enum Alvo {
     Secao(usize),
     Tema(bool),
+    Escala(u32),
     ReduzirMovimento,
 }
 
@@ -118,6 +120,10 @@ fn principal() -> i32 {
                         janela.pedir_tema(escuro);
                         continue;
                     }
+                    Some(Alvo::Escala(e)) => {
+                        janela.pedir_escala(e);
+                        continue;
+                    }
                     Some(alvo) => c.escolher(alvo, &mut janela),
                     None => continue,
                 }
@@ -139,7 +145,11 @@ fn principal() -> i32 {
                 _ => continue,
             },
             Evento::Tema => {
-                eimprimirln!("configuracoes: tema {}", tema::nome(tema::atual().escuro));
+                eimprimirln!(
+                    "configuracoes: tema {}, escala {}%",
+                    tema::nome(tema::atual().escuro),
+                    tema::escala()
+                );
             }
             Evento::Redimensionar { largura, altura } => {
                 c.largura = largura;
@@ -157,6 +167,7 @@ impl Configuracoes {
         match alvo {
             Alvo::Secao(i) => self.secao = i,
             Alvo::Tema(escuro) => janela.pedir_tema(escuro),
+            Alvo::Escala(e) => janela.pedir_escala(e),
             Alvo::ReduzirMovimento => {
                 self.reduzir_movimento = !self.reduzir_movimento;
                 janela.pedir_reduzir_movimento(self.reduzir_movimento);
@@ -172,15 +183,20 @@ impl Configuracoes {
         s.preencher(Retangulo::novo(0, 0, l, a), t.superficie);
 
         // A coluna das seções.
-        s.preencher(Retangulo::novo(0, 0, LARGURA_LADO, a), t.titulo);
-        s.preencher(Retangulo::novo(LARGURA_LADO, 0, 1, a), t.borda);
+        s.preencher(Retangulo::novo(0, 0, px(LARGURA_LADO), a), t.titulo);
+        s.preencher(Retangulo::novo(px(LARGURA_LADO), 0, 1, a), t.borda);
         for (i, secao) in SECOES.iter().enumerate() {
-            let q = Retangulo::novo(10, 16 + i as i32 * 42, LARGURA_LADO - 20, 36);
+            let q = Retangulo::novo(
+                px(10),
+                px(16) + i as i32 * px(42),
+                px(LARGURA_LADO) - px(20),
+                px(36),
+            );
             if i == self.secao {
-                s.arredondado(q, 6, t.controle_forte, false);
+                s.arredondado(q, px(6), t.controle_forte, false);
                 // A seção escolhida não depende só da cor do fundo.
                 s.arredondado(
-                    Retangulo::novo(q.x, q.y + 8, 3, q.altura - 16),
+                    Retangulo::novo(q.x, q.y + px(8), px(3), q.altura - px(16)),
                     1,
                     t.destaque,
                     false,
@@ -188,8 +204,8 @@ impl Configuracoes {
             }
             s.escrever(
                 secao.titulo(),
-                q.x + 14,
-                q.y + 8,
+                q.x + px(14),
+                q.y + px(8),
                 15.0,
                 Estilo::Normal,
                 t.texto,
@@ -197,9 +213,9 @@ impl Configuracoes {
             self.alvos.push((Alvo::Secao(i), q));
         }
 
-        let x = LARGURA_LADO + MARGEM;
+        let x = px(LARGURA_LADO) + px(MARGEM);
         let secao = SECOES[self.secao];
-        s.escrever(secao.titulo(), x, 22, 24.0, Estilo::Titulo, t.texto);
+        s.escrever(secao.titulo(), x, px(22), 24.0, Estilo::Titulo, t.texto);
         match secao {
             Secao::Aparencia => self.desenhar_aparencia(janela, x),
             Secao::Acessibilidade => self.desenhar_acessibilidade(janela, x),
@@ -212,90 +228,143 @@ impl Configuracoes {
     fn desenhar_aparencia(&mut self, janela: &mut Janela, x: i32) {
         let t = tema::atual();
         let s = janela.superficie();
-        s.escrever("Tema", x, 78, 15.0, Estilo::Titulo, t.texto);
+        s.escrever("Tema", x, px(78), 15.0, Estilo::Titulo, t.texto);
         s.escrever(
             "As cores da área de trabalho e de todos os apps.",
             x,
-            102,
+            px(102),
             13.0,
             Estilo::Normal,
             t.texto_suave,
         );
         // Dois cartões lado a lado, menores numa janela estreita.
-        let espaco = self.largura - x - MARGEM;
-        let largura = ((espaco - 24) / 2).clamp(120, 196);
+        let espaco = self.largura - x - px(MARGEM);
+        let largura = ((espaco - px(24)) / 2).clamp(px(120), px(196));
         let altura = largura * 2 / 3;
         for (n, (opcao, nome)) in [(&tema::CLARO, "Claro"), (&tema::ESCURO, "Escuro")]
             .into_iter()
             .enumerate()
         {
-            let q = Retangulo::novo(x + n as i32 * (largura + 24), 136, largura, altura);
+            let q = Retangulo::novo(x + n as i32 * (largura + px(24)), px(136), largura, altura);
             let escolhido = opcao.escuro == t.escuro;
             if escolhido {
-                s.arredondado(q.dentro(-4), 15, t.destaque, false);
-                s.arredondado(q.dentro(-2), 13, t.superficie, false);
+                s.arredondado(q.dentro(-px(4)), px(15), t.destaque, false);
+                s.arredondado(q.dentro(-px(2)), px(13), t.superficie, false);
             }
             desenhar_previa(s, q, opcao);
             // O nome, com a bolinha de escolha.
-            let base = q.y + altura + 14;
-            let bolinha = Retangulo::novo(q.x + 2, base + 2, 16, 16);
+            let base = q.y + altura + px(14);
+            let bolinha = Retangulo::novo(q.x + px(2), base + px(2), px(16), px(16));
             s.arredondado(
                 bolinha,
-                8,
+                px(8),
                 if escolhido { t.destaque } else { t.borda_foco },
                 false,
             );
             if escolhido {
-                s.arredondado(bolinha.dentro(5), 3, t.sobre_destaque, false);
+                s.arredondado(bolinha.dentro(px(5)), px(3), t.sobre_destaque, false);
             } else {
-                s.arredondado(bolinha.dentro(2), 6, t.superficie, false);
+                s.arredondado(bolinha.dentro(px(2)), px(6), t.superficie, false);
             }
-            s.escrever(nome, q.x + 26, base, 15.0, Estilo::Normal, t.texto);
-            let toque = Retangulo::novo(q.x - 4, q.y - 4, largura + 8, altura + 44);
+            s.escrever(nome, q.x + px(26), base, 15.0, Estilo::Normal, t.texto);
+            let toque = Retangulo::novo(q.x - px(4), q.y - px(4), largura + px(8), altura + px(44));
             self.alvos.push((Alvo::Tema(opcao.escuro), toque));
+        }
+
+        // A escala da interface: botões lado a lado, o escolhido no
+        // azul-maré.
+        let mut y = px(136) + altura + px(72);
+        s.escrever("Tamanho", x, y, 15.0, Estilo::Titulo, t.texto);
+        y += px(24);
+        s.escrever(
+            "Deixa o texto, os botões e as barras maiores.",
+            x,
+            y,
+            13.0,
+            Estilo::Normal,
+            t.texto_suave,
+        );
+        y += px(30);
+        let largura_botao = ((espaco - 4 * px(8)) / 5).min(px(76));
+        for (n, e) in tema::ESCALAS.into_iter().enumerate() {
+            let q = Retangulo::novo(
+                x + n as i32 * (largura_botao + px(8)),
+                y,
+                largura_botao,
+                px(36),
+            );
+            let escolhida = e == tema::escala();
+            let (fundo, letra) = if escolhida {
+                (t.destaque, t.sobre_destaque)
+            } else {
+                (t.controle, t.texto)
+            };
+            s.arredondado(q, px(6), fundo, false);
+            let rotulo = format!("{e}%");
+            let largura_rotulo =
+                libtela::letras::medir(&rotulo, 14.0 * tema::fator(), Estilo::Normal)
+                    .map_or(0, |l| l as i32);
+            s.escrever(
+                &rotulo,
+                q.x + (q.largura - largura_rotulo) / 2,
+                q.y + px(9),
+                14.0,
+                Estilo::Normal,
+                letra,
+            );
+            self.alvos.push((Alvo::Escala(e), q));
         }
     }
 
     fn desenhar_acessibilidade(&mut self, janela: &mut Janela, x: i32) {
         let t = tema::atual();
         let s = janela.superficie();
-        let linha = Retangulo::novo(x, 78, self.largura - x - MARGEM, 68);
-        s.arredondado(linha, 10, t.borda, false);
-        s.arredondado(linha.dentro(1), 9, t.elevada, false);
+        let linha = Retangulo::novo(x, px(78), self.largura - x - px(MARGEM), px(68));
+        s.arredondado(linha, px(10), t.borda, false);
+        s.arredondado(linha.dentro(1), px(9), t.elevada, false);
         s.escrever(
             "Reduzir movimento",
-            linha.x + 16,
-            linha.y + 13,
+            linha.x + px(16),
+            linha.y + px(13),
             15.0,
             Estilo::Normal,
             t.texto,
         );
         s.escrever(
             "Troca as animações das janelas por cortes diretos.",
-            linha.x + 16,
-            linha.y + 38,
+            linha.x + px(16),
+            linha.y + px(38),
             13.0,
             Estilo::Normal,
             t.texto_suave,
         );
         // O interruptor: azul-maré e a bolinha à direita quando ligado.
-        let chave = Retangulo::novo(linha.x + linha.largura - 16 - 44, linha.y + 22, 44, 24);
+        let chave = Retangulo::novo(
+            linha.x + linha.largura - px(16) - px(44),
+            linha.y + px(22),
+            px(44),
+            px(24),
+        );
         let ligado = self.reduzir_movimento;
         s.arredondado(
             chave,
-            12,
+            px(12),
             if ligado { t.destaque } else { t.controle_forte },
             false,
         );
-        let bolinha_x = if ligado { chave.x + 22 } else { chave.x + 2 };
-        let bolinha = Retangulo::novo(bolinha_x, chave.y + 2, 20, 20);
+        let bolinha_x = if ligado {
+            chave.x + px(22)
+        } else {
+            chave.x + px(2)
+        };
+        let bolinha = Retangulo::novo(bolinha_x, chave.y + px(2), px(20), px(20));
         s.arredondado(
             bolinha.dentro(-1),
-            11,
+            px(11),
             misturar(t.borda, 0x000000, 20),
             false,
         );
-        s.arredondado(bolinha, 10, 0xffffff, false);
+        s.arredondado(bolinha, px(10), 0xffffff, false);
         self.alvos.push((Alvo::ReduzirMovimento, linha));
     }
 
@@ -306,6 +375,12 @@ impl Configuracoes {
                 Alvo::Secao(i) => SECOES[*i].nome(),
                 Alvo::Tema(false) => "claro",
                 Alvo::Tema(true) => "escuro",
+                Alvo::Escala(e) => {
+                    lugares += &format!(" escala{e}=");
+                    let (x, y) = r.centro();
+                    lugares += &format!("{x},{y}");
+                    continue;
+                }
                 Alvo::ReduzirMovimento => "reduzir",
             };
             let (x, y) = r.centro();
@@ -316,25 +391,34 @@ impl Configuracoes {
             Secao::Acessibilidade => " (reduzir desligado)",
             _ => "",
         };
-        eimprimirln!("configuracoes: tela {}{extra};{lugares}", secao.nome());
+        eimprimirln!(
+            "configuracoes: tela {}{extra};{lugares} escala={}",
+            secao.nome(),
+            tema::escala()
+        );
     }
 }
 
 /// Uma miniatura da área de trabalho no tema `opcao`: o fundo, uma janela
 /// com a barra de título e a barra de baixo.
 fn desenhar_previa(s: &mut Superficie, q: Retangulo, opcao: &Tema) {
-    s.arredondado(q, 12, opcao.borda, false);
+    s.arredondado(q, px(12), opcao.borda, false);
     let dentro = q.dentro(1);
-    s.arredondado(dentro, 11, opcao.fundo_topo, false);
-    let barra = Retangulo::novo(dentro.x, dentro.y + dentro.altura - 18, dentro.largura, 18);
+    s.arredondado(dentro, px(11), opcao.fundo_topo, false);
+    let barra = Retangulo::novo(
+        dentro.x,
+        dentro.y + dentro.altura - px(18),
+        dentro.largura,
+        px(18),
+    );
     s.arredondado(
         barra,
-        11,
+        px(11),
         misturar(opcao.fundo_base, opcao.barra, 220),
         false,
     );
     s.preencher(
-        Retangulo::novo(barra.x, barra.y, barra.largura, 8),
+        Retangulo::novo(barra.x, barra.y, barra.largura, px(8)),
         misturar(opcao.fundo_base, opcao.barra, 220),
     );
     s.preencher(
@@ -343,35 +427,45 @@ fn desenhar_previa(s: &mut Superficie, q: Retangulo, opcao: &Tema) {
     );
     // O "Upaon." na barra e uma janela em foco.
     s.arredondado(
-        Retangulo::novo(barra.x + 8, barra.y + 5, 26, 8),
-        3,
+        Retangulo::novo(barra.x + px(8), barra.y + px(5), px(26), px(8)),
+        px(3),
         opcao.controle,
         false,
     );
-    let janela = Retangulo::novo(dentro.x + 18, dentro.y + 16, dentro.largura - 64, 70);
-    s.arredondado(janela.dentro(-1), 5, opcao.borda_foco, false);
-    s.arredondado(janela, 4, opcao.superficie, false);
+    let janela = Retangulo::novo(
+        dentro.x + px(18),
+        dentro.y + px(16),
+        dentro.largura - px(64),
+        px(70),
+    );
+    s.arredondado(janela.dentro(-1), px(5), opcao.borda_foco, false);
+    s.arredondado(janela, px(4), opcao.superficie, false);
     s.arredondado(
-        Retangulo::novo(janela.x, janela.y, janela.largura, 14),
-        4,
+        Retangulo::novo(janela.x, janela.y, janela.largura, px(14)),
+        px(4),
         opcao.titulo_foco,
         true,
     );
     s.preencher(
-        Retangulo::novo(janela.x, janela.y + 10, janela.largura, 4),
+        Retangulo::novo(janela.x, janela.y + px(10), janela.largura, px(4)),
         opcao.titulo_foco,
     );
-    for (i, largura) in [64, 44].into_iter().enumerate() {
-        let linha = Retangulo::novo(janela.x + 10, janela.y + 24 + i as i32 * 12, largura, 5);
-        s.arredondado(linha, 2, opcao.texto_suave, false);
+    for (i, largura) in [px(64), px(44)].into_iter().enumerate() {
+        let linha = Retangulo::novo(
+            janela.x + px(10),
+            janela.y + px(24) + i as i32 * px(12),
+            largura,
+            px(5),
+        );
+        s.arredondado(linha, px(2), opcao.texto_suave, false);
     }
     let botao = Retangulo::novo(
-        janela.x + janela.largura - 46,
-        janela.y + janela.altura - 20,
-        36,
-        12,
+        janela.x + janela.largura - px(46),
+        janela.y + janela.altura - px(20),
+        px(36),
+        px(12),
     );
-    s.arredondado(botao, 4, opcao.destaque, false);
+    s.arredondado(botao, px(4), opcao.destaque, false);
 }
 
 fn desenhar_sobre(s: &mut Superficie, x: i32) {
@@ -379,18 +473,18 @@ fn desenhar_sobre(s: &mut Superficie, x: i32) {
     s.escrever(
         "Upaon, o sistema operacional da ZinidTech.",
         x,
-        76,
+        px(76),
         15.0,
         Estilo::Normal,
         t.texto,
     );
-    s.escrever("Fontes", x, 120, 15.0, Estilo::Titulo, t.texto);
+    s.escrever("Fontes", x, px(120), 15.0, Estilo::Titulo, t.texto);
     let fontes = [
         ("Inter", "a interface"),
         ("Noto Sans", "acentos raros e outras línguas"),
         ("JetBrains Mono", "o Terminal"),
     ];
-    let mut y = 150;
+    let mut y = px(150);
     for (nome, uso) in fontes {
         let fim = s.escrever(nome, x, y, 14.0, Estilo::Titulo, t.texto);
         s.escrever(
@@ -404,17 +498,17 @@ fn desenhar_sobre(s: &mut Superficie, x: i32) {
         s.escrever(
             "SIL Open Font License 1.1",
             x,
-            y + 21,
+            y + px(21),
             13.0,
             Estilo::Normal,
             t.texto_suave,
         );
-        y += 52;
+        y += px(52);
     }
     s.escrever(
         "As licenças inteiras estão em /sistema/atual/dados/fontes.",
         x,
-        y + 8,
+        y + px(8),
         13.0,
         Estilo::Normal,
         t.texto_suave,

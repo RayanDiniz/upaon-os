@@ -42,8 +42,9 @@ pub enum Evento {
     /// O texto da área de transferência que o app pediu
     /// ([`Janela::pedir_colar`]); vazio se não havia nada.
     Colado(alloc::string::String),
-    /// O tema mudou: [`crate::tema::atual`] já é o novo, e o app desenha
-    /// tudo de novo.
+    /// O tema ou a escala mudou: [`crate::tema::atual`] e
+    /// [`crate::tema::escala`] já são os novos, e o app desenha tudo de
+    /// novo.
     Tema,
     /// Um texto arrastado de outro app (ou de outra ilha) foi solto nesta
     /// janela, em (x, y) da área.
@@ -99,8 +100,9 @@ impl Janela {
         let mut leitor = Leitor::novo(descritor::ENTRADA);
         // O tema vem antes da janela, para o primeiro desenho já sair certo.
         let mut primeira = leitor.proxima();
-        while let Some(Mensagem::Tema { escuro }) = primeira {
+        while let Some(Mensagem::Tema { escuro, escala }) = primeira {
             crate::tema::mudar(escuro);
+            crate::tema::mudar_escala(escala as u32);
             primeira = leitor.proxima();
         }
         let Some(Mensagem::Janela {
@@ -250,6 +252,16 @@ impl Janela {
         .enviar(descritor::SAIDA);
     }
 
+    /// Pede ao `vitral` para trocar a escala da interface (100 a 200%).
+    pub fn pedir_escala(&self, porcento: u32) {
+        let _ = Mensagem::Preferencia {
+            id: self.id,
+            chave: crate::protocolo::preferencia::ESCALA,
+            valor: (porcento.clamp(100, 200) / 25) as u8,
+        }
+        .enviar(descritor::SAIDA);
+    }
+
     /// Pede ao `vitral` para ligar ou desligar o "Reduzir movimento".
     pub fn pedir_reduzir_movimento(&self, ligado: bool) {
         let _ = Mensagem::Preferencia {
@@ -282,8 +294,9 @@ impl Janela {
                     });
                 }
                 Mensagem::Fechar => return Some(Evento::Fechar),
-                Mensagem::Tema { escuro } => {
-                    if crate::tema::mudar(escuro) {
+                Mensagem::Tema { escuro, escala } => {
+                    let mudou = crate::tema::mudar(escuro);
+                    if crate::tema::mudar_escala(escala as u32) | mudou {
                         return Some(Evento::Tema);
                     }
                 }

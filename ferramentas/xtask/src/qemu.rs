@@ -1055,6 +1055,7 @@ fn tamanho_da_tela(sessao: &mut Sessao, limite: Duration) -> Result<(i32, i32), 
 /// misturada com o fundo, num ponto perto do pé da tela).
 struct CoresDoTema {
     escuro: bool,
+    escala: u32,
     destaque: u32,
     titulo: u32,
     barra: u32,
@@ -1073,6 +1074,11 @@ fn tema_do_vitral(sessao: &mut Sessao, limite: Duration) -> Result<CoresDoTema, 
     };
     Ok(CoresDoTema {
         escuro: linha.starts_with("vitral: tema escuro;"),
+        escala: linha
+            .split_whitespace()
+            .find_map(|p| p.strip_prefix("escala="))
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(100),
         destaque: cor("destaque")?,
         titulo: cor("titulo")?,
         barra: cor("barra")?,
@@ -1285,7 +1291,7 @@ fn testar_configuracoes(
         ]);
         sessao.esperar_linha(&format!("os apps no tema {opcao}"), limite, |l| {
             let mut faltam = faltam.borrow_mut();
-            faltam.retain(|f| !l.ends_with(f.as_str()));
+            faltam.retain(|f| !l.contains(f.as_str()));
             faltam.is_empty()
         })?;
         let cores = tema_do_vitral(sessao, limite)?;
@@ -1296,6 +1302,53 @@ fn testar_configuracoes(
         qmp.captura(&caminhos::saida().join("captura.ppm"))?
             .confere(4, altura as usize - 2, cores.barra)
             .map_err(|e| format!("a barra não ficou com o tema {opcao}: {e}"))?;
+    }
+    // A escala de 150%: a barra fica mais alta, a janela desce (a barra de
+    // título cresce) e os apps refazem as medidas; depois volta a 100%.
+    let mut aparencia = aparencia;
+    for escala in [150, 100] {
+        let (x, y) = aparencia.lugar(&format!("escala{escala}"))?;
+        qmp.tocar(x, y, largura, altura)?;
+        // Numa espera só, porque as linhas dos dois apps chegam em qualquer
+        // ordem: o aviso de cada app e a tela nova das Configurações.
+        let faltam = std::cell::RefCell::new(vec![
+            format!("calculadora: tema claro, escala {escala}%"),
+            format!("configuracoes: tema claro, escala {escala}%"),
+        ]);
+        let tela_nova = std::cell::RefCell::new(None);
+        let fim = format!("escala={escala}");
+        sessao.esperar_linha(&format!("os apps na escala {escala}%"), limite, |l| {
+            let mut faltam = faltam.borrow_mut();
+            faltam.retain(|f| !l.contains(f.as_str()));
+            if l.starts_with("configuracoes: tela aparencia;") && l.ends_with(&fim) {
+                *tela_nova.borrow_mut() = Some(l.to_string());
+            }
+            faltam.is_empty() && tela_nova.borrow().is_some()
+        })?;
+        let cores = tema_do_vitral(sessao, limite)?;
+        if cores.escala != escala {
+            return Err(format!("a escala não ficou em {escala}%"));
+        }
+        // A barra de título cresce com a escala, e a janela desce junto.
+        let (nx, ny, _, _) = janela_do_vitral(sessao, "configuracoes", "em", limite)?;
+        let esperado = (30 * escala as i32 + 50) / 100 + 1;
+        if ny != esperado {
+            return Err(format!(
+                "na escala {escala}%, a janela das Configurações devia começar em y={esperado} e começou em {ny}"
+            ));
+        }
+        aparencia = TelaDoInstalador {
+            linha: tela_nova.into_inner().expect("a tela chegou"),
+            origem: (nx, ny),
+        };
+        std::thread::sleep(Duration::from_millis(500));
+        // Um ponto da barra, logo abaixo da linha de cima dela.
+        let barra = (40 * escala as i32 + 50) / 100;
+        qmp.captura(&caminhos::saida().join("captura.ppm"))?
+            .confere(2, (altura - barra + 4) as usize, cores.barra)
+            .map_err(|e| {
+                format!("a barra não ficou com {barra} pontos na escala {escala}%: {e}")
+            })?;
     }
     // O "Reduzir movimento" ficou ligado pela busca: a Acessibilidade mostra
     // ligado, e um toque desliga.
@@ -1521,7 +1574,7 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
         ]);
         sessao.esperar_linha(&format!("os apps no tema {nome}"), limite, |l| {
             let mut faltam = faltam.borrow_mut();
-            faltam.retain(|f| !l.ends_with(f.as_str()));
+            faltam.retain(|f| !l.contains(f.as_str()));
             faltam.is_empty()
         })?;
         let cores = tema_do_vitral(sessao, limite)?;

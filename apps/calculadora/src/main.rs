@@ -23,6 +23,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use libtela::desenho::largura_texto;
+use libtela::tema::px;
 use libtela::{Botao, Evento, Fase, Janela, Retangulo, Superficie, Tecla, cor, tema};
 use libupaon::eimprimirln;
 
@@ -129,9 +130,22 @@ fn principal() -> i32 {
                 ..
             } => c.tecla(tecla),
             Evento::Tema => {
-                pintar_teclas(&mut c.teclas);
-                eimprimirln!("calculadora: tema {}", tema::nome(tema::atual().escuro));
+                // A escala pode ter mudado: as medidas são refeitas.
+                let nova = Calculadora::nova(janela.largura(), janela.altura());
+                c = Calculadora {
+                    tela: c.tela,
+                    acabou_de_calcular: c.acabou_de_calcular,
+                    historico: c.historico,
+                    focada: c.focada,
+                    ..nova
+                };
+                eimprimirln!(
+                    "calculadora: tema {}, escala {}%",
+                    tema::nome(tema::atual().escuro),
+                    tema::escala()
+                );
                 desenhar_janela(&mut c, &mut janela);
+                anunciar(&c);
                 continue;
             }
             Evento::AvisoFechado => {
@@ -216,19 +230,33 @@ impl Calculadora {
     fn nova(largura: i32, altura: i32) -> Self {
         // Numa tela larga, a calculadora fica numa caixa no meio, como no
         // site no computador.
-        let cl = 420.min(largura - 32);
-        let ca = 820.min(altura - 48);
+        // As medidas são as de 100%, passadas pela escala da interface.
+        let cl = px(420).min(largura - px(32));
+        let ca = px(820).min(altura - px(48));
         let caixa = Retangulo::novo((largura - cl) / 2, (altura - ca) / 2, cl, ca);
-        let altura_painel = 470.min(ca * 64 / 100);
+        let altura_painel = px(470).min(ca * 64 / 100);
         let painel = Retangulo::novo(caixa.x, caixa.y + ca - altura_painel, cl, altura_painel);
-        let visor = Retangulo::novo(caixa.x + 20, painel.y - 16 - 56, cl - 40, 56);
-        let area_historico =
-            Retangulo::novo(caixa.x + 20, caixa.y + 16, cl - 40, visor.y - caixa.y - 24);
-        let limpar_historico =
-            Retangulo::novo(caixa.x + cl - 20 - 6 * 16, caixa.y + 10, 6 * 16, 28);
+        let visor = Retangulo::novo(
+            caixa.x + px(20),
+            painel.y - px(16) - px(56),
+            cl - px(40),
+            px(56),
+        );
+        let area_historico = Retangulo::novo(
+            caixa.x + px(20),
+            caixa.y + px(16),
+            cl - px(40),
+            visor.y - caixa.y - px(24),
+        );
+        let limpar_historico = Retangulo::novo(
+            caixa.x + cl - px(20) - px(6 * 16),
+            caixa.y + px(10),
+            px(6 * 16),
+            px(28),
+        );
 
         // A grade das teclas: 4 colunas, 5 linhas, espaço de 10 e borda de 16.
-        let (borda, espaco) = (16, 10);
+        let (borda, espaco) = (px(16), px(10));
         let lt = (cl - 2 * borda - 3 * espaco) / 4;
         let at = (altura_painel - 2 * borda - 4 * espaco) / 5;
         let celula = |linha: usize, coluna: usize, colunas: i32| {
@@ -510,18 +538,18 @@ impl Calculadora {
         let t = tema::atual();
         s.preencher(self.caixa.dentro(-2), t.superficie);
         // A caixa, com a borda fina.
-        s.arredondado(self.caixa.dentro(-1), 29, t.borda, false);
-        s.arredondado(self.caixa, 28, t.superficie, false);
+        s.arredondado(self.caixa.dentro(-1), px(29), t.borda, false);
+        s.arredondado(self.caixa, px(28), t.superficie, false);
         self.desenhar_historico(s);
         self.desenhar_visor(s);
         // O painel das teclas: cantos de 24 em cima e os da caixa embaixo.
-        s.arredondado(self.painel, 28, t.elevada, false);
-        let faixa = Retangulo::novo(self.painel.x, self.painel.y, self.painel.largura, 56);
+        s.arredondado(self.painel, px(28), t.elevada, false);
+        let faixa = Retangulo::novo(self.painel.x, self.painel.y, self.painel.largura, px(56));
         s.preencher(
-            Retangulo::novo(faixa.x, faixa.y, faixa.largura, 28),
+            Retangulo::novo(faixa.x, faixa.y, faixa.largura, px(28)),
             t.superficie,
         );
-        s.arredondado(faixa, 24, t.elevada, true);
+        s.arredondado(faixa, px(24), t.elevada, true);
         for (i, tecla) in self.teclas.iter().enumerate() {
             tecla.botao.desenhar(
                 s,
@@ -543,7 +571,7 @@ impl Calculadora {
             .find(|&e| largura_texto(&self.tela, e) <= self.visor.largura)
             .unwrap_or(2);
         let x = self.visor.x + self.visor.largura - largura_texto(&self.tela, escala);
-        let y = self.visor.y + self.visor.altura - 8 * escala;
+        let y = self.visor.y + self.visor.altura - px(8 * escala);
         s.texto(&self.tela, x, y, escala, tema::atual().texto);
     }
 
@@ -552,13 +580,13 @@ impl Calculadora {
         s.texto(
             "Histórico",
             r.x,
-            self.caixa.y + 16,
+            self.caixa.y + px(16),
             2,
             tema::atual().texto_suave,
         );
         s.texto_centrado("Limpar", self.limpar_historico, 2, cor::VERMELHO);
         self.itens_historico.clear();
-        let altura_linha = 30;
+        let altura_linha = px(30);
         let fundo_lista = r.y + r.altura;
         if self.historico.is_empty() {
             let x = r.x + r.largura - largura_texto("aparecem aqui.", 2);
@@ -578,7 +606,7 @@ impl Calculadora {
             );
             return;
         }
-        let cabem = ((r.altura - 40) / altura_linha).max(0) as usize;
+        let cabem = ((r.altura - px(40)) / altura_linha).max(0) as usize;
         let inicio = self.historico.len().saturating_sub(cabem);
         for (n, (conta, resultado)) in self.historico[inicio..].iter().enumerate() {
             let y = fundo_lista - (self.historico.len() - inicio - n) as i32 * altura_linha;
@@ -586,16 +614,16 @@ impl Calculadora {
             let lr = largura_texto(&resultado_tela, 2);
             let x_resultado = r.x + r.largura - lr;
             // A conta, cortada se não couber.
-            let espaco = r.largura - lr - 16;
+            let espaco = r.largura - lr - px(16);
             let mut conta_tela: String = conta.clone();
             while largura_texto(&conta_tela, 2) > espaco && conta_tela.chars().count() > 2 {
                 conta_tela.remove(0);
             }
-            let x_conta = x_resultado - 16 - largura_texto(&conta_tela, 2);
+            let x_conta = x_resultado - px(16) - largura_texto(&conta_tela, 2);
             s.texto(&conta_tela, x_conta, y, 2, tema::atual().texto_suave);
             s.texto(&resultado_tela, x_resultado, y, 2, tema::atual().texto);
             self.itens_historico.push((
-                Retangulo::novo(r.x, y - 6, r.largura, altura_linha),
+                Retangulo::novo(r.x, y - px(6), r.largura, altura_linha),
                 resultado.clone(),
             ));
         }
@@ -614,25 +642,26 @@ fn para_tela(resultado: &str) -> String {
 /// desenhado com linhas.
 fn desenhar_apagar(s: &mut Superficie, area: Retangulo, cor: u32) {
     let (cx, cy) = area.centro();
-    let (l, a) = (30, 22);
+    let (l, a) = (px(30), px(22));
     let (x0, y0) = (cx - l / 2, cy - a / 2);
     let linha = |s: &mut Superficie, (ax, ay): (i32, i32), (bx, by): (i32, i32)| {
         let passos = (bx - ax).abs().max((by - ay).abs()).max(1);
         for i in 0..=passos {
             let x = ax + (bx - ax) * i / passos;
             let y = ay + (by - ay) * i / passos;
-            s.preencher(Retangulo::novo(x - 1, y - 1, 2, 2), cor);
+            s.preencher(Retangulo::novo(x - 1, y - 1, px(2), px(2)), cor);
         }
     };
     let ponta = (x0, cy);
-    let (sup_e, sup_d) = ((x0 + 9, y0), (x0 + l, y0));
-    let (inf_e, inf_d) = ((x0 + 9, y0 + a), (x0 + l, y0 + a));
+    let (sup_e, sup_d) = ((x0 + px(9), y0), (x0 + l, y0));
+    let (inf_e, inf_d) = ((x0 + px(9), y0 + a), (x0 + l, y0 + a));
     linha(s, ponta, sup_e);
     linha(s, sup_e, sup_d);
     linha(s, sup_d, inf_d);
     linha(s, inf_d, inf_e);
     linha(s, inf_e, ponta);
-    let (mx, my) = (x0 + 19, cy);
-    linha(s, (mx - 5, my - 5), (mx + 5, my + 5));
-    linha(s, (mx - 5, my + 5), (mx + 5, my - 5));
+    let (mx, my) = (x0 + px(19), cy);
+    let d = px(5);
+    linha(s, (mx - d, my - d), (mx + d, my + d));
+    linha(s, (mx - d, my + d), (mx + d, my - d));
 }
