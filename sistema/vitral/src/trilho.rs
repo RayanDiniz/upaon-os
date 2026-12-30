@@ -153,11 +153,17 @@ pub enum Encaixe {
     NovaIlha,
     /// Na ilha `n` (os botões das ilhas na barra).
     Ilha(usize),
+    /// Na ilha do monitor `n` (0 é o principal), arrastando de um monitor
+    /// para outro.
+    Monitor(usize),
 }
 
 pub struct Trilho {
     pub ilhas: Vec<Ilha>,
+    /// A ilha do monitor principal.
     pub atual: usize,
+    /// A ilha de cada um dos outros monitores (Etapa 12e), na ordem.
+    pub nos_outros: Vec<usize>,
 }
 
 impl Trilho {
@@ -165,6 +171,7 @@ impl Trilho {
         Trilho {
             ilhas: alloc::vec![Ilha::nova(1)],
             atual: 0,
+            nos_outros: Vec::new(),
         }
     }
 
@@ -281,14 +288,80 @@ impl Trilho {
         self.limpar_ilhas();
     }
 
-    /// Tira as ilhas vazias que não são a de agora (sempre fica uma).
+    /// A ilha aparece num monitor (o principal ou outro).
+    pub fn na_tela(&self, i: usize) -> bool {
+        i == self.atual || self.nos_outros.contains(&i)
+    }
+
+    /// Em que monitor a ilha `i` aparece: 0 é o principal.
+    pub fn monitor_da_ilha(&self, i: usize) -> Option<usize> {
+        if i == self.atual {
+            Some(0)
+        } else {
+            self.nos_outros.iter().position(|&j| j == i).map(|k| k + 1)
+        }
+    }
+
+    /// Quantos monitores há além do principal: cada um ganha uma ilha que
+    /// não aparece em outro (uma nova, vazia, se faltar).
+    pub fn usar_monitores(&mut self, outros: usize) {
+        self.nos_outros.truncate(outros);
+        while self.nos_outros.len() < outros {
+            let livre = (0..self.ilhas.len()).find(|&i| !self.na_tela(i));
+            let i = match livre {
+                Some(i) => i,
+                None => {
+                    let n = self.ilhas.len() + 1;
+                    self.ilhas.push(Ilha::nova(n));
+                    self.ilhas.len() - 1
+                }
+            };
+            self.nos_outros.push(i);
+        }
+        self.limpar_ilhas();
+    }
+
+    /// Depois que a ilha do principal mudou: se ela estava em outro
+    /// monitor, aquele monitor fica com a ilha de antes (as duas trocam).
+    fn trocar_com_outro(&mut self, antes: usize) {
+        if let Some(k) = self.nos_outros.iter().position(|&j| j == self.atual) {
+            self.nos_outros[k] = antes;
+        }
+    }
+
+    /// Leva a janela para a ilha do monitor `monitor` (0 é o principal),
+    /// sem mudar a ilha de cada monitor.
+    pub fn levar_para_monitor(&mut self, id: u32, monitor: usize) -> bool {
+        let destino = if monitor == 0 {
+            self.atual
+        } else {
+            match self.nos_outros.get(monitor - 1) {
+                Some(&d) => d,
+                None => return false,
+            }
+        };
+        let atual = self.atual;
+        let nos_outros = self.nos_outros.clone();
+        let levou = self.levar_para(id, destino);
+        self.atual = atual;
+        self.nos_outros = nos_outros;
+        levou
+    }
+
+    /// Tira as ilhas vazias que não aparecem em nenhum monitor (sempre fica
+    /// uma).
     fn limpar_ilhas(&mut self) {
         let mut i = 0;
         while i < self.ilhas.len() {
-            if self.ilhas.len() > 1 && i != self.atual && self.ilhas[i].vazia() {
+            if self.ilhas.len() > 1 && !self.na_tela(i) && self.ilhas[i].vazia() {
                 self.ilhas.remove(i);
                 if self.atual > i {
                     self.atual -= 1;
+                }
+                for j in &mut self.nos_outros {
+                    if *j > i {
+                        *j -= 1;
+                    }
                 }
             } else {
                 i += 1;
@@ -310,9 +383,18 @@ impl Trilho {
         tela: i32,
         minimizada: impl Fn(u32) -> bool,
     ) -> Vec<(usize, i32, i32)> {
+        self.colunas_visiveis_da(self.atual, tela, minimizada)
+    }
+
+    fn colunas_visiveis_da(
+        &self,
+        ilha: usize,
+        tela: i32,
+        minimizada: impl Fn(u32) -> bool,
+    ) -> Vec<(usize, i32, i32)> {
         let mut x = 0;
         let mut lista = Vec::new();
-        for (c, coluna) in self.ilha().colunas.iter().enumerate() {
+        for (c, coluna) in self.ilhas[ilha].colunas.iter().enumerate() {
             if coluna.janelas.iter().all(|&j| minimizada(j)) {
                 continue;
             }
@@ -330,10 +412,21 @@ impl Trilho {
         area: Retangulo,
         minimizada: impl Fn(u32) -> bool,
     ) -> Vec<(u32, Retangulo)> {
-        let rolagem = self.ilha().rolagem;
+        self.lugares_da(self.atual, area, minimizada)
+    }
+
+    /// Os lugares das janelas da ilha `ilha`, na área `area` (o monitor
+    /// onde ela aparece).
+    pub fn lugares_da(
+        &self,
+        ilha: usize,
+        area: Retangulo,
+        minimizada: impl Fn(u32) -> bool,
+    ) -> Vec<(u32, Retangulo)> {
+        let rolagem = self.ilhas[ilha].rolagem;
         let mut lugares = Vec::new();
-        for (c, x, largura) in self.colunas_visiveis(area.largura, &minimizada) {
-            let janelas: Vec<u32> = self.ilha().colunas[c]
+        for (c, x, largura) in self.colunas_visiveis_da(ilha, area.largura, &minimizada) {
+            let janelas: Vec<u32> = self.ilhas[ilha].colunas[c]
                 .janelas
                 .iter()
                 .copied()
@@ -479,6 +572,7 @@ impl Trilho {
     /// Vai para a ilha de cima ou de baixo. Embaixo da última há sempre uma
     /// ilha vazia para começar outro assunto. Devolve se mudou.
     pub fn trocar_ilha(&mut self, baixo: bool) -> bool {
+        let antes = self.atual;
         if baixo {
             if self.atual + 1 >= self.ilhas.len() {
                 if self.ilha().vazia() {
@@ -494,6 +588,7 @@ impl Trilho {
             }
             self.atual -= 1;
         }
+        self.trocar_com_outro(antes);
         self.limpar_ilhas();
         true
     }
@@ -510,7 +605,9 @@ impl Trilho {
             }
             self.ilhas.push(Ilha::nova(n + 1));
         }
+        let antes = self.atual;
         self.atual = n;
+        self.trocar_com_outro(antes);
         self.limpar_ilhas();
         true
     }
@@ -544,6 +641,12 @@ impl Trilho {
         if destino == self.ilhas.len() {
             let n = self.ilhas.len() + 1;
             self.ilhas.push(Ilha::nova(n));
+        }
+        // A ilha do principal passa a ser o destino; se o destino estava
+        // em outro monitor, aquele monitor fica com a de antes.
+        let antes = self.atual;
+        if let Some(k) = self.nos_outros.iter().position(|&j| j == destino) {
+            self.nos_outros[k] = antes;
         }
         // As flutuantes presas a ela vão junto.
         let filhas: Vec<(u32, Option<u32>)> = self.ilhas[i]
@@ -593,6 +696,7 @@ impl Trilho {
         match encaixe {
             Encaixe::NovaIlha => self.levar_para(id, self.ilhas.len()),
             Encaixe::Ilha(n) => self.levar_para(id, n),
+            Encaixe::Monitor(n) => self.levar_para_monitor(id, n),
             Encaixe::Antes(c) | Encaixe::Depois(c) | Encaixe::Cima(c) | Encaixe::Baixo(c) => {
                 let Some((i, origem, _)) = self.achar(id) else {
                     return false;

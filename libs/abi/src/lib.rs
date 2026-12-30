@@ -205,6 +205,33 @@ pub mod chamada {
     /// da tela). Depois, o dono pega a tela de novo com `abrir_tela`, que
     /// diz o tamanho novo. `NAO_SUPORTADO` quando a placa só troca no boot.
     pub const MUDAR_TELA: usize = 49;
+    /// `saidas_tela(destino, quantas)`: escreve em `destino` até `quantas`
+    /// saídas de vídeo (monitores), cada uma um [`SaidaTela`], e devolve
+    /// quantas são. Etapa 12e.
+    pub const SAIDAS_TELA: usize = 50;
+    /// `arrumar_tela(origem, quantas)`: liga, desliga e muda o tamanho das
+    /// saídas de vídeo (só o dono da tela): `origem` tem um par de `u32`
+    /// (largura e altura, 0 e 0 para desligar) por saída, na ordem. Os
+    /// monitores ficam lado a lado, numa tela só; pegue a tela de novo com
+    /// `abrir_tela`. Etapa 12e.
+    pub const ARRUMAR_TELA: usize = 51;
+}
+
+/// Uma saída de vídeo, como `saidas_tela` escreve: onde ela fica na tela
+/// (`x`, `y`), o tamanho em uso (0 quando desligada), o tamanho que o
+/// monitor prefere (0 quando não diz) e se há monitor nela (`detectada`,
+/// 1 ou 0).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SaidaTela {
+    pub x: u32,
+    pub y: u32,
+    pub largura: u32,
+    pub altura: u32,
+    pub preferida_largura: u32,
+    pub preferida_altura: u32,
+    pub detectada: u32,
+    pub reservado: u32,
 }
 
 /// O bit da resposta de `modos_tela` que diz que a troca vale na hora.

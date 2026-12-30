@@ -196,9 +196,12 @@ pub enum Mensagem {
         chave: u8,
         valor: u8,
     },
-    /// As Configurações pedem outra resolução da tela (Etapa 12e).
+    /// As Configurações pedem outra resolução para a saída de vídeo
+    /// `saida` (0 é o monitor principal); 0x0 desliga o monitor (Etapa
+    /// 12e).
     PedirResolucao {
         id: u32,
+        saida: u8,
         largura: u32,
         altura: u32,
     },
@@ -445,10 +448,12 @@ impl Mensagem {
             }
             Mensagem::PedirResolucao {
                 id,
+                saida,
                 largura,
                 altura,
             } => {
                 b[0] = 33;
+                b[1] = saida;
                 b[4..8].copy_from_slice(&id.to_le_bytes());
                 b[8..12].copy_from_slice(&largura.to_le_bytes());
                 b[12..16].copy_from_slice(&altura.to_le_bytes());
@@ -590,6 +595,7 @@ impl Mensagem {
             },
             33 => Mensagem::PedirResolucao {
                 id: palavra(b, 4),
+                saida: b[1],
                 largura: palavra(b, 8),
                 altura: palavra(b, 12),
             },

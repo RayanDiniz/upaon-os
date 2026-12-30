@@ -120,6 +120,64 @@ pub fn mudar(pid: Pid, largura: usize, altura: usize) -> Result<(), isize> {
     crate::drivers::virtio_gpu::mudar(largura, altura).map_err(|_| erro::NAO_SUPORTADO)
 }
 
+/// As saídas de vídeo (os monitores): com o virtio-gpu, as dele; com a tela
+/// do firmware, uma só, a de agora.
+pub fn saidas() -> alloc::vec::Vec<upaon_abi::SaidaTela> {
+    let do_gpu = crate::drivers::virtio_gpu::saidas();
+    if do_gpu.is_empty() {
+        let guarda = TELA.pegar();
+        return guarda
+            .as_ref()
+            .map(|t| {
+                let (l, a) = (t.largura as u32, t.altura as u32);
+                alloc::vec![upaon_abi::SaidaTela {
+                    largura: l,
+                    altura: a,
+                    preferida_largura: l,
+                    preferida_altura: a,
+                    detectada: 1,
+                    ..Default::default()
+                }]
+            })
+            .unwrap_or_default();
+    }
+    let mut x = 0;
+    do_gpu
+        .iter()
+        .map(|s| {
+            let (l, a) = s.tamanho.unwrap_or((0, 0));
+            let saida = upaon_abi::SaidaTela {
+                x: if l > 0 { x } else { 0 },
+                y: 0,
+                largura: l,
+                altura: a,
+                preferida_largura: s.preferida.0,
+                preferida_altura: s.preferida.1,
+                detectada: s.detectada as u32,
+                reservado: 0,
+            };
+            x += l;
+            saida
+        })
+        .collect()
+}
+
+/// O dono da tela liga, desliga ou muda o tamanho dos monitores (Etapa
+/// 12e). Depois o dono pega a tela de novo com `abrir`.
+pub fn arrumar(pid: Pid, tamanhos: &[Option<(u32, u32)>]) -> Result<(), isize> {
+    {
+        let guarda = TELA.pegar();
+        let tela = guarda.as_ref().ok_or(erro::NAO_SUPORTADO)?;
+        if tela.dono != Some(pid) {
+            return Err(erro::SEM_PERMISSAO);
+        }
+    }
+    if crate::drivers::virtio_gpu::saidas().is_empty() {
+        return Err(erro::NAO_SUPORTADO);
+    }
+    crate::drivers::virtio_gpu::arrumar(tamanhos).map_err(|_| erro::ARGUMENTO_INVALIDO)
+}
+
 /// Descrição da tela vinda do carregador.
 pub struct Quadro {
     pub endereco: *mut u8,
