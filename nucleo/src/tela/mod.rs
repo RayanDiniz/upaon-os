@@ -80,6 +80,46 @@ unsafe impl Send for Tela {}
 
 static TELA: Trava<Option<Tela>> = Trava::new(None);
 
+/// As resoluções que a tela aceita (Etapa 12e) e se a troca vale na hora
+/// (o virtio-gpu) ou só no próximo boot (a tela do firmware, que o
+/// gerenciador de boot escolhe).
+static MODOS: Trava<(alloc::vec::Vec<(u32, u32)>, bool)> =
+    Trava::new((alloc::vec::Vec::new(), false));
+
+/// Guarda a lista das resoluções da tela, sem repetir e em ordem.
+pub fn definir_modos(mut lista: alloc::vec::Vec<(u32, u32)>, na_hora: bool) {
+    lista.retain(|&(l, a)| l >= 640 && a >= 480);
+    lista.sort_unstable();
+    lista.dedup();
+    *MODOS.pegar() = (lista, na_hora);
+}
+
+/// As resoluções da tela e se a troca vale na hora.
+pub fn modos() -> (alloc::vec::Vec<(u32, u32)>, bool) {
+    let guarda = MODOS.pegar();
+    (guarda.0.clone(), guarda.1)
+}
+
+/// O dono da tela pediu outra resolução: só a placa que troca na hora (o
+/// virtio-gpu) muda; depois o dono pega a tela de novo com `abrir`.
+pub fn mudar(pid: Pid, largura: usize, altura: usize) -> Result<(), isize> {
+    {
+        let guarda = TELA.pegar();
+        let tela = guarda.as_ref().ok_or(erro::NAO_SUPORTADO)?;
+        if tela.dono != Some(pid) {
+            return Err(erro::SEM_PERMISSAO);
+        }
+    }
+    let (lista, na_hora) = modos();
+    if !na_hora {
+        return Err(erro::NAO_SUPORTADO);
+    }
+    if !lista.contains(&(largura as u32, altura as u32)) {
+        return Err(erro::ARGUMENTO_INVALIDO);
+    }
+    crate::drivers::virtio_gpu::mudar(largura, altura).map_err(|_| erro::NAO_SUPORTADO)
+}
+
 /// Descrição da tela vinda do carregador.
 pub struct Quadro {
     pub endereco: *mut u8,

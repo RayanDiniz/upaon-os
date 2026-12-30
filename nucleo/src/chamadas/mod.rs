@@ -137,6 +137,14 @@ pub fn tratar(numero: usize, argumentos: [u64; 6]) -> isize {
         )
         .map(|_| 0),
         chamada::LER_EVENTOS => ler_eventos(a, b as usize, c),
+        chamada::MODOS_TELA => modos_tela(a, b as usize),
+        chamada::MUDAR_TELA => {
+            if !proc::credenciais().raiz() {
+                Err(erro::SEM_PERMISSAO)
+            } else {
+                crate::tela::mudar(proc::atual(), a as usize, b as usize).map(|_| 0)
+            }
+        }
         chamada::COMPARTILHAR => compartilhar(a, b as usize, c, d),
         chamada::DESMAPEAR => {
             if proc::desmapear_emprestada(a) {
@@ -510,6 +518,24 @@ fn abrir_tela(destino: u64) -> Resposta {
     bytes[22] = info.deslocamento_b;
     escrever_bytes(destino, &bytes)?;
     Ok(0)
+}
+
+/// As resoluções da tela, para as configurações (qualquer processo pode
+/// ler).
+fn modos_tela(destino: u64, quantos: usize) -> Resposta {
+    let (lista, na_hora) = crate::tela::modos();
+    let quantos = quantos.min(lista.len()).min(256);
+    if quantos > 0 {
+        conferir(destino, quantos * 8, true)?;
+        let mut bytes = alloc::vec::Vec::with_capacity(quantos * 8);
+        for &(l, a) in &lista[..quantos] {
+            bytes.extend_from_slice(&l.to_le_bytes());
+            bytes.extend_from_slice(&a.to_le_bytes());
+        }
+        escrever_bytes(destino, &bytes)?;
+    }
+    let bit = if na_hora { upaon_abi::MODOS_NA_HORA } else { 0 };
+    Ok((quantos | bit) as isize)
 }
 
 /// O maior pedido de `ler_eventos`.

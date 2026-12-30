@@ -139,6 +139,20 @@ pub fn px(v: i32) -> i32 {
     }
 }
 
+static TELA: AtomicU32 = AtomicU32::new(0);
+
+/// A resolução da tela, como o `vitral` avisou (0 x 0 se ainda não).
+pub fn tela() -> (u32, u32) {
+    let t = TELA.load(Ordering::Relaxed);
+    (t >> 16, t & 0xffff)
+}
+
+/// Guarda a resolução da tela. Devolve se mudou.
+pub fn mudar_tela(largura: u32, altura: u32) -> bool {
+    let t = (largura.min(0xffff) << 16) | altura.min(0xffff);
+    TELA.swap(t, Ordering::Relaxed) != t
+}
+
 /// A escala como fração (1.0 a 2.0), para os tamanhos das letras.
 pub fn fator() -> f32 {
     escala() as f32 / 100.0

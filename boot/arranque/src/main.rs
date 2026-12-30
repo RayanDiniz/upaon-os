@@ -310,21 +310,50 @@ fn sortear() -> u64 {
         ^ contagem.wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
+/// A tela do UEFI no modo em uso.
+fn tela() -> Option<limine::Tela> {
+    tela_no_modo(None, &mut Vec::new())
+}
+
 /// A tela do UEFI. Com acesso direto aos pontos, o desenho vai direto
 /// para ela; sem (o virtio-gpu do QEMU só deixa copiar com `Blt`), o
-/// desenho fica numa cópia na memória (`copia`).
-fn tela() -> Option<limine::Tela> {
+/// desenho fica numa cópia na memória (`copia`). Com `desejada` (a
+/// resolução de `config/tela.toml`, Etapa 12e), troca para ela se o
+/// firmware a tiver; em `modos`, deixa as resoluções que o firmware aceita.
+fn tela_no_modo(
+    desejada: Option<(usize, usize)>,
+    modos: &mut Vec<(usize, usize)>,
+) -> Option<limine::Tela> {
     let h = boot::get_handle_for_protocol::<GraphicsOutput>().ok()?;
     let mut gop = boot::open_protocol_exclusive::<GraphicsOutput>(h).ok()?;
-    // Escolhe de novo o modo em uso, como o Limine faz: no VirtualBox
+    let atual = gop.current_mode_info();
+    let formato_bom = |f: PixelFormat| {
+        matches!(
+            f,
+            PixelFormat::Rgb | PixelFormat::Bgr | PixelFormat::BltOnly
+        )
+    };
+    modos.extend(
+        gop.modes()
+            .filter(|m| formato_bom(m.info().pixel_format()))
+            .map(|m| m.info().resolution()),
+    );
+    // A resolução que a pessoa escolheu, se o firmware tiver; senão,
+    // escolhe de novo o modo em uso, como o Limine faz: no VirtualBox
     // (VMSVGA), sem isso a tela pode parar de mostrar o que o núcleo
     // desenha depois de sair do UEFI.
-    let atual = gop.current_mode_info();
-    let mesmo = gop.modes().find(|m| {
-        m.info().resolution() == atual.resolution()
-            && m.info().pixel_format() == atual.pixel_format()
-    });
-    if let Some(m) = mesmo {
+    let escolhido = desejada
+        .and_then(|d| {
+            gop.modes()
+                .find(|m| m.info().resolution() == d && formato_bom(m.info().pixel_format()))
+        })
+        .or_else(|| {
+            gop.modes().find(|m| {
+                m.info().resolution() == atual.resolution()
+                    && m.info().pixel_format() == atual.pixel_format()
+            })
+        });
+    if let Some(m) = escolhido {
         let _ = gop.set_mode(&m);
     }
     let modo = gop.current_mode_info();
@@ -645,10 +674,27 @@ fn arrancar() -> Result<(), String> {
         ));
     }
     let (espera, padrao, imagem) = configuracao();
-    let tela = tela();
 
     // As gerações do disco de dados, da mais nova para a mais velha.
     let disco = ext2::Disco::achar();
+    // A resolução escolhida nas Configurações (Etapa 12e): `resolucao =
+    // "1920x1080"` em `config/tela.toml` do disco de dados.
+    let desejada = disco
+        .as_ref()
+        .and_then(|d| d.ler_arquivo("config/tela.toml"))
+        .and_then(|b| String::from_utf8(b).ok())
+        .and_then(|t| {
+            t.lines().find_map(|l| {
+                let (chave, valor) = l.split('#').next()?.split_once('=')?;
+                if chave.trim() != "resolucao" {
+                    return None;
+                }
+                let (l, a) = valor.trim().trim_matches('"').split_once('x')?;
+                Some((l.trim().parse().ok()?, a.trim().parse().ok()?))
+            })
+        });
+    let mut modos = Vec::new();
+    let tela = tela_no_modo(desejada, &mut modos);
     let mut geracoes: Vec<u32> = disco
         .as_ref()
         .and_then(|d| d.listar("sistema/geracoes"))
@@ -812,6 +858,16 @@ fn arrancar() -> Result<(), String> {
     estado.id = id;
     estado.gravar();
     let mut linha_de_comando = alloc::format!("partida={id:x}");
+    if !modos.is_empty() {
+        modos.sort_unstable();
+        modos.dedup();
+        let lista: Vec<String> = modos
+            .iter()
+            .take(40)
+            .map(|(l, a)| alloc::format!("{l}x{a}"))
+            .collect();
+        linha_de_comando += &alloc::format!(" modos={}", lista.join(","));
+    }
     if geracao != 0 {
         linha_de_comando += &alloc::format!(" geracao={geracao}");
     }

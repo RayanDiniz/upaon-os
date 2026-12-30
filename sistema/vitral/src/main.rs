@@ -135,6 +135,8 @@ const ENTRADA_DA_ILHA: i32 = 60;
 /// compositor cai para o nível mínimo, com cortes diretos.
 const QUADRO_LENTO: u64 = 40;
 const ARQUIVO_ACESSIBILIDADE: &str = "/config/vitral/acessibilidade.toml";
+/// A resolução escolhida, para o gerenciador de boot e para o `vitral`.
+const ARQUIVO_TELA: &str = "/config/tela.toml";
 /// O tema escolhido: `tema = "claro"` (o padrão) ou `tema = "escuro"`.
 const ARQUIVO_APARENCIA: &str = "/config/vitral/aparencia.toml";
 /// Quanto tempo uma notificação fica na tela.
@@ -433,6 +435,14 @@ struct Vitral {
     minuto: Option<u64>,
     /// Onde a seta do mouse está, depois que o mouse andou pela primeira vez.
     seta: Option<(i32, i32)>,
+    /// O tamanho da tela que o serviço `entrada` usa nas contas dos pontos.
+    tamanho_da_entrada: (i32, i32),
+    /// As resoluções da tela e se a troca vale na hora (Etapa 12e).
+    modos: Vec<(u32, u32)>,
+    modos_na_hora: bool,
+    /// Uma resolução nova esperando a pessoa confirmar: a de antes e até
+    /// quando espera (ms) antes de voltar sozinha.
+    confirmar: Option<((u32, u32), u64)>,
     /// Os pontos da tela debaixo da seta desenhada, e onde.
     debaixo_da_seta: Option<((i32, i32, i32), Vec<u32>)>,
     /// O que mudou na tela e ainda não foi mandado para o dispositivo.
@@ -561,6 +571,29 @@ fn guardar_aparencia() -> Result<(), libupaon::Erro> {
     guardar_config(ARQUIVO_APARENCIA, &texto)
 }
 
+/// A resolução guardada em `/config/tela.toml` (`resolucao = "1920x1080"`),
+/// que o gerenciador de boot também lê.
+fn ler_resolucao() -> Option<(u32, u32)> {
+    let texto = libupaon::arquivos::ler_arquivo(ARQUIVO_TELA).ok()?;
+    let texto = String::from_utf8(texto).ok()?;
+    texto.lines().find_map(|l| {
+        let (chave, valor) = l.split('#').next()?.split_once('=')?;
+        if chave.trim() != "resolucao" {
+            return None;
+        }
+        let (l, a) = valor.trim().trim_matches('"').split_once('x')?;
+        Some((l.trim().parse().ok()?, a.trim().parse().ok()?))
+    })
+}
+
+fn guardar_resolucao(largura: u32, altura: u32) -> Result<(), libupaon::Erro> {
+    let texto = format!(
+        "# A resolução da tela, que o gerenciador de boot e a área de trabalho\n\
+         # usam. Troque nas Configurações.\nresolucao = \"{largura}x{altura}\"\n"
+    );
+    Arquivo::criar(ARQUIVO_TELA)?.escrever(texto.as_bytes())
+}
+
 /// `vitral --relogio`: o relógio de quadros. Cada pedido que chega pela
 /// entrada vale umas batidas, uma a cada 16 ms, pelo tempo de uma
 /// animação; sem pedido, ele dorme no `ler`.
@@ -658,6 +691,10 @@ fn principal() -> i32 {
         abertas: 0,
         minuto: None,
         seta: None,
+        tamanho_da_entrada: (largura, altura),
+        modos: Vec::new(),
+        modos_na_hora: false,
+        confirmar: None,
         debaixo_da_seta: None,
         sujo: None,
         saida: escrita,
@@ -728,6 +765,7 @@ fn principal() -> i32 {
         }
     }
     vitral.anunciar_tema();
+    vitral.ler_modos();
     if let Some(modo) = vitral.modo_imagem {
         vitral.comecar_modo_imagem(modo);
     } else if modo_sessao {
@@ -746,6 +784,7 @@ fn principal() -> i32 {
         };
         vitral.esconder_seta();
         vitral.tratar(mensagem);
+        vitral.conferir_resolucao();
         vitral.mostrar_seta();
         vitral.mandar();
     }
@@ -759,13 +798,13 @@ fn principal() -> i32 {
     0
 }
 
-/// A parte comum de dois retângulos (vazia se não se tocam).
 /// O retângulo de um painel flutuante com a sombra suave em volta (no tema
 /// claro), para redesenhar a sombra junto.
 fn com_sombra(r: Retangulo) -> Retangulo {
     Retangulo::novo(r.x - 9, r.y - 1, r.largura + 18, r.altura + 18)
 }
 
+/// A parte comum de dois retângulos (vazia se não se tocam).
 fn cruzar(a: Retangulo, b: Retangulo) -> Option<Retangulo> {
     let x0 = a.x.max(b.x);
     let y0 = a.y.max(b.y);
@@ -1185,6 +1224,11 @@ impl Vitral {
         }
         if self.tela_de_entrada.is_none() {
             self.desenhar_notificacoes(&mut vista, r, ox, oy);
+        }
+        if self.confirmar.is_some()
+            && cruzar(com_sombra(self.caixa_da_confirmacao().0), r).is_some()
+        {
+            self.desenhar_confirmacao(&mut vista, ox, oy);
         }
         if let Some(q) = self.retangulo_do_arrastado()
             && cruzar(q, r).is_some()
@@ -2081,12 +2125,204 @@ impl Vitral {
         self.recompor(self.tela_toda());
     }
 
-    /// Manda o tema e a escala de agora para todos os apps.
-    fn avisar_tema(&self) {
-        let mensagem = Mensagem::Tema {
+    /// Lê as resoluções da tela e, se a troca vale na hora, põe a que ficou
+    /// guardada em `/config/tela.toml`.
+    fn ler_modos(&mut self) {
+        let (modos, na_hora) = libupaon::tela::modos().unwrap_or_default();
+        let lista: Vec<String> = modos.iter().map(|(l, a)| format!("{l}x{a}")).collect();
+        eimprimirln!(
+            "vitral: resoluções {}; troca {}",
+            lista.join(","),
+            if na_hora {
+                "na hora"
+            } else {
+                "no próximo boot"
+            }
+        );
+        self.modos = modos;
+        self.modos_na_hora = na_hora;
+        if na_hora
+            && let Some((l, a)) = ler_resolucao()
+            && (l as i32, a as i32) != (self.largura, self.altura)
+        {
+            self.mudar_resolucao(l, a, false);
+        }
+    }
+
+    /// Troca a resolução. Com a troca na hora, pega a tela de novo no
+    /// tamanho novo, arruma as janelas e, com `confirmar`, pergunta se fica
+    /// (volta sozinha em 15 s). Sem a troca na hora (a tela do firmware),
+    /// guarda para o gerenciador de boot usar no próximo boot.
+    fn mudar_resolucao(&mut self, largura: u32, altura: u32, confirmar: bool) {
+        if !self.modos.contains(&(largura, altura)) {
+            eimprimirln!("vitral: a tela não aceita {largura}x{altura}");
+            return;
+        }
+        if !self.modos_na_hora {
+            match guardar_resolucao(largura, altura) {
+                Ok(()) => {
+                    eimprimirln!("vitral: resolução {largura}x{altura} no próximo boot");
+                    self.avisar_sistema(&format!(
+                        "A resolução {largura}x{altura} vale depois de reiniciar."
+                    ));
+                }
+                Err(e) => eimprimirln!("vitral: não consegui guardar a resolução: {e}"),
+            }
+            return;
+        }
+        let antes = (self.largura as u32, self.altura as u32);
+        if (largura, altura) == antes {
+            return;
+        }
+        if let Err(e) = libupaon::tela::mudar(largura, altura) {
+            eimprimirln!("vitral: a tela não trocou para {largura}x{altura}: {e}");
+            return;
+        }
+        let info = match libupaon::tela::abrir() {
+            Ok(info) => info,
+            Err(e) => {
+                eimprimirln!("vitral: não consegui pegar a tela de novo: {e}");
+                return;
+            }
+        };
+        // SEGURANÇA: o núcleo mapeou a tela nova inteira (passo x altura
+        // bytes) só para este processo.
+        self.tela = unsafe {
+            Superficie::nova(
+                info.endereco as *mut u32,
+                info.largura as i32,
+                info.altura as i32,
+                (info.passo / 4) as i32,
+            )
+        };
+        self.info = info;
+        self.largura = info.largura as i32;
+        self.altura = info.altura as i32;
+        self.quadro = vec![0u32; (self.largura * self.altura) as usize];
+        self.debaixo_da_seta = None;
+        if let Some((x, y)) = self.seta {
+            self.seta = Some((x.min(self.largura - 1), y.min(self.altura - 1)));
+        }
+        eimprimirln!("vitral: tela {}x{}", self.largura, self.altura);
+        self.confirmar = confirmar.then(|| (antes, libupaon::tempo() + 15_000));
+        if confirmar {
+            eimprimirln!("vitral: confirmar a resolução {largura}x{altura} (volta em 15 s)");
+        }
+        self.avisar_tema();
+        self.anunciar_tema();
+        if self.tela_de_entrada.is_some() {
+            self.anunciar_tela_de_entrada();
+        } else {
+            self.arrumar();
+        }
+        self.recompor(self.tela_toda());
+    }
+
+    /// Uma notificação do próprio sistema.
+    fn avisar_sistema(&mut self, texto: &str) {
+        self.notificacoes.insert(
+            0,
+            Notificacao {
+                id: 0,
+                de: "Configurações".into(),
+                texto: texto.into(),
+                ate: libupaon::tempo() + 2 * DURACAO_NOTIFICACAO,
+            },
+        );
+        let r = self.area_das_notificacoes();
+        self.recompor(r);
+    }
+
+    /// A pessoa ficou com a resolução nova: guarda.
+    fn manter_resolucao(&mut self) {
+        let Some(_) = self.confirmar.take() else {
+            return;
+        };
+        let (l, a) = (self.largura as u32, self.altura as u32);
+        if let Err(e) = guardar_resolucao(l, a) {
+            eimprimirln!("vitral: não consegui guardar a resolução: {e}");
+        }
+        eimprimirln!("vitral: resolução {l}x{a} mantida");
+        self.recompor(self.tela_toda());
+    }
+
+    /// Volta para a resolução de antes.
+    fn voltar_resolucao(&mut self) {
+        let Some(((l, a), _)) = self.confirmar.take() else {
+            return;
+        };
+        eimprimirln!("vitral: voltando para {l}x{a}");
+        self.mudar_resolucao(l, a, false);
+    }
+
+    /// Depois de cada mensagem: a pergunta da resolução passou dos 15 s?
+    /// Também redesenha a contagem a cada segundo.
+    fn conferir_resolucao(&mut self) {
+        let Some((_, ate)) = self.confirmar else {
+            return;
+        };
+        let agora = libupaon::tempo();
+        if agora >= ate {
+            eimprimirln!("vitral: ninguém confirmou a resolução");
+            self.voltar_resolucao();
+            return;
+        }
+        let r = com_sombra(self.caixa_da_confirmacao().0);
+        self.recompor(r);
+    }
+
+    /// A caixa da pergunta, no meio da tela, e os botões Voltar e Manter.
+    fn caixa_da_confirmacao(&self) -> (Retangulo, Retangulo, Retangulo) {
+        let (l, a) = (px(440), px(150));
+        let caixa = Retangulo::novo((self.largura - l) / 2, (self.altura - a) / 2, l, a);
+        let (lb, ab) = (px(120), px(40));
+        let baixo = caixa.y + caixa.altura - px(20) - ab;
+        let manter = Retangulo::novo(caixa.x + caixa.largura - px(20) - lb, baixo, lb, ab);
+        let voltar = Retangulo::novo(manter.x - px(12) - lb, baixo, lb, ab);
+        (caixa, voltar, manter)
+    }
+
+    fn desenhar_confirmacao(&self, vista: &mut Superficie, ox: i32, oy: i32) {
+        let Some(((l, a), ate)) = self.confirmar else {
+            return;
+        };
+        let t = tema::atual();
+        let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
+        let (caixa, voltar, manter) = self.caixa_da_confirmacao();
+        self.painel_flutuante(vista, desloca(caixa), px(12));
+        let segundos = ate.saturating_sub(libupaon::tempo()).div_ceil(1000);
+        vista.texto(
+            "Manter esta resolução?",
+            caixa.x + px(20) + ox,
+            caixa.y + px(20) + oy,
+            2,
+            self.nativa(t.texto),
+        );
+        vista.texto(
+            &format!("Volta para {l}x{a} em {segundos} s."),
+            caixa.x + px(20) + ox,
+            caixa.y + px(50) + oy,
+            2,
+            self.nativa(t.texto_suave),
+        );
+        vista.arredondado(desloca(voltar), px(6), self.nativa(t.controle), false);
+        vista.texto_centrado("Voltar", desloca(voltar), 2, self.nativa(t.texto));
+        vista.arredondado(desloca(manter), px(6), self.nativa(t.destaque), false);
+        vista.texto_centrado("Manter", desloca(manter), 2, self.nativa(t.sobre_destaque));
+    }
+
+    /// O tema, a escala e a resolução de agora, como os apps recebem.
+    fn mensagem_do_tema(&self) -> Mensagem {
+        Mensagem::Tema {
             escuro: tema::atual().escuro,
             escala: tema::escala() as u16,
-        };
+            tela: (self.largura as u16, self.altura as u16),
+        }
+    }
+
+    /// Manda o tema e a escala de agora para todos os apps.
+    fn avisar_tema(&self) {
+        let mensagem = self.mensagem_do_tema();
         for app in &self.apps {
             let _ = mensagem.enviar(app.eventos.descritor());
         }
@@ -2223,6 +2459,7 @@ impl Vitral {
             None => libupaon::usuario::quem_sou().uid,
         };
         let convidado = (dono != 0).then_some(dono);
+        let tema_agora = self.mensagem_do_tema();
         let Some(app) = self.app_mut(id) else {
             return Ok(());
         };
@@ -2248,11 +2485,7 @@ impl Vitral {
         let b = nome.as_bytes();
         campo[..b.len().min(16)].copy_from_slice(&b[..b.len().min(16)]);
         // O tema vai antes, para o app já desenhar com ele.
-        Mensagem::Tema {
-            escuro: tema::atual().escuro,
-            escala: tema::escala() as u16,
-        }
-        .enviar(app.eventos.descritor())?;
+        tema_agora.enviar(app.eventos.descritor())?;
         Mensagem::Janela {
             id: app.id,
             largura: largura as u32,
@@ -2819,6 +3052,44 @@ impl Vitral {
     // ---- O que chega ----
 
     fn tratar(&mut self, mensagem: Mensagem) {
+        // O serviço `entrada` conta os pontos no tamanho da tela de quando
+        // começou; depois de uma troca de resolução, o `vitral` converte.
+        let (el, ea) = self.tamanho_da_entrada;
+        let converter = |x: i32, y: i32| {
+            if (el, ea) == (self.largura, self.altura) || el <= 0 || ea <= 0 {
+                (x, y)
+            } else {
+                (
+                    (x as i64 * self.largura as i64 / el as i64) as i32,
+                    (y as i64 * self.altura as i64 / ea as i64) as i32,
+                )
+            }
+        };
+        let mensagem = match mensagem {
+            Mensagem::Toque { fase, x, y } => {
+                let (x, y) = converter(x, y);
+                Mensagem::Toque { fase, x, y }
+            }
+            Mensagem::Ponteiro { x, y } => {
+                let (x, y) = converter(x, y);
+                Mensagem::Ponteiro { x, y }
+            }
+            Mensagem::Pinca {
+                fase,
+                x,
+                y,
+                distancia,
+            } => {
+                let (x, y) = converter(x, y);
+                Mensagem::Pinca {
+                    fase,
+                    x,
+                    y,
+                    distancia,
+                }
+            }
+            outra => outra,
+        };
         match mensagem {
             Mensagem::Toque { fase, x, y } => match fase {
                 Fase::Comeco => self.comecar_toque(x, y),
@@ -2962,6 +3233,18 @@ impl Vitral {
                     _ => {}
                 }
             }
+            Mensagem::PedirResolucao {
+                id,
+                largura,
+                altura,
+            } => {
+                let Some(app) = self.app(id) else { return };
+                eimprimirln!(
+                    "vitral: resolução {largura}x{altura} pedida por {}",
+                    app.programa
+                );
+                self.mudar_resolucao(largura, altura, true);
+            }
             Mensagem::PedirColar { id } => {
                 let Some(app) = self.app(id) else { return };
                 eimprimirln!("vitral: colado em {}", app.programa);
@@ -3028,6 +3311,15 @@ impl Vitral {
     fn comecar_toque(&mut self, x: i32, y: i32) {
         self.toque = Toque::Ignorado;
         self.ponto = (x, y);
+        if self.confirmar.is_some() {
+            let (_, voltar, manter) = self.caixa_da_confirmacao();
+            if manter.contem(x, y) {
+                self.manter_resolucao();
+            } else if voltar.contem(x, y) {
+                self.voltar_resolucao();
+            }
+            return;
+        }
         let (largura, altura) = (self.largura, self.altura);
         if let Some(tela) = &mut self.tela_de_entrada {
             let pedido = tela.toque(x, y, largura, altura);
@@ -3399,6 +3691,15 @@ impl Vitral {
     }
 
     fn tecla(&mut self, tecla: Tecla, apertada: bool, modificadores: u8) {
+        if self.confirmar.is_some() {
+            // A pergunta da resolução nova: Enter mantém, Esc volta.
+            match (tecla, apertada) {
+                (Tecla::Ok, true) => self.manter_resolucao(),
+                (Tecla::Voltar, true) => self.voltar_resolucao(),
+                _ => {}
+            }
+            return;
+        }
         let alt = modificadores & modificador::ALT != 0;
         let ctrl = modificadores & modificador::CTRL != 0;
         if let Some(tela) = &mut self.tela_de_entrada {

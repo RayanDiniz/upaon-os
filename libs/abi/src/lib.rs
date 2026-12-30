@@ -195,7 +195,20 @@ pub mod chamada {
     /// `pedido` (um `PedidoCriar`). Só a raiz. Etapa 12: a área de trabalho
     /// roda os apps com a conta de quem entrou.
     pub const CRIAR_COMO: usize = 47;
+    /// `modos_tela(destino, quantos)`: escreve em `destino` até `quantos`
+    /// resoluções que a tela aceita, cada uma dois `u32` (largura e
+    /// altura), e devolve quantas são. O bit 31 da resposta diz que a troca
+    /// vale na hora (`mudar_tela`); sem ele, vale no próximo boot, pelo
+    /// gerenciador de boot. Etapa 12e.
+    pub const MODOS_TELA: usize = 48;
+    /// `mudar_tela(largura, altura)`: troca a resolução na hora (só o dono
+    /// da tela). Depois, o dono pega a tela de novo com `abrir_tela`, que
+    /// diz o tamanho novo. `NAO_SUPORTADO` quando a placa só troca no boot.
+    pub const MUDAR_TELA: usize = 49;
 }
+
+/// O bit da resposta de `modos_tela` que diz que a troca vale na hora.
+pub const MODOS_NA_HORA: usize = 1 << 31;
 
 /// O que `criar_como` lê: os descritores (como em `criar_processo`) e o
 /// usuário do processo novo.

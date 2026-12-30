@@ -65,3 +65,26 @@ pub fn desmapear(endereco: *mut u8) -> Result<(), Erro> {
     // SEGURANÇA: quem chama não usa mais a memória desse endereço.
     resultado(unsafe { bruto::chamada1(chamada::DESMAPEAR, endereco as usize) }).map(|_| ())
 }
+
+/// As resoluções que a tela aceita e se a troca vale na hora (sem
+/// reiniciar). Etapa 12e.
+pub fn modos() -> Result<(alloc::vec::Vec<(u32, u32)>, bool), Erro> {
+    let mut lista = [0u32; 2 * 64];
+    // SEGURANÇA: `lista` é deste processo e cabe 64 pares.
+    let resposta = resultado(unsafe {
+        bruto::chamada2(chamada::MODOS_TELA, lista.as_mut_ptr() as usize, 64)
+    })?;
+    let na_hora = resposta & upaon_abi::MODOS_NA_HORA != 0;
+    let quantos = (resposta & !upaon_abi::MODOS_NA_HORA).min(64);
+    let modos = (0..quantos)
+        .map(|i| (lista[2 * i], lista[2 * i + 1]))
+        .collect();
+    Ok((modos, na_hora))
+}
+
+/// Troca a resolução na hora. Depois, pegue a tela de novo com [`abrir`].
+pub fn mudar(largura: u32, altura: u32) -> Result<(), Erro> {
+    // SEGURANÇA: só números.
+    resultado(unsafe { bruto::chamada2(chamada::MUDAR_TELA, largura as usize, altura as usize) })
+        .map(|_| ())
+}

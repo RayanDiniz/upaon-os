@@ -42,16 +42,23 @@ const MARGEM: i32 = 32;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Secao {
     Aparencia,
+    Tela,
     Acessibilidade,
     Sobre,
 }
 
-const SECOES: [Secao; 3] = [Secao::Aparencia, Secao::Acessibilidade, Secao::Sobre];
+const SECOES: [Secao; 4] = [
+    Secao::Aparencia,
+    Secao::Tela,
+    Secao::Acessibilidade,
+    Secao::Sobre,
+];
 
 impl Secao {
     fn titulo(self) -> &'static str {
         match self {
             Secao::Aparencia => "Aparência",
+            Secao::Tela => "Tela",
             Secao::Acessibilidade => "Acessibilidade",
             Secao::Sobre => "Sobre",
         }
@@ -60,6 +67,7 @@ impl Secao {
     fn nome(self) -> &'static str {
         match self {
             Secao::Aparencia => "aparencia",
+            Secao::Tela => "tela",
             Secao::Acessibilidade => "acessibilidade",
             Secao::Sobre => "sobre",
         }
@@ -71,6 +79,7 @@ enum Alvo {
     Secao(usize),
     Tema(bool),
     Escala(u32),
+    Resolucao(u32, u32),
     ReduzirMovimento,
 }
 
@@ -124,6 +133,10 @@ fn principal() -> i32 {
                         janela.pedir_escala(e);
                         continue;
                     }
+                    Some(Alvo::Resolucao(l, a)) => {
+                        janela.pedir_resolucao(l, a);
+                        continue;
+                    }
                     Some(alvo) => c.escolher(alvo, &mut janela),
                     None => continue,
                 }
@@ -168,6 +181,7 @@ impl Configuracoes {
             Alvo::Secao(i) => self.secao = i,
             Alvo::Tema(escuro) => janela.pedir_tema(escuro),
             Alvo::Escala(e) => janela.pedir_escala(e),
+            Alvo::Resolucao(l, a) => janela.pedir_resolucao(l, a),
             Alvo::ReduzirMovimento => {
                 self.reduzir_movimento = !self.reduzir_movimento;
                 janela.pedir_reduzir_movimento(self.reduzir_movimento);
@@ -218,6 +232,7 @@ impl Configuracoes {
         s.escrever(secao.titulo(), x, px(22), 24.0, Estilo::Titulo, t.texto);
         match secao {
             Secao::Aparencia => self.desenhar_aparencia(janela, x),
+            Secao::Tela => self.desenhar_tela(janela, x),
             Secao::Acessibilidade => self.desenhar_acessibilidade(janela, x),
             Secao::Sobre => desenhar_sobre(janela.superficie(), x),
         }
@@ -316,6 +331,57 @@ impl Configuracoes {
         }
     }
 
+    /// A resolução: as que a tela aceita, em botões, a de agora no
+    /// azul-maré.
+    fn desenhar_tela(&mut self, janela: &mut Janela, x: i32) {
+        let t = tema::atual();
+        let s = janela.superficie();
+        let (modos, na_hora) = libupaon::tela::modos().unwrap_or_default();
+        let agora = tema::tela();
+        s.escrever("Resolução", x, px(78), 15.0, Estilo::Titulo, t.texto);
+        let aviso = if na_hora {
+            "Pergunta se a resolução nova fica; sem resposta, volta em 15 s."
+        } else {
+            "A resolução nova vale depois de reiniciar."
+        };
+        s.escrever(aviso, x, px(102), 13.0, Estilo::Normal, t.texto_suave);
+        let espaco = self.largura - x - px(MARGEM);
+        let colunas = 3;
+        let largura = ((espaco - (colunas - 1) * px(8)) / colunas).min(px(150));
+        let altura = px(36);
+        let topo = px(136);
+        let cabem = ((self.altura - topo - px(16)) / (altura + px(8))).max(1) * colunas;
+        for (n, &(l, a)) in modos.iter().take(cabem as usize).enumerate() {
+            let n = n as i32;
+            let q = Retangulo::novo(
+                x + (n % colunas) * (largura + px(8)),
+                topo + (n / colunas) * (altura + px(8)),
+                largura,
+                altura,
+            );
+            let escolhida = (l, a) == agora;
+            let (fundo, letra) = if escolhida {
+                (t.destaque, t.sobre_destaque)
+            } else {
+                (t.controle, t.texto)
+            };
+            s.arredondado(q, px(6), fundo, false);
+            let rotulo = format!("{l} x {a}");
+            let largura_rotulo =
+                libtela::letras::medir(&rotulo, 14.0 * tema::fator(), Estilo::Normal)
+                    .map_or(0, |l| l as i32);
+            s.escrever(
+                &rotulo,
+                q.x + (q.largura - largura_rotulo) / 2,
+                q.y + px(9),
+                14.0,
+                Estilo::Normal,
+                letra,
+            );
+            self.alvos.push((Alvo::Resolucao(l, a), q));
+        }
+    }
+
     fn desenhar_acessibilidade(&mut self, janela: &mut Janela, x: i32) {
         let t = tema::atual();
         let s = janela.superficie();
@@ -376,9 +442,13 @@ impl Configuracoes {
                 Alvo::Tema(false) => "claro",
                 Alvo::Tema(true) => "escuro",
                 Alvo::Escala(e) => {
-                    lugares += &format!(" escala{e}=");
                     let (x, y) = r.centro();
-                    lugares += &format!("{x},{y}");
+                    lugares += &format!(" escala{e}={x},{y}");
+                    continue;
+                }
+                Alvo::Resolucao(l, a) => {
+                    let (x, y) = r.centro();
+                    lugares += &format!(" {l}x{a}={x},{y}");
                     continue;
                 }
                 Alvo::ReduzirMovimento => "reduzir",
