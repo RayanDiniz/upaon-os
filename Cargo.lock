@@ -864,6 +864,7 @@ version = "0.12.0"
 dependencies = [
  "font8x8",
  "libupaon",
+ "zinidtech-desenho",
 ]
 
 [[package]]
@@ -2025,6 +2026,15 @@ name = "zeroize"
 version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
+
+[[package]]
+name = "zinidtech-desenho"
+version = "0.2.0"
+source = "git+https://github.com/RayanDiniz/zinidtech-desenho?tag=v0.2.0#33220b5e6d3bc49a7897060d76791cdf5a96f8a2"
+dependencies = [
+ "libm",
+ "miniz_oxide",
+]
 
 [[package]]
 name = "zlib-rs"

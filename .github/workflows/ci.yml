@@ -26,6 +26,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Chave para baixar a zinidtech-desenho (repositório privado)
+        env:
+          DESENHO_CHAVE_SSH: ${{ secrets.DESENHO_CHAVE_SSH }}
+        run: ferramentas/chave-desenho.sh
+
       - name: Formatação e clippy
         run: cargo xtask verificar
 

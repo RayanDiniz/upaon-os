@@ -345,7 +345,7 @@ impl Terminal {
                 }
                 if celula.letra != ' ' {
                     let mut letra = [0u8; 4];
-                    sup.texto(
+                    sup.texto_mono(
                         celula.letra.encode_utf8(&mut letra),
                         esquerda,
                         topo + 2,

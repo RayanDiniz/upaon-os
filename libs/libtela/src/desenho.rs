@@ -1,10 +1,10 @@
 //! Desenho no processador: uma superfície de pontos de 32 bits no formato
 //! `0x00RRGGBB`, com retângulos, cantos arredondados e texto.
 //!
-//! O texto usa a fonte de 8x8 pontos do núcleo (crate `font8x8`), ampliada
-//! com suavização: em vez de quadrados, cada letra é amostrada entre os
-//! pontos da fonte e as bordas são misturadas com o fundo. Uma fonte de
-//! verdade, com curvas, vem depois.
+//! Desde a Etapa 12e, o texto sai com as fontes do pacote `fontes` (a
+//! Inter na interface e a JetBrains Mono no Terminal), pelo módulo
+//! [`letras`](crate::letras). Sem o pacote, volta para a fonte de 8x8
+//! pontos do núcleo (crate `font8x8`), ampliada com suavização.
 
 use font8x8::legacy::{BASIC_LEGACY, LATIN_LEGACY};
 
@@ -180,12 +180,84 @@ impl Superficie {
         }
     }
 
-    /// Escreve `texto` com o canto de cima à esquerda em (x, y), letras de
-    /// 8 x `escala` pontos.
+    /// Escreve `texto` com o canto de cima à esquerda em (x, y), na linha
+    /// de `8 × escala` pontos de altura (a medida da fonte de emergência):
+    /// com a Inter, as maiúsculas ocupam quase a linha toda.
     pub fn texto(&mut self, texto: &str, x: i32, y: i32, escala: i32, cor: u32) {
-        for (i, c) in texto.chars().enumerate() {
-            self.letra(c, x + i as i32 * 8 * escala, y, escala, cor);
+        let escrito = crate::letras::escrever_na_base(
+            self,
+            texto,
+            x as f32,
+            (y + base_da_linha(escala)) as f32,
+            tamanho_da_escala(escala),
+            crate::letras::Estilo::Normal,
+            cor,
+        );
+        if escrito.is_none() {
+            for (i, c) in texto.chars().enumerate() {
+                self.letra(c, x + i as i32 * 8 * escala, y, escala, cor);
+            }
         }
+    }
+
+    /// Escreve uma letra do Terminal na célula de `8 × escala` pontos de
+    /// largura com o canto em (x, y), com a JetBrains Mono (todas as letras
+    /// com a mesma largura).
+    pub fn texto_mono(&mut self, texto: &str, x: i32, y: i32, escala: i32, cor: u32) {
+        let tamanho = 11.0 * escala as f32;
+        let celula = 8 * escala;
+        let largura = crate::letras::medir("0", tamanho, crate::letras::Estilo::Mono);
+        let escrito = largura.and_then(|largura| {
+            let mut fim = x;
+            for (i, c) in texto.chars().enumerate() {
+                let mut letra = [0u8; 4];
+                let esquerda = x + i as i32 * celula;
+                crate::letras::escrever_na_base(
+                    self,
+                    c.encode_utf8(&mut letra),
+                    esquerda as f32 + (celula as f32 - largura) / 2.0,
+                    (y + base_da_linha(escala)) as f32,
+                    tamanho,
+                    crate::letras::Estilo::Mono,
+                    cor,
+                )?;
+                fim = esquerda + celula;
+            }
+            Some(fim)
+        });
+        if escrito.is_none() {
+            for (i, c) in texto.chars().enumerate() {
+                self.letra(c, x + i as i32 * celula, y, escala, cor);
+            }
+        }
+    }
+
+    /// Escreve com uma fonte de verdade no tamanho em pontos, com o topo da
+    /// linha em `y`. Devolve a largura escrita (zero sem as fontes: aí cai
+    /// na fonte de emergência, na escala mais perto).
+    pub fn escrever(
+        &mut self,
+        texto: &str,
+        x: i32,
+        y: i32,
+        tamanho: f32,
+        estilo: crate::letras::Estilo,
+        cor: u32,
+    ) -> i32 {
+        let alturas = crate::letras::altura_da_linha(tamanho, estilo)
+            .zip(crate::letras::altura_maiusculas(tamanho, estilo));
+        if let Some((linha, maiusculas)) = alturas {
+            let base = y as f32 + (linha + maiusculas) / 2.0;
+            let base = libm_round(base);
+            if let Some(l) =
+                crate::letras::escrever_na_base(self, texto, x as f32, base, tamanho, estilo, cor)
+            {
+                return libm_ceil(l);
+            }
+        }
+        let escala = ((tamanho / 8.5) + 0.5).max(1.0) as i32;
+        self.texto(texto, x, y, escala, cor);
+        largura_texto(texto, escala)
     }
 
     /// Escreve `texto` centrado no retângulo.
@@ -238,7 +310,35 @@ fn piso(v: f32) -> i32 {
 
 /// Largura em pontos de `texto` com a `escala` dada.
 pub fn largura_texto(texto: &str, escala: i32) -> i32 {
-    texto.chars().count() as i32 * 8 * escala
+    match crate::letras::medir(
+        texto,
+        tamanho_da_escala(escala),
+        crate::letras::Estilo::Normal,
+    ) {
+        Some(l) => libm_ceil(l),
+        None => texto.chars().count() as i32 * 8 * escala,
+    }
+}
+
+/// O tamanho da Inter que ocupa a linha de `8 × escala` pontos da fonte de
+/// emergência: as maiúsculas ficam com perto de 6 × escala.
+fn tamanho_da_escala(escala: i32) -> f32 {
+    8.5 * escala.max(1) as f32
+}
+
+/// Onde fica a linha de base dentro da linha de `8 × escala` pontos: a mesma
+/// da fonte de emergência, cujas letras ocupam as 7 primeiras linhas.
+fn base_da_linha(escala: i32) -> i32 {
+    7 * escala.max(1)
+}
+
+fn libm_ceil(v: f32) -> i32 {
+    let i = v as i32;
+    if (i as f32) < v { i + 1 } else { i }
+}
+
+fn libm_round(v: f32) -> f32 {
+    piso(v + 0.5) as f32
 }
 
 fn desenho(c: char) -> [u8; 8] {
