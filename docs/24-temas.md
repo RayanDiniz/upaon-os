@@ -1,4 +1,4 @@
-# 24. Temas, escala e o app Configurações
+# 24. Temas, escala, resolução e o app Configurações
 
 O Upaon tem dois temas, o claro (o padrão, decisão do Rayan em 30/12/2026) e o escuro, com as cores do documento do Ilhas e Trilho ([documento 21](21-ilhas-e-trilho.md)). Eles vieram na Etapa 12e, o visual do Upaon, em 30/12/2026 ([documento 6](06-etapas.md)).
 
@@ -51,5 +51,16 @@ A escala deixa o texto, os botões, a barra, as barras de título e os menus mai
 
 - **Como funciona:** o `vitral` manda a escala junto com o tema (`Mensagem::Tema`), e a `libtela` guarda a de agora (`tema::escala()`). O texto já sai no tamanho certo, e cada app passa as próprias medidas por `tema::px` (`px(40)` dá 60 a 150%). Os apps desenham no tamanho de verdade da tela, sem ampliar uma imagem pequena, então nada fica borrado, e o toque e o mouse continuam nos pontos de verdade.
 - **A troca:** em Configurações, Aparência, Tamanho. O `vitral` arruma as janelas de novo (a barra e os títulos crescem), e cada app refaz as medidas na hora. A seta do mouse dobra de tamanho a partir de 175%.
-- **Onde fica guardada:** em `/config/vitral/aparencia.toml`, com `escala = 150`. Sem escolha, o `vitral` escolhe pelo tamanho da tela: 100% até 1900 pontos de largura, 125% até 2400, 150% até 3000 e 200% acima disso. O tamanho do monitor em centímetros (o EDID), que diria a escala certa de verdade, entra com a troca de resolução.
+- **Onde fica guardada:** em `/config/vitral/aparencia.toml`, com `escala = 150`. Sem escolha, o `vitral` escolhe pelo tamanho da tela: 100% até 1900 pontos de largura, 125% até 2400, 150% até 3000 e 200% acima disso. O tamanho do monitor em centímetros (o EDID), que diria a escala certa de verdade, fica para os vários monitores.
 - **O teste:** com a calculadora e as Configurações abertas, o teste troca para 150% pelas Configurações, espera os dois apps refazerem as medidas, confere que a janela desceu com a barra de título maior e que a barra de baixo tem 60 pontos, e volta para 100%.
+
+## A resolução da tela
+
+A resolução troca em Configurações, Tela, que lista as resoluções que a placa de vídeo aceita. A de agora aparece em azul-maré.
+
+- **No virtio-gpu (QEMU), na hora:** o núcleo guarda memória para a maior resolução (2560x1600) e, na troca, cria a imagem nova da tela na mesma memória e a põe no monitor. O `vitral` pega a tela de novo, arruma as janelas no tamanho novo e pergunta "Manter esta resolução?". Com **Manter** (ou Enter), a escolha fica; com **Voltar** (ou Esc), ou se ninguém responder em 15 segundos, a tela volta para a de antes. Assim uma resolução que o monitor não mostra não deixa a pessoa sem tela.
+- **Na tela do UEFI (VirtualBox e PCs), no próximo boot:** o UEFI só troca o modo antes de sair dos serviços de boot. O gerenciador de boot lê as resoluções do GOP e passa a lista ao núcleo (`modos=` na linha de comando); a escolha fica guardada e o gerenciador põe o modo escolhido no próximo boot. As Configurações avisam "A resolução nova vale depois de reiniciar". O VMSVGA do VirtualBox, que troca na hora, fica para um driver próprio dele.
+- **Onde fica guardada:** em `/config/tela.toml`, com `resolucao = "1920x1080"`. O `vitral` e o gerenciador de boot leem o mesmo arquivo (no disco de dados, `config/tela.toml`).
+- **As chamadas novas:** `modos_tela` (48) devolve as resoluções e se a troca vale na hora, e `mudar_tela` (49), só do dono da tela e da conta root, troca a resolução.
+- **O toque e o mouse:** o serviço `entrada` conta os pontos no tamanho da tela de quando começou, e o `vitral` converte para o tamanho novo.
+- **O teste:** com a calculadora e as Configurações abertas no QEMU, o teste troca para 1024x768 e confirma com Enter, troca para 1280x800 e não responde (a tela volta sozinha para 1024x768 em 15 segundos) e troca para 1280x800 de novo, confirmando. A cada troca confere o registro do `vitral` e o tamanho da captura.

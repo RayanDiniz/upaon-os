@@ -184,6 +184,8 @@ pub enum Mensagem {
         escuro: bool,
         /// A escala da interface, em porcento (100 a 200).
         escala: u16,
+        /// A resolução da tela, para as Configurações.
+        tela: (u16, u16),
     },
     /// Um app (as Configurações) pede para mudar uma preferência do
     /// `vitral`: `chave` é [`preferencia::TEMA`] (valor 1 = escuro),
@@ -193,6 +195,12 @@ pub enum Mensagem {
         id: u32,
         chave: u8,
         valor: u8,
+    },
+    /// As Configurações pedem outra resolução da tela (Etapa 12e).
+    PedirResolucao {
+        id: u32,
+        largura: u32,
+        altura: u32,
     },
     /// Um pedaço do texto da área de transferência, para o app que pediu.
     Colado {
@@ -424,10 +432,26 @@ impl Mensagem {
                 b[4..8].copy_from_slice(&id.to_le_bytes());
                 b[12..12 + AVISO_MAXIMO].copy_from_slice(&bytes);
             }
-            Mensagem::Tema { escuro, escala } => {
+            Mensagem::Tema {
+                escuro,
+                escala,
+                tela,
+            } => {
                 b[0] = 31;
                 b[1] = escuro as u8;
                 b[2..4].copy_from_slice(&escala.to_le_bytes());
+                b[4..6].copy_from_slice(&tela.0.to_le_bytes());
+                b[6..8].copy_from_slice(&tela.1.to_le_bytes());
+            }
+            Mensagem::PedirResolucao {
+                id,
+                largura,
+                altura,
+            } => {
+                b[0] = 33;
+                b[4..8].copy_from_slice(&id.to_le_bytes());
+                b[8..12].copy_from_slice(&largura.to_le_bytes());
+                b[12..16].copy_from_slice(&altura.to_le_bytes());
             }
             Mensagem::Preferencia { id, chave, valor } => {
                 b[0] = 32;
@@ -559,6 +583,15 @@ impl Mensagem {
                     0 => 100,
                     e => e,
                 },
+                tela: (
+                    u16::from_le_bytes([b[4], b[5]]),
+                    u16::from_le_bytes([b[6], b[7]]),
+                ),
+            },
+            33 => Mensagem::PedirResolucao {
+                id: palavra(b, 4),
+                largura: palavra(b, 8),
+                altura: palavra(b, 12),
             },
             32 => Mensagem::Preferencia {
                 id: palavra(b, 4),

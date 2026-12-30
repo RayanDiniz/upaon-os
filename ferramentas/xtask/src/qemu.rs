@@ -1350,6 +1350,76 @@ fn testar_configuracoes(
                 format!("a barra não ficou com {barra} pontos na escala {escala}%: {e}")
             })?;
     }
+    // A resolução, na seção Tela: 1024x768 com Enter na pergunta fica;
+    // 1280x800 sem resposta volta sozinha em 15 s; 1280x800 de novo, com
+    // Enter, fica.
+    let (x, y) = aparencia.lugar("tela")?;
+    let item_tela = (x - aparencia.origem.0, y - aparencia.origem.1);
+    qmp.tocar(x, y, largura, altura)?;
+    let mut tela_atual = (largura, altura);
+    let mut secao = tela(sessao, "tela;")?;
+    for (pedida, confirma) in [
+        ((1024, 768), true),
+        ((1280, 800), false),
+        ((1280, 800), true),
+    ] {
+        let (x, y) = secao.lugar(&format!("{}x{}", pedida.0, pedida.1))?;
+        qmp.tocar(x, y, tela_atual.0, tela_atual.1)?;
+        sessao.esperar_do_vitral("a tela nova", limite, |l| {
+            l == format!("vitral: tela {}x{}", pedida.0, pedida.1)
+        })?;
+        sessao.esperar_do_vitral("a pergunta da resolução", limite, |l| {
+            l.starts_with(&format!(
+                "vitral: confirmar a resolução {}x{}",
+                pedida.0, pedida.1
+            ))
+        })?;
+        let antes = tela_atual;
+        if confirma {
+            std::thread::sleep(Duration::from_millis(300));
+            qmp.tecla("ret")?;
+            sessao.esperar_do_vitral("a resolução mantida", limite, |l| {
+                l == format!("vitral: resolução {}x{} mantida", pedida.0, pedida.1)
+            })?;
+            tela_atual = pedida;
+        } else {
+            sessao.esperar_do_vitral("a volta sozinha", Duration::from_secs(30), |l| {
+                l == "vitral: ninguém confirmou a resolução"
+            })?;
+            sessao.esperar_do_vitral("a tela de antes", limite, |l| {
+                l == format!("vitral: tela {}x{}", antes.0, antes.1)
+            })?;
+        }
+        // O último lugar das Configurações (a janela muda com a tela); um
+        // toque na seção Tela faz o app se desenhar de novo e dizer onde
+        // ficou cada resolução.
+        let mut origem = None;
+        while let Ok((nx, ny, _, _)) =
+            janela_do_vitral(sessao, "configuracoes", "em", Duration::from_millis(1500))
+        {
+            origem = Some((nx, ny));
+        }
+        let origem = origem.ok_or("as Configurações não mudaram de lugar com a tela nova")?;
+        qmp.tocar(
+            origem.0 + item_tela.0,
+            origem.1 + item_tela.1,
+            tela_atual.0,
+            tela_atual.1,
+        )?;
+        let linha = sessao.esperar_linha("as Configurações na tela nova", limite, |l| {
+            l.starts_with("configuracoes: tela tela;")
+        })?;
+        secao = TelaDoInstalador { linha, origem };
+        std::thread::sleep(Duration::from_millis(500));
+        let c = qmp.captura(&caminhos::saida().join("captura.ppm"))?;
+        if (c.largura as i32, c.altura as i32) != tela_atual {
+            return Err(format!(
+                "a captura tem {}x{} e a tela devia ter {}x{}",
+                c.largura, c.altura, tela_atual.0, tela_atual.1
+            ));
+        }
+    }
+    let aparencia = secao;
     // O "Reduzir movimento" ficou ligado pela busca: a Acessibilidade mostra
     // ligado, e um toque desliga.
     let (x, y) = aparencia.lugar("acessibilidade")?;

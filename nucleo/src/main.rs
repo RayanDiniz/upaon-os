@@ -183,6 +183,22 @@ extern "C" fn inicio() -> ! {
         },
         tela.as_slice(),
     );
+    // As resoluções da tela do firmware, que o gerenciador de boot manda
+    // na linha de comando (`modos=1280x800,1920x1080`): a troca vale no
+    // próximo boot (Etapa 12e). Só depois da memória, que a lista usa.
+    if let Some(quadro) = QUADRO.get_response().and_then(|q| q.framebuffers().next()) {
+        let mut modos = alloc::vec![(quadro.width() as u32, quadro.height() as u32)];
+        if let Some(lista) = linha_de_comando()
+            .split_whitespace()
+            .find_map(|p| p.strip_prefix("modos="))
+        {
+            modos.extend(lista.split(',').filter_map(|m| {
+                let (l, a) = m.split_once('x')?;
+                Some((l.parse().ok()?, a.parse().ok()?))
+            }));
+        }
+        tela::definir_modos(modos, false);
+    }
     // KASLR: o Limine sorteia onde o núcleo fica a cada boot.
     logln!(
         "Núcleo em {:#x} (endereço sorteado a cada boot)",

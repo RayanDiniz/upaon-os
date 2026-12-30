@@ -100,9 +100,15 @@ impl Janela {
         let mut leitor = Leitor::novo(descritor::ENTRADA);
         // O tema vem antes da janela, para o primeiro desenho já sair certo.
         let mut primeira = leitor.proxima();
-        while let Some(Mensagem::Tema { escuro, escala }) = primeira {
+        while let Some(Mensagem::Tema {
+            escuro,
+            escala,
+            tela,
+        }) = primeira
+        {
             crate::tema::mudar(escuro);
             crate::tema::mudar_escala(escala as u32);
+            crate::tema::mudar_tela(tela.0 as u32, tela.1 as u32);
             primeira = leitor.proxima();
         }
         let Some(Mensagem::Janela {
@@ -262,6 +268,16 @@ impl Janela {
         .enviar(descritor::SAIDA);
     }
 
+    /// Pede ao `vitral` outra resolução da tela (as Configurações usam).
+    pub fn pedir_resolucao(&self, largura: u32, altura: u32) {
+        let _ = Mensagem::PedirResolucao {
+            id: self.id,
+            largura,
+            altura,
+        }
+        .enviar(descritor::SAIDA);
+    }
+
     /// Pede ao `vitral` para ligar ou desligar o "Reduzir movimento".
     pub fn pedir_reduzir_movimento(&self, ligado: bool) {
         let _ = Mensagem::Preferencia {
@@ -294,8 +310,13 @@ impl Janela {
                     });
                 }
                 Mensagem::Fechar => return Some(Evento::Fechar),
-                Mensagem::Tema { escuro, escala } => {
-                    let mudou = crate::tema::mudar(escuro);
+                Mensagem::Tema {
+                    escuro,
+                    escala,
+                    tela,
+                } => {
+                    let mudou = crate::tema::mudar(escuro)
+                        | crate::tema::mudar_tela(tela.0 as u32, tela.1 as u32);
                     if crate::tema::mudar_escala(escala as u32) | mudou {
                         return Some(Evento::Tema);
                     }
