@@ -1304,10 +1304,12 @@ fn testar_configuracoes(
     let acessibilidade = tela(sessao, "acessibilidade (reduzir ligado);")?;
     let (x, y) = acessibilidade.lugar("reduzir")?;
     qmp.tocar(x, y, largura, altura)?;
+    // O app redesenha antes ou depois do vitral escrever a troca: espera a
+    // tela primeiro, porque as linhas do vitral ficam guardadas.
+    tela(sessao, "acessibilidade (reduzir desligado);")?;
     sessao.esperar_do_vitral("o reduzir movimento desligado", limite, |l| {
         l == "vitral: reduzir movimento desligado"
     })?;
-    tela(sessao, "acessibilidade (reduzir desligado);")?;
     qmp.atalho(&["alt", "f4"])?;
     sessao.esperar("vitral: configuracoes saiu", limite)?;
     Ok(())
