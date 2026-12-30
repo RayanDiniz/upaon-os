@@ -1,0 +1,8 @@
+# Receita do pacote fontes: como o cargo xtask empacotar monta o .upa.
+# Um pacote só de dados: os arquivos de pacotes/fontes vão para dados/fontes.
+nome = "fontes"
+versao = "1.0.0"
+descricao = "Fontes do sistema: Inter, Noto Sans e JetBrains Mono (licença OFL)"
+essencial = true
+pasta = "pacotes/fontes"
+destino = "dados/fontes"

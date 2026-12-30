@@ -1,10 +1,16 @@
 # 22. Fontes
 
-Hoje o Upaon tem uma fonte só, a `font8x8`, de 8 por 8 pontos e de domínio público. Ela vive dentro do núcleo, do `arranque` e da `libtela`, e na tela é só ampliada. Este documento diz como o Upaon passa a ter fontes de verdade, com curvas, decidido pelo Rayan em 26/12/2026.
+Até a Etapa 12e, o Upaon tinha uma fonte só, a `font8x8`, de 8 por 8 pontos e de domínio público, ampliada na tela. Este documento diz como o Upaon passou a ter fontes de verdade, com curvas, decidido pelo Rayan em 26/12/2026 e feito em 30/12/2026.
 
 ## O pacote de fontes
 
 As fontes chegam num pacote `.upa` próprio, o `fontes`, junto com o texto TrueType da `zinidtech-desenho` 0.2, na Etapa 12e, o visual do Upaon ([documento 6](06-etapas.md)). Os arquivos ficam em `/sistema/atual/dados/fontes/`, e a `libtela` desenha o texto com eles.
+
+- **O pacote:** a receita `pacotes/receitas/fontes.toml` é a primeira só de dados: em vez de um programa, ela leva todos os arquivos de `pacotes/fontes/` para `dados/fontes/`. A imagem também leva os mesmos arquivos em `/sistema/atual/dados/fontes/`, para a sessão de teste e o instalador terem as fontes antes de instalar. Os arquivos, as versões, de onde vieram e o SHA-256 de cada um estão em `pacotes/fontes/LEIA.md`.
+- **O que entra:** Inter Regular e SemiBold, Noto Sans Regular e JetBrains Mono Regular, uns 1,5 MiB. As fontes CJK da Noto ficam para depois, porque são OpenType com contornos CFF, que a `zinidtech-desenho` ainda não lê.
+- **Na `libtela`:** o módulo `letras` lê cada fonte na primeira vez que um programa escreve com ela e guarda as letras já desenhadas por tamanho. `Superficie::texto` continua com a mesma conta de antes (a linha de `8 × escala` pontos), agora com a Inter; `texto_mono` escreve o Terminal com a JetBrains Mono; e `escrever` escreve em qualquer tamanho e estilo (normal, título ou mono). A Noto Sans entra sozinha para as letras que a Inter não tem.
+- **Sem o pacote:** se as fontes não estiverem lá (um disco antigo, um arquivo estragado), o texto volta para a `font8x8`, e o `vitral` avisa no registro.
+- **A biblioteca:** a `zinidtech-desenho` é um repositório privado, presa na tag `v0.2.0`. O CI baixa com uma chave só de leitura (uma "deploy key" no repositório dela, com a outra metade no segredo `DESENHO_CHAVE_SSH` do `upaon-os`), preparada por `ferramentas/chave-desenho.sh`. Para compilar no seu computador, o git precisa ter acesso a ela (`.cargo/config.toml` manda o Cargo usar o git do sistema).
 
 | Uso | Fonte | Licença |
 |---|---|---|

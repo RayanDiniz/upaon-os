@@ -1166,6 +1166,10 @@ fn entrar_na_area_de_trabalho(
     // Num disco novo, o upa instala o sistema antes de o farol abrir a
     // área de trabalho.
     let tela = tamanho_da_tela(sessao, Duration::from_secs(240))?;
+    // A Etapa 12e: o texto sai com a Inter do pacote fontes.
+    sessao.esperar_do_vitral("a fonte da interface", limite, |l| {
+        l == "vitral: fonte da interface: Inter Regular"
+    })?;
     TelaDeEntrada::esperar(sessao, limite)?;
     std::thread::sleep(Duration::from_millis(300));
     qmp.digitar(USUARIO)?;

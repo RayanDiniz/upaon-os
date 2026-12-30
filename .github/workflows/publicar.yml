@@ -54,6 +54,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: steps.chaves.outputs.pronto == 'sim'
 
+      - name: Chave para baixar a zinidtech-desenho (repositório privado)
+        if: steps.chaves.outputs.pronto == 'sim'
+        env:
+          DESENHO_CHAVE_SSH: ${{ secrets.DESENHO_CHAVE_SSH }}
+        run: ferramentas/chave-desenho.sh
+
       - name: Montar o repositório e as imagens
         if: steps.chaves.outputs.pronto == 'sim'
         env:

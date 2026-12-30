@@ -140,7 +140,12 @@ struct Receita {
     versao: Versao,
     descricao: String,
     essencial: bool,
-    programa: String,
+    /// O programa de `sistema/<programa>` que vai para `bin/`. Uma receita
+    /// só de dados (como a das fontes) não tem programa, e tem `dados`.
+    programa: Option<String>,
+    /// Uma pasta deste repositório cujos arquivos vão, todos, para uma
+    /// pasta do pacote: `(pasta = "pacotes/fontes", destino = "dados/fontes")`.
+    dados: Option<(String, String)>,
     comandos_do_base: bool,
     adulterado: bool,
     /// Só no repositório do teste da volta sozinha: o núcleo trava na
@@ -178,11 +183,28 @@ fn ler_receita(caminho: &Path) -> Result<Receita, String> {
             outro => return Err(erro(format!("seção desconhecida: [{outro}]"))),
         }
     }
+    let programa = raiz.texto("programa").map(String::from);
+    let dados = match (raiz.texto("pasta"), raiz.texto("destino")) {
+        (Some(p), Some(d)) => Some((String::from(p), String::from(d))),
+        (None, None) => None,
+        _ => return Err(erro("pasta e destino vêm juntos".into())),
+    };
+    if programa.is_some() == dados.is_some() {
+        return Err(erro(
+            "a receita tem um programa ou uma pasta de dados (e não os dois)".into(),
+        ));
+    }
+    if let Some((_, destino)) = &dados
+        && (destino.starts_with('/') || destino.split('/').any(|p| p.is_empty() || p == ".."))
+    {
+        return Err(erro(format!("destino inválido: {destino}")));
+    }
     Ok(Receita {
         versao: Versao::ler(&campo("versao")?).ok_or_else(|| erro("versão inválida".into()))?,
         descricao: campo("descricao")?,
         essencial: logico("essencial"),
-        programa: campo("programa")?,
+        programa,
+        dados,
         comandos_do_base: logico("comandos_do_base"),
         adulterado: logico("adulterado"),
         quebrado: false,
@@ -205,14 +227,51 @@ fn receitas() -> Result<Vec<Receita>, String> {
         .map(|c| ler_receita(c))
         .collect::<Result<_, _>>()?;
     for r in &lidas {
-        if r.programa != "nucleo" && !programas::PROGRAMAS.contains(&r.programa.as_str()) {
+        if let Some(programa) = &r.programa
+            && programa != "nucleo"
+            && !programas::PROGRAMAS.contains(&programa.as_str())
+        {
             return Err(format!(
-                "a receita {} usa o programa {}, que o xtask não compila",
-                r.nome, r.programa
+                "a receita {} usa o programa {programa}, que o xtask não compila",
+                r.nome
             ));
         }
     }
     Ok(lidas)
+}
+
+/// Os arquivos de uma pasta de dados, em ordem: `(destino/nome, bytes)`.
+fn arquivos_da_pasta(pasta: &str, destino: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let caminho = caminhos::raiz().join(pasta);
+    let mut nomes: Vec<String> = fs::read_dir(&caminho)
+        .map_err(|e| format!("lendo {}: {e}", caminho.display()))?
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| !n.starts_with('.') && n != "LEIA.md")
+        .collect();
+    nomes.sort();
+    nomes
+        .into_iter()
+        .map(|nome| {
+            let dados =
+                fs::read(caminho.join(&nome)).map_err(|e| format!("lendo {pasta}/{nome}: {e}"))?;
+            Ok((format!("{destino}/{nome}"), dados))
+        })
+        .collect()
+}
+
+/// Os arquivos das receitas só de dados (as fontes), com o caminho dentro
+/// do sistema (`dados/fontes/Inter-Regular.ttf`). A imagem também os leva,
+/// para a sessão de teste ter as fontes antes de instalar.
+pub fn arquivos_de_dados() -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut todos = Vec::new();
+    for r in receitas()? {
+        if let Some((pasta, destino)) = &r.dados {
+            todos.extend(arquivos_da_pasta(pasta, destino)?);
+        }
+    }
+    Ok(todos)
 }
 
 /// O manifesto e os arquivos de uma receita.
@@ -226,8 +285,24 @@ fn montar(receita: &Receita, arq: Arq, programas_compilados: &Path) -> Result<Ve
         dependencias: receita.dependencias.clone(),
         arquivos,
     };
+    // Uma receita só de dados leva os arquivos da pasta.
+    if let Some((pasta, destino)) = &receita.dados {
+        let arquivos = arquivos_da_pasta(pasta, destino)?;
+        let lista = arquivos
+            .iter()
+            .map(|(caminho, _)| Arquivo {
+                caminho: caminho.clone(),
+                conteudo: Conteudo::Dados {
+                    sha256: String::new(),
+                    modo: 0o644,
+                },
+            })
+            .collect();
+        return libupa::pacote::montar(&manifesto(lista), &arquivos);
+    }
+    let programa = receita.programa.as_deref().unwrap_or_default();
     // O pacote do núcleo leva os arquivos de boot (ver `arquivos_de_boot`).
-    if receita.programa == "nucleo" {
+    if programa == "nucleo" {
         let mut boot = arquivos_de_boot(arq, programas_compilados)?;
         if receita.quebrado {
             quebrar_nucleo(arq, &mut boot)?;
@@ -244,14 +319,14 @@ fn montar(receita: &Receita, arq: Arq, programas_compilados: &Path) -> Result<Ve
             .collect();
         return libupa::pacote::montar(&manifesto(lista), &boot);
     }
-    let caminho = programas_compilados.join(&receita.programa);
+    let caminho = programas_compilados.join(programa);
     let dados = fs::read(&caminho).map_err(|e| format!("lendo {}: {e}", caminho.display()))?;
-    let principal = format!("bin/{}", receita.programa);
+    let principal = format!("bin/{programa}");
     let mut arquivos = vec![Arquivo {
         caminho: principal.clone(),
         conteudo: Conteudo::Dados {
             sha256: String::new(),
-            modo: programas::modo_do_programa(&receita.programa),
+            modo: programas::modo_do_programa(programa),
         },
     }];
     if receita.comandos_do_base {
@@ -487,8 +562,30 @@ mod testes {
                 continue;
             }
             assert!(
-                lidas.iter().any(|r| r.programa == *programa && r.essencial),
+                lidas
+                    .iter()
+                    .any(|r| r.programa.as_deref() == Some(*programa) && r.essencial),
                 "falta o pacote de {programa}"
+            );
+        }
+        // As fontes vêm num pacote só de dados, com a licença de cada uma.
+        let fontes = lidas.iter().find(|r| r.nome == "fontes").unwrap();
+        assert!(fontes.essencial && fontes.programa.is_none());
+        let arquivos = arquivos_de_dados().unwrap();
+        for nome in [
+            "Inter-Regular.ttf",
+            "Inter-SemiBold.ttf",
+            "NotoSans-Regular.ttf",
+            "JetBrainsMono-Regular.ttf",
+            "LICENCA-Inter.txt",
+            "LICENCA-Noto.txt",
+            "LICENCA-JetBrainsMono.txt",
+        ] {
+            assert!(
+                arquivos
+                    .iter()
+                    .any(|(c, _)| c == &format!("dados/fontes/{nome}")),
+                "falta {nome}"
             );
         }
     }

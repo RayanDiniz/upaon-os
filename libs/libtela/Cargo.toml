@@ -12,3 +12,7 @@ bench = false
 [dependencies]
 libupaon = { path = "../libupaon" }
 font8x8 = { version = "0.3.1", default-features = false }
+# Texto com as fontes do pacote `fontes`, gradientes e sombras. A versão fica
+# presa na tag; o repositório é privado, e o CI baixa com a chave só de
+# leitura (segredo DESENHO_CHAVE_SSH).
+zinidtech-desenho = { git = "https://github.com/RayanDiniz/zinidtech-desenho", tag = "v0.2.0" }

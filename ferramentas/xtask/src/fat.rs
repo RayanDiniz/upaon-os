@@ -9,11 +9,28 @@ use fatfs::{FatType, FileSystem, FormatVolumeOptions, FsOptions};
 /// Monta uma imagem FAT com os `arquivos` (caminho com `/`, conteúdo).
 pub fn criar(arquivos: &[(&str, Vec<u8>)]) -> Result<Vec<u8>, String> {
     let total: usize = arquivos.iter().map(|(_, d)| d.len()).sum();
-    // Folga para as tabelas e as pastas; no mínimo 16 MiB (FAT16). A
-    // partição tem que ficar abaixo de 32 MiB para o CD (ver
-    // `imagem::MAXIMO_EL_TORITO`), então a folga é pequena.
-    let mib = (total * 9 / 8 / (1024 * 1024) + 3).max(16);
-    let mut imagem = Cursor::new(vec![0u8; mib * 1024 * 1024]);
+    // O tamanho começa justo (os arquivos, 1/32 de folga para as tabelas e
+    // o último pedaço de cada arquivo, e 1 MiB), no mínimo 16 MiB (FAT16), e
+    // cresce de 1 MiB se não couber. A partição tem que ficar abaixo de
+    // 32 MiB para o CD (ver `imagem::MAXIMO_EL_TORITO`): o último tamanho
+    // tentado é esse máximo, em setores de 512 bytes.
+    let maximo = crate::imagem::MAXIMO_EL_TORITO;
+    let mib = 1024 * 1024;
+    let mut tamanho = (total + total / 32 + mib)
+        .next_multiple_of(mib)
+        .max(16 * mib);
+    loop {
+        let tentativa = tamanho.min(maximo);
+        match criar_com(arquivos, tentativa) {
+            Ok(imagem) => return Ok(imagem),
+            Err(_) if tentativa < maximo => tamanho = tentativa + mib,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn criar_com(arquivos: &[(&str, Vec<u8>)], bytes: usize) -> Result<Vec<u8>, String> {
+    let mut imagem = Cursor::new(vec![0u8; bytes]);
     fatfs::format_volume(
         &mut imagem,
         FormatVolumeOptions::new()

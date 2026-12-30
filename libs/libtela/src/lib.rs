@@ -7,6 +7,8 @@
 //! - `janela`: o app pede a janela ao `vitral`, desenha nela e recebe o
 //!   toque e as teclas.
 //! - `botao`: um botão com rótulo, foco e toque.
+//! - `letras`: as fontes do pacote `fontes` (Inter, Noto Sans, JetBrains
+//!   Mono), desenhadas pela `zinidtech-desenho`.
 //!
 //! Tudo é desenhado no processador. A GPU entra na Etapa 19.
 
@@ -20,6 +22,7 @@ extern crate alloc;
 pub mod botao;
 pub mod desenho;
 pub mod janela;
+pub mod letras;
 pub mod protocolo;
 
 pub use botao::Botao;

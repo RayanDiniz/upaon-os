@@ -115,6 +115,15 @@ pub fn gerar_initrd(arq: Arq, release: bool) -> Result<PathBuf, String> {
     }
     let raiz = caminhos::raiz().join("imagem").join("raiz");
     juntar_raiz(&raiz, &raiz, &mut arquivos)?;
+    // Os pacotes só de dados (as fontes) também vão na imagem, em
+    // `/sistema/atual/dados`, para a sessão de teste e o instalador.
+    for (caminho, dados) in crate::pacotes::arquivos_de_dados()? {
+        arquivos.push(Entrada::Arquivo(
+            format!("raiz/sistema/atual/{caminho}"),
+            dados,
+            0o644,
+        ));
+    }
     // Só a imagem de desenvolvimento confia na autoridade do teste do HTTPS.
     if !release && let Some(ac) = crate::certificados::autoridade_de_teste()? {
         arquivos.push(Entrada::Arquivo(

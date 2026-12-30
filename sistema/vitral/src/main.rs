@@ -545,6 +545,10 @@ fn principal() -> i32 {
         }
     };
     eimprimirln!("vitral: tela {}x{}", info.largura, info.altura);
+    match libtela::letras::fonte_da_interface() {
+        Some(fonte) => eimprimirln!("vitral: fonte da interface: {fonte}"),
+        None => eimprimirln!("vitral: sem o pacote de fontes; texto com a fonte de emergência"),
+    }
     // SEGURANÇA: o núcleo mapeou a tela inteira (passo x altura bytes) só
     // para este processo.
     let tela = unsafe {
@@ -1341,7 +1345,8 @@ impl Vitral {
         vista.arredondado(desloca(inicio), 6, self.nativa(fundo_inicio), false);
         let branco = self.nativa(cor::BRANCO);
         vista.texto("Upaon", inicio.x + 12 + ox, inicio.y + 8 + oy, 2, branco);
-        let ponto = Retangulo::novo(inicio.x + 12 + 82, inicio.y + 8 + 12, 4, 4);
+        let fim = inicio.x + 12 + largura_texto("Upaon", 2);
+        let ponto = Retangulo::novo(fim + 3, inicio.y + 8 + 10, 4, 4);
         vista.preencher(desloca(ponto), self.nativa(cor::VERMELHO));
         // As ilhas: o número de cada uma, a de agora na cor dela, e o "+".
         for (i, botao) in self.botoes_das_ilhas() {
