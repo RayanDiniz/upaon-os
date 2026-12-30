@@ -13,3 +13,9 @@ nome = "Calculadora"
 programa = "calculadora"
 largura = 440
 altura = 640
+
+[[app]]
+nome = "Configurações"
+programa = "configuracoes"
+largura = 760
+altura = 480

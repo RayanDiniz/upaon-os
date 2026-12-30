@@ -75,4 +75,5 @@ Três níveis de qualidade, que o compositor escolhe sozinho quando quadros atra
 | Notificações | Um canal novo entre os apps e o `vitral` |
 | Arrastar entre ilhas, copiar e colar | Área de transferência e protocolo de arrastar nas mensagens |
 | Texto TrueType, cantos e sombras suavizados | A `zinidtech-desenho` 0.2 e o pacote `fontes` ([documento 22](22-fontes.md)) |
+| Temas claro e escuro, transparência simples | O módulo `tema` da `libtela` e a mensagem `Tema` ([documento 24](24-temas.md)) |
 | Escala suave, desfoque e 120 Hz | A GPU, na Etapa 19 |

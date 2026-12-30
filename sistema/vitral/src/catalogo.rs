@@ -11,7 +11,7 @@
 //! `largura` e `altura` são o tamanho da janela quando o app abre (sem a
 //! barra de título). `flutuante = true` abre o app na camada flutuante, por
 //! cima do trilho, presa à janela em foco (Etapa 12b). Sem o arquivo, o menu
-//! tem a calculadora e o terminal.
+//! tem a calculadora, o terminal e as configurações.
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -50,6 +50,7 @@ pub fn ler() -> Vec<Entrada> {
         return alloc::vec![
             Entrada::nova("Calculadora", "calculadora", 440, 640),
             Entrada::nova("Terminal", "terminal", 720, 440),
+            Entrada::nova("Configurações", "configuracoes", 760, 480),
         ];
     }
     lidos

@@ -32,6 +32,7 @@ members = [
     "sistema/som",
     "apps/calculadora",
     "apps/terminal",
+    "apps/configuracoes",
     "ferramentas/xtask",
     "ferramentas/ponte",
     "ferramentas/upa-assinar",
@@ -77,4 +78,7 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.calculadora]
+opt-level = 3
+
+[profile.dev.package.configuracoes]
 opt-level = 3

@@ -38,6 +38,7 @@ pub const PROGRAMAS: &[&str] = &[
     "entrada",
     "calculadora",
     "terminal",
+    "configuracoes",
     "instalar",
     "instalador",
     "som",

@@ -7,15 +7,31 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-pub const COR_PADRAO: u32 = 0xd4d4d8;
+/// A cor de uma célula guarda qual cor é, não o tom: o tom vem do tema na
+/// hora de desenhar ([`tom`]), e trocar de tema troca as letras que já estão
+/// na tela. 0 a 7 são as cores de 30 a 37 e 8 a 15 as de 90 a 97.
+pub const COR_PADRAO: u32 = 16;
 
-/// As cores de 30 a 37 (e de 90 a 97, as claras).
-const CORES: [u32; 8] = [
-    0x3f3f46, 0xe32636, 0x4ade80, 0xfacc15, 0x60a5fa, 0xc084fc, 0x22d3ee, 0xd4d4d8,
+/// As cores de 30 a 37 e de 90 a 97 no tema escuro.
+const CORES_NO_ESCURO: [u32; 16] = [
+    0x3f3f46, 0xe32636, 0x4ade80, 0xfacc15, 0x60a5fa, 0xc084fc, 0x22d3ee, 0xd4d4d8, 0x71717a,
+    0xf87171, 0x86efac, 0xfde047, 0x93c5fd, 0xd8b4fe, 0x67e8f9, 0xffffff,
 ];
-const CORES_CLARAS: [u32; 8] = [
-    0x71717a, 0xf87171, 0x86efac, 0xfde047, 0x93c5fd, 0xd8b4fe, 0x67e8f9, 0xffffff,
+/// As mesmas no tema claro, mais escuras para ler bem no fundo branco.
+const CORES_NO_CLARO: [u32; 16] = [
+    0x3f3f46, 0xc4202f, 0x15803d, 0xa16207, 0x1d4ed8, 0x7e22ce, 0x0e7490, 0x52525b, 0x71717a,
+    0xdc2626, 0x16a34a, 0xca8a04, 0x2563eb, 0x9333ea, 0x0891b2, 0x18181b,
 ];
+
+/// O tom de uma cor de célula no tema atual.
+pub fn tom(cor: u32) -> u32 {
+    let t = libtela::tema::atual();
+    match cor {
+        0..=15 if t.escuro => CORES_NO_ESCURO[cor as usize],
+        0..=15 => CORES_NO_CLARO[cor as usize],
+        _ => t.texto,
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Celula {
@@ -242,8 +258,8 @@ impl Grade {
                 for &n in &numeros {
                     self.cor = match n {
                         0 | 39 => COR_PADRAO,
-                        30..=37 => CORES[n - 30],
-                        90..=97 => CORES_CLARAS[n - 90],
+                        30..=37 => (n - 30) as u32,
+                        90..=97 => (n - 90 + 8) as u32,
                         _ => self.cor,
                     };
                 }

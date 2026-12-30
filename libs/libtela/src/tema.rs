@@ -1,0 +1,131 @@
+//! Os temas claro e escuro (Etapa 12e), com as cores do documento do Ilhas
+//! e Trilho ([documento 21](../../../docs/21-ilhas-e-trilho.md)): o
+//! azul-maré como a única cor de destaque, e, no escuro, a elevação
+//! mostrada pelo fundo mais claro, sem preto nem branco puros.
+//!
+//! O `vitral` escolhe o tema e avisa os apps (`Mensagem::Tema`); a `Janela`
+//! troca o tema atual na hora e o app recebe `Evento::Tema` para desenhar
+//! tudo de novo. As cores próprias de um app (o vermelho da calculadora,
+//! por exemplo) continuam com ele: o tema cuida das superfícies, do texto e
+//! do foco.
+
+use core::sync::atomic::{AtomicBool, Ordering};
+
+/// As cores de um tema, todas `0x00RRGGBB`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tema {
+    pub escuro: bool,
+    /// O fundo da tela, num degradê do topo para a base.
+    pub fundo_topo: u32,
+    pub fundo_base: u32,
+    /// A superfície das janelas.
+    pub superficie: u32,
+    /// Um nível acima da janela: painéis, menus, notificações.
+    pub elevada: u32,
+    /// Botões e teclas.
+    pub controle: u32,
+    /// Um controle em destaque leve (uma tecla de operação, um item
+    /// escolhido num menu).
+    pub controle_forte: u32,
+    /// O fundo dos campos de texto.
+    pub campo: u32,
+    pub texto: u32,
+    pub texto_suave: u32,
+    /// Texto de algo desligado ou minimizado.
+    pub texto_apagado: u32,
+    pub borda: u32,
+    pub borda_foco: u32,
+    /// O azul-maré: foco, seleção e botão principal.
+    pub destaque: u32,
+    /// O texto em cima do destaque.
+    pub sobre_destaque: u32,
+    /// O vermelho da marca ZinidTech (o ponto do "Upaon.").
+    pub marca: u32,
+    /// Erros e o botão de fechar.
+    pub perigo: u32,
+    pub perigo_fundo: u32,
+    /// A barra de baixo, com a opacidade (0 a 255): o que está atrás
+    /// aparece um pouco.
+    pub barra: u32,
+    pub barra_opacidade: u32,
+    /// A barra de título de uma janela fora de foco e em foco.
+    pub titulo: u32,
+    pub titulo_foco: u32,
+    /// Opacidade dos menus, da busca e das notificações (0 a 255).
+    pub flutuante_opacidade: u32,
+}
+
+/// O tema escuro.
+pub const ESCURO: Tema = Tema {
+    escuro: true,
+    fundo_topo: 0x191c21,
+    fundo_base: 0x101216,
+    superficie: 0x1e2126,
+    elevada: 0x262a30,
+    controle: 0x2b2f36,
+    controle_forte: 0x353a42,
+    campo: 0x15171b,
+    texto: 0xe4e7eb,
+    texto_suave: 0x9aa2ad,
+    texto_apagado: 0x6b727c,
+    borda: 0x2e333a,
+    borda_foco: 0x454b55,
+    destaque: 0x5a9bf0,
+    sobre_destaque: 0x0f1722,
+    marca: 0xe32636,
+    perigo: 0xf07a84,
+    perigo_fundo: 0x3e2228,
+    barra: 0x111317,
+    barra_opacidade: 222,
+    titulo: 0x1b1e23,
+    titulo_foco: 0x2a2e35,
+    flutuante_opacidade: 236,
+};
+
+/// O tema claro, o padrão (decisão do Rayan em 30/12/2026).
+pub const CLARO: Tema = Tema {
+    escuro: false,
+    fundo_topo: 0xf3f5f7,
+    fundo_base: 0xe6e9ed,
+    superficie: 0xfafbfc,
+    elevada: 0xffffff,
+    controle: 0xedeff2,
+    controle_forte: 0xe1e5ea,
+    campo: 0xffffff,
+    texto: 0x1a1d22,
+    texto_suave: 0x5b626c,
+    texto_apagado: 0x9aa0a8,
+    borda: 0xd8dce1,
+    borda_foco: 0xb3bac3,
+    destaque: 0x2566c8,
+    sobre_destaque: 0xffffff,
+    marca: 0xe32636,
+    perigo: 0xc62835,
+    perigo_fundo: 0xf9dadd,
+    barra: 0xf5f6f8,
+    barra_opacidade: 214,
+    titulo: 0xf1f3f5,
+    titulo_foco: 0xe6e9ed,
+    flutuante_opacidade: 232,
+};
+
+static ESCURO_EM_USO: AtomicBool = AtomicBool::new(false);
+
+/// O tema em uso neste programa.
+pub fn atual() -> &'static Tema {
+    if ESCURO_EM_USO.load(Ordering::Relaxed) {
+        &ESCURO
+    } else {
+        &CLARO
+    }
+}
+
+/// Troca o tema deste programa. Devolve se mudou.
+pub fn mudar(escuro: bool) -> bool {
+    ESCURO_EM_USO.swap(escuro, Ordering::Relaxed) != escuro
+}
+
+/// O nome do tema, como na busca e no arquivo de configuração.
+pub fn nome(escuro: bool) -> &'static str {
+    if escuro { "escuro" } else { "claro" }
+}

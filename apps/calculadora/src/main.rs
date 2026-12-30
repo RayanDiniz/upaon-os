@@ -23,7 +23,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use libtela::desenho::largura_texto;
-use libtela::{Botao, Evento, Fase, Janela, Retangulo, Superficie, Tecla, cor};
+use libtela::{Botao, Evento, Fase, Janela, Retangulo, Superficie, Tecla, cor, tema};
 use libupaon::eimprimirln;
 
 libupaon::programa!(principal);
@@ -128,6 +128,12 @@ fn principal() -> i32 {
                 apertada: true,
                 ..
             } => c.tecla(tecla),
+            Evento::Tema => {
+                pintar_teclas(&mut c.teclas);
+                eimprimirln!("calculadora: tema {}", tema::nome(tema::atual().escuro));
+                desenhar_janela(&mut c, &mut janela);
+                continue;
+            }
             Evento::AvisoFechado => {
                 eimprimirln!("calculadora: aviso fechado");
                 continue;
@@ -154,12 +160,28 @@ fn principal() -> i32 {
     0
 }
 
+/// As cores de cada tecla, do tema (o vermelho dos sinais e do "=" é da
+/// calculadora e não muda).
+fn pintar_teclas(teclas: &mut [Tecla_]) {
+    let t = tema::atual();
+    for tecla in teclas {
+        let (fundo, frente) = match tecla.acao {
+            Acao::Igual => (cor::VERMELHO, cor::BRANCO),
+            Acao::Sinal(_) => (t.controle_forte, cor::VERMELHO),
+            Acao::Limpar => (t.controle_forte, t.texto),
+            _ => (t.controle, t.texto),
+        };
+        tecla.botao.fundo = fundo;
+        tecla.botao.frente = frente;
+    }
+}
+
 /// Pinta o fundo e a calculadora e mostra a janela inteira.
 fn desenhar_janela(c: &mut Calculadora, janela: &mut Janela) {
     let (l, a) = (janela.largura(), janela.altura());
     janela
         .superficie()
-        .preencher(Retangulo::novo(0, 0, l, a), cor::FUNDO);
+        .preencher(Retangulo::novo(0, 0, l, a), tema::atual().superficie);
     c.desenhar_tudo(janela.superficie());
     janela.mostrar_tudo();
 }
@@ -226,35 +248,19 @@ impl Calculadora {
                 coluna,
             });
         };
-        let (comum, sinal) = (cor::TECLA, cor::TECLA_SINAL);
-        por(0, 0, 2, "AC", Acao::Limpar, sinal, cor::BRANCO);
-        por(0, 2, 1, "", Acao::Apagar, comum, cor::BRANCO);
-        por(0, 3, 1, "÷", Acao::Sinal('÷'), sinal, cor::VERMELHO);
+        por(0, 0, 2, "AC", Acao::Limpar, 0, 0);
+        por(0, 2, 1, "", Acao::Apagar, 0, 0);
+        por(0, 3, 1, "÷", Acao::Sinal('÷'), 0, 0);
         for (linha, digitos, s) in [(1, "789", '×'), (2, "456", '−'), (3, "123", '+')] {
             for (coluna, d) in digitos.chars().enumerate() {
-                por(
-                    linha,
-                    coluna,
-                    1,
-                    &d.to_string(),
-                    Acao::Numero(d),
-                    comum,
-                    cor::BRANCO,
-                );
+                por(linha, coluna, 1, &d.to_string(), Acao::Numero(d), 0, 0);
             }
-            por(
-                linha,
-                3,
-                1,
-                &s.to_string(),
-                Acao::Sinal(s),
-                sinal,
-                cor::VERMELHO,
-            );
+            por(linha, 3, 1, &s.to_string(), Acao::Sinal(s), 0, 0);
         }
-        por(4, 0, 1, "0", Acao::Numero('0'), comum, cor::BRANCO);
-        por(4, 1, 1, ".", Acao::Ponto, comum, cor::BRANCO);
-        por(4, 2, 2, "=", Acao::Igual, cor::VERMELHO, cor::BRANCO);
+        por(4, 0, 1, "0", Acao::Numero('0'), 0, 0);
+        por(4, 1, 1, ".", Acao::Ponto, 0, 0);
+        por(4, 2, 2, "=", Acao::Igual, 0, 0);
+        pintar_teclas(&mut teclas);
 
         Self {
             tela: "0".into(),
@@ -501,30 +507,31 @@ impl Calculadora {
     /// Desenha a caixa da calculadora (o fundo em volta é desenhado uma vez,
     /// no começo).
     fn desenhar_tudo(&mut self, s: &mut Superficie) {
-        s.preencher(self.caixa.dentro(-2), cor::FUNDO);
+        let t = tema::atual();
+        s.preencher(self.caixa.dentro(-2), t.superficie);
         // A caixa, com a borda fina.
-        s.arredondado(self.caixa.dentro(-1), 29, cor::BORDA, false);
-        s.arredondado(self.caixa, 28, cor::FUNDO, false);
+        s.arredondado(self.caixa.dentro(-1), 29, t.borda, false);
+        s.arredondado(self.caixa, 28, t.superficie, false);
         self.desenhar_historico(s);
         self.desenhar_visor(s);
         // O painel das teclas: cantos de 24 em cima e os da caixa embaixo.
-        s.arredondado(self.painel, 28, cor::PAINEL, false);
+        s.arredondado(self.painel, 28, t.elevada, false);
         let faixa = Retangulo::novo(self.painel.x, self.painel.y, self.painel.largura, 56);
         s.preencher(
             Retangulo::novo(faixa.x, faixa.y, faixa.largura, 28),
-            cor::FUNDO,
+            t.superficie,
         );
-        s.arredondado(faixa, 24, cor::PAINEL, true);
-        for (i, t) in self.teclas.iter().enumerate() {
-            t.botao.desenhar(
+        s.arredondado(faixa, 24, t.elevada, true);
+        for (i, tecla) in self.teclas.iter().enumerate() {
+            tecla.botao.desenhar(
                 s,
-                cor::PAINEL,
+                t.elevada,
                 4,
                 self.focada == Some(i),
                 self.apertada == Some(i),
             );
-            if t.acao == Acao::Apagar {
-                desenhar_apagar(s, t.botao.area, cor::BRANCO);
+            if tecla.acao == Acao::Apagar {
+                desenhar_apagar(s, tecla.botao.area, t.texto);
             }
         }
     }
@@ -537,12 +544,18 @@ impl Calculadora {
             .unwrap_or(2);
         let x = self.visor.x + self.visor.largura - largura_texto(&self.tela, escala);
         let y = self.visor.y + self.visor.altura - 8 * escala;
-        s.texto(&self.tela, x, y, escala, cor::BRANCO);
+        s.texto(&self.tela, x, y, escala, tema::atual().texto);
     }
 
     fn desenhar_historico(&mut self, s: &mut Superficie) {
         let r = self.area_historico;
-        s.texto("Histórico", r.x, self.caixa.y + 16, 2, cor::CINZA);
+        s.texto(
+            "Histórico",
+            r.x,
+            self.caixa.y + 16,
+            2,
+            tema::atual().texto_suave,
+        );
         s.texto_centrado("Limpar", self.limpar_historico, 2, cor::VERMELHO);
         self.itens_historico.clear();
         let altura_linha = 30;
@@ -554,9 +567,15 @@ impl Calculadora {
                 r.x + r.largura - largura_texto("As contas que você fizer", 2),
                 fundo_lista - 2 * altura_linha,
                 2,
-                0x707078,
+                tema::atual().texto_apagado,
             );
-            s.texto("aparecem aqui.", x, fundo_lista - altura_linha, 2, 0x707078);
+            s.texto(
+                "aparecem aqui.",
+                x,
+                fundo_lista - altura_linha,
+                2,
+                tema::atual().texto_apagado,
+            );
             return;
         }
         let cabem = ((r.altura - 40) / altura_linha).max(0) as usize;
@@ -573,8 +592,8 @@ impl Calculadora {
                 conta_tela.remove(0);
             }
             let x_conta = x_resultado - 16 - largura_texto(&conta_tela, 2);
-            s.texto(&conta_tela, x_conta, y, 2, cor::CINZA);
-            s.texto(&resultado_tela, x_resultado, y, 2, cor::BRANCO);
+            s.texto(&conta_tela, x_conta, y, 2, tema::atual().texto_suave);
+            s.texto(&resultado_tela, x_resultado, y, 2, tema::atual().texto);
             self.itens_historico.push((
                 Retangulo::novo(r.x, y - 6, r.largura, altura_linha),
                 resultado.clone(),
