@@ -12,7 +12,7 @@ use alloc::vec::Vec;
 
 use libcontas::{Contas, senhas};
 use libtela::desenho::largura_texto;
-use libtela::{Retangulo, Superficie, Tecla, cor};
+use libtela::{Retangulo, Superficie, Tecla};
 use libupaon::abi::modo;
 use libupaon::arquivos::{self, Arquivo};
 
@@ -130,10 +130,11 @@ impl TelaDeEntrada {
     ) {
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
         let p = Self::painel(largura, altura);
-        vista.arredondado(desloca(p), 14, nativa(cor::BORDA), false);
-        vista.arredondado(desloca(p.dentro(1)), 13, nativa(cor::PAINEL), false);
-        let branco = nativa(cor::BRANCO);
-        let cinza = nativa(cor::CINZA);
+        let t = libtela::tema::atual();
+        vista.arredondado(desloca(p), 14, nativa(t.borda), false);
+        vista.arredondado(desloca(p.dentro(1)), 13, nativa(t.elevada), false);
+        let branco = nativa(t.texto);
+        let cinza = nativa(t.texto_suave);
         vista.texto("Entrar", p.x + 24 + ox, p.y + 22 + oy, 3, branco);
         let ponto = Retangulo::novo(
             p.x + 24 + largura_texto("Entrar", 3) + 4,
@@ -141,7 +142,7 @@ impl TelaDeEntrada {
             6,
             6,
         );
-        vista.preencher(desloca(ponto), nativa(cor::VERMELHO));
+        vista.preencher(desloca(ponto), nativa(t.marca));
 
         let campos = [
             (
@@ -160,25 +161,29 @@ impl TelaDeEntrada {
         for (rotulo, q, campo, texto) in campos {
             vista.texto(rotulo, q.x + ox, q.y - 22 + oy, 2, cinza);
             let foco = self.campo == campo;
-            let borda = if foco { cor::VERMELHO } else { cor::BORDA };
+            let borda = if foco { t.destaque } else { t.borda };
             vista.arredondado(desloca(q), 8, nativa(borda), false);
-            vista.arredondado(desloca(q.dentro(2)), 6, nativa(cor::FUNDO), false);
+            vista.arredondado(desloca(q.dentro(2)), 6, nativa(t.campo), false);
             let mostrar = cortar_inicio(&texto, q.largura - 28);
             vista.texto(&mostrar, q.x + 12 + ox, q.y + 12 + oy, 2, branco);
             if foco {
                 let x = q.x + 12 + largura_texto(&mostrar, 2) + 2;
                 let cursor = Retangulo::novo(x, q.y + 10, 2, 20);
-                vista.preencher(desloca(cursor), nativa(cor::VERMELHO));
+                vista.preencher(desloca(cursor), nativa(t.destaque));
             }
         }
         let entrar = Self::botao_entrar(p);
         let esperando = libupaon::tempo() < self.espera_ate;
-        let fundo = if esperando { cor::TECLA } else { cor::VERMELHO };
+        let (fundo, letra) = if esperando {
+            (t.controle, t.texto_suave)
+        } else {
+            (t.destaque, t.sobre_destaque)
+        };
         vista.arredondado(desloca(entrar), 8, nativa(fundo), false);
-        vista.texto_centrado("Entrar", desloca(entrar), 2, branco);
+        vista.texto_centrado("Entrar", desloca(entrar), 2, nativa(letra));
         if let Some(aviso) = self.aviso {
             let x = p.x + (p.largura - largura_texto(aviso, 2)) / 2;
-            vista.texto(aviso, x + ox, p.y + p.altura - 42 + oy, 2, nativa(0xf0a0a8));
+            vista.texto(aviso, x + ox, p.y + p.altura - 42 + oy, 2, nativa(t.perigo));
         }
         if self.conta_de_teste {
             let dica = "Conta de teste: usuário upaon, senha upaon";
@@ -186,7 +191,7 @@ impl TelaDeEntrada {
             vista.texto(dica, x + ox, p.y + p.altura + 20 + oy, 2, cinza);
         }
         let desligar = Self::botao_desligar(largura, altura);
-        vista.arredondado(desloca(desligar), 8, nativa(cor::TECLA), false);
+        vista.arredondado(desloca(desligar), 8, nativa(t.controle), false);
         vista.texto_centrado("Desligar", desloca(desligar), 2, branco);
     }
 

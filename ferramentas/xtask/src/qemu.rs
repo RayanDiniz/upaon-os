@@ -776,7 +776,10 @@ impl TelaDoInstalador {
                 let (x, y) = (x.parse::<i32>().ok()?, y.parse::<i32>().ok()?);
                 (n == nome).then_some((x + self.origem.0, y + self.origem.1))
             })
-            .ok_or(format!("o instalador não disse onde fica \"{nome}\""))
+            .ok_or(format!(
+                "a tela não disse onde fica \"{nome}\": {}",
+                self.linha
+            ))
     }
 }
 
@@ -1047,6 +1050,35 @@ fn tamanho_da_tela(sessao: &mut Sessao, limite: Duration) -> Result<(i32, i32), 
         .ok_or("o vitral não disse o tamanho da tela".to_string())
 }
 
+/// As cores do tema que o vitral anunciou: `vitral: tema escuro;
+/// fundo=.. superficie=.. destaque=.. titulo=.. barra=..` (a barra já
+/// misturada com o fundo, num ponto perto do pé da tela).
+struct CoresDoTema {
+    escuro: bool,
+    destaque: u32,
+    titulo: u32,
+    barra: u32,
+}
+
+fn tema_do_vitral(sessao: &mut Sessao, limite: Duration) -> Result<CoresDoTema, String> {
+    let linha = sessao.esperar_do_vitral("o tema do vitral", limite, |l| {
+        l.starts_with("vitral: tema ")
+    })?;
+    let cor = |nome: &str| -> Result<u32, String> {
+        linha
+            .split_whitespace()
+            .find_map(|p| p.strip_prefix(&format!("{nome}=")))
+            .and_then(|v| u32::from_str_radix(v, 16).ok())
+            .ok_or(format!("sem {nome} em \"{linha}\""))
+    };
+    Ok(CoresDoTema {
+        escuro: linha.starts_with("vitral: tema escuro;"),
+        destaque: cor("destaque")?,
+        titulo: cor("titulo")?,
+        barra: cor("barra")?,
+    })
+}
+
 /// Onde está a janela de `programa`, da linha `vitral: <programa> <verbo>
 /// 40,54 440x640` (a área do app, sem a barra de título).
 fn janela_do_vitral(
@@ -1214,6 +1246,75 @@ fn sair_do_vitral(
     TelaDeEntrada::esperar(sessao, limite)
 }
 
+/// O app Configurações (Etapa 12e), com a calculadora aberta: abre pela
+/// busca, troca para o tema escuro e de volta para o claro pela Aparência
+/// (a calculadora troca junto e a barra muda de cor), desliga o "Reduzir
+/// movimento" na Acessibilidade e fecha com Alt+F4.
+fn testar_configuracoes(
+    sessao: &mut Sessao,
+    qmp: &mut crate::qmp::Qmp,
+    (largura, altura): (i32, i32),
+    limite: Duration,
+) -> Result<(), String> {
+    qmp.atalho(&["meta_l"])?;
+    sessao.esperar("vitral: busca aberta", limite)?;
+    qmp.digitar("config")?;
+    qmp.tecla("ret")?;
+    sessao.esperar("vitral: busca: Configurações", limite)?;
+    let (jx, jy, _, _) = janela_do_vitral(sessao, "configuracoes", "em", limite)?;
+    let tela = |sessao: &mut Sessao, nome: &str| {
+        let prefixo = format!("configuracoes: tela {nome}");
+        sessao
+            .esperar_linha(&format!("a tela {nome} das configurações"), limite, |l| {
+                l.starts_with(&prefixo)
+            })
+            .map(|linha| TelaDoInstalador {
+                linha,
+                origem: (jx, jy),
+            })
+    };
+    let aparencia = tela(sessao, "aparencia;")?;
+    sessao.esperar("vitral: configuracoes pronto", limite)?;
+    std::thread::sleep(Duration::from_millis(300));
+    for (opcao, escuro) in [("escuro", true), ("claro", false)] {
+        let (x, y) = aparencia.lugar(opcao)?;
+        qmp.tocar(x, y, largura, altura)?;
+        let faltam = std::cell::RefCell::new(vec![
+            format!("calculadora: tema {opcao}"),
+            format!("configuracoes: tema {opcao}"),
+        ]);
+        sessao.esperar_linha(&format!("os apps no tema {opcao}"), limite, |l| {
+            let mut faltam = faltam.borrow_mut();
+            faltam.retain(|f| !l.ends_with(f.as_str()));
+            faltam.is_empty()
+        })?;
+        let cores = tema_do_vitral(sessao, limite)?;
+        if cores.escuro != escuro {
+            return Err(format!("as Configurações não trocaram para o tema {opcao}"));
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        qmp.captura(&caminhos::saida().join("captura.ppm"))?
+            .confere(4, altura as usize - 2, cores.barra)
+            .map_err(|e| format!("a barra não ficou com o tema {opcao}: {e}"))?;
+    }
+    // O "Reduzir movimento" ficou ligado pela busca: a Acessibilidade mostra
+    // ligado, e um toque desliga.
+    let (x, y) = aparencia.lugar("acessibilidade")?;
+    qmp.tocar(x, y, largura, altura)?;
+    let acessibilidade = tela(sessao, "acessibilidade (reduzir ligado);")?;
+    let (x, y) = acessibilidade.lugar("reduzir")?;
+    qmp.tocar(x, y, largura, altura)?;
+    // O app redesenha antes ou depois do vitral escrever a troca: espera a
+    // tela primeiro, porque as linhas do vitral ficam guardadas.
+    tela(sessao, "acessibilidade (reduzir desligado);")?;
+    sessao.esperar_do_vitral("o reduzir movimento desligado", limite, |l| {
+        l == "vitral: reduzir movimento desligado"
+    })?;
+    qmp.atalho(&["alt", "f4"])?;
+    sessao.esperar("vitral: configuracoes saiu", limite)?;
+    Ok(())
+}
+
 /// A partida 2b (Etapas 10 e 12): a área de trabalho no virtio-gpu, com o
 /// toque do tablet e o teclado virtio. O `farol` abre a área de trabalho no
 /// boot, na tela de entrada: uma senha errada é recusada, e a certa entra.
@@ -1230,13 +1331,18 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
         qmp.captura(&caminhos::saida().join("captura.ppm"))
     };
     let (largura, altura) = tamanho_da_tela(sessao, limite)?;
+    // A Etapa 12e: o tema começa claro, e o botão Entrar tem o azul-maré.
+    let claro = tema_do_vitral(sessao, limite)?;
+    if claro.escuro {
+        return Err("o vitral não começou com o tema claro".into());
+    }
     let entrada = TelaDeEntrada::esperar(sessao, limite)?;
-    let botao_vermelho = |c: &Captura, entrada: &TelaDeEntrada| -> Result<(), String> {
+    let botao_entrar = |c: &Captura, entrada: &TelaDeEntrada| -> Result<(), String> {
         let (x, y) = entrada.lugar("entrar")?;
-        c.confere(x as usize - 150, y as usize, 0xe32636)
+        c.confere(x as usize - 150, y as usize, claro.destaque)
     };
     std::thread::sleep(Duration::from_millis(500));
-    botao_vermelho(&captura(&mut qmp)?, &entrada)
+    botao_entrar(&captura(&mut qmp)?, &entrada)
         .map_err(|e| format!("a tela de entrada não apareceu: {e}"))?;
 
     // Pelo toque: o usuário, uma senha errada (recusada, com espera de um
@@ -1262,9 +1368,9 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
     let (ix, iy) = teclas.tecla("igual")?;
     c.confere(ix as usize - 60, iy as usize, 0xe32636)
         .map_err(|e| format!("a tecla = não apareceu vermelha: {e}"))?;
-    c.confere(4, altura as usize - 2, 0x0b0c0f)
+    c.confere(4, altura as usize - 2, claro.barra)
         .map_err(|e| format!("a barra de tarefas não apareceu: {e}"))?;
-    c.confere(jx as usize + 5, jy as usize - 15, 0x26272f)
+    c.confere(jx as usize + 5, jy as usize - 15, claro.titulo)
         .map_err(|e| format!("a barra de título da janela em foco não apareceu: {e}"))?;
 
     // Toque: 7 + 8 =.
@@ -1333,10 +1439,10 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
         l.starts_with("calculadora: 3") && l.ends_with("3 = 9")
     })?;
 
-    // O menu Início abre o terminal (o primeiro item). O menu tem os dois
-    // apps, "Desligar" e "Sair".
+    // O menu Início abre o terminal (o primeiro item). O menu tem os três
+    // apps (Terminal, Calculadora e Configurações), "Desligar" e "Sair".
     qmp.tocar(60, altura - 20, largura, altura)?;
-    let menu_y = altura - 40 - (4 * 36 + 16);
+    let menu_y = altura - 40 - (5 * 36 + 16);
     qmp.tocar(130, menu_y + 8 + 18, largura, altura)?;
     janela_do_vitral(sessao, "terminal", "em", limite)?;
     sessao.esperar("terminal: pronto", limite)?;
@@ -1394,6 +1500,39 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar_do_vitral("o reduzir movimento", limite, |l| {
         l == "vitral: reduzir movimento ligado"
     })?;
+    // O tema escuro pela busca: os apps abertos trocam junto e a barra muda
+    // de cor; depois volta ao claro, que fica guardado para as próximas
+    // partidas.
+    for (digitado, achado, apps_escuro) in [
+        ("tema escuro", "Tema escuro", true),
+        ("modo claro", "Tema claro", false),
+    ] {
+        qmp.atalho(&["meta_l"])?;
+        sessao.esperar("vitral: busca aberta", limite)?;
+        qmp.digitar(digitado)?;
+        qmp.tecla("ret")?;
+        sessao.esperar(&format!("vitral: busca: {achado}"), limite)?;
+        // Os dois apps avisam em qualquer ordem, e a linha do vitral fica
+        // guardada enquanto isso.
+        let nome = if apps_escuro { "escuro" } else { "claro" };
+        let faltam = std::cell::RefCell::new(vec![
+            format!("calculadora: tema {nome}"),
+            format!("terminal: tema {nome}"),
+        ]);
+        sessao.esperar_linha(&format!("os apps no tema {nome}"), limite, |l| {
+            let mut faltam = faltam.borrow_mut();
+            faltam.retain(|f| !l.ends_with(f.as_str()));
+            faltam.is_empty()
+        })?;
+        let cores = tema_do_vitral(sessao, limite)?;
+        if cores.escuro != apps_escuro {
+            return Err(format!("\"{achado}\" não trocou o tema"));
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        captura(&mut qmp)?
+            .confere(4, altura as usize - 2, cores.barra)
+            .map_err(|e| format!("a barra não ficou com o tema {nome}: {e}"))?;
+    }
     std::thread::sleep(Duration::from_millis(500));
     qmp.digitar("diz ola-do-terminal")?;
     qmp.tecla("ret")?;
@@ -1421,12 +1560,13 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
     qmp.digitar("exit")?;
     qmp.tecla("ret")?;
     sessao.esperar("vitral: terminal saiu", limite)?;
+    testar_configuracoes(sessao, &mut qmp, (largura, altura), limite)?;
 
     // A calculadora volta ao foco; Alt+F4 a fecha e "Sair" volta à tela de
     // entrada.
     let entrada = sair_do_vitral(sessao, &mut qmp, limite)?;
     std::thread::sleep(Duration::from_millis(500));
-    botao_vermelho(&captura(&mut qmp)?, &entrada)
+    botao_entrar(&captura(&mut qmp)?, &entrada)
         .map_err(|e| format!("a tela de entrada não voltou depois de Sair: {e}"))?;
     // O login do console, que espera desde o boot, segue pela serial.
     sessao.comando(USUARIO)?;
@@ -1616,7 +1756,7 @@ fn testar_pc(sessao: &mut Sessao) -> Result<(), String> {
         qmp.clicar()?;
     }
     sessao.esperar("calculadora: 7+8 = 15", limite)?;
-    // A seta aparece na tela: leva a seta para o fundo escuro, à direita da
+    // A seta aparece na tela: leva a seta para o fundo, à direita da
     // calculadora, e procura o miolo branco perto da ponta (o mouse PS/2
     // pode errar por um ou dois pontos).
     let fundo = (largura * 3 / 4, altura / 3);

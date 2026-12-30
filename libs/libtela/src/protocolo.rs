@@ -178,6 +178,19 @@ pub enum Mensagem {
         tamanho: u8,
         bytes: [u8; AVISO_MAXIMO],
     },
+    /// O tema da tela (Etapa 12e): o `vitral` manda antes da janela e a
+    /// cada troca, para todos os apps.
+    Tema {
+        escuro: bool,
+    },
+    /// Um app (as Configurações) pede para mudar uma preferência do
+    /// `vitral`: `chave` é [`preferencia::TEMA`] (valor 1 = escuro) ou
+    /// [`preferencia::REDUZIR_MOVIMENTO`] (valor 1 = ligado).
+    Preferencia {
+        id: u32,
+        chave: u8,
+        valor: u8,
+    },
     /// Um pedaço do texto da área de transferência, para o app que pediu.
     Colado {
         id: u32,
@@ -185,6 +198,12 @@ pub enum Mensagem {
         tamanho: u8,
         bytes: [u8; AVISO_MAXIMO],
     },
+}
+
+/// As chaves de `Mensagem::Preferencia`.
+pub mod preferencia {
+    pub const TEMA: u8 = 1;
+    pub const REDUZIR_MOVIMENTO: u8 = 2;
 }
 
 /// Quantos bytes do texto de um aviso cabem numa mensagem.
@@ -400,6 +419,16 @@ impl Mensagem {
                 b[4..8].copy_from_slice(&id.to_le_bytes());
                 b[12..12 + AVISO_MAXIMO].copy_from_slice(&bytes);
             }
+            Mensagem::Tema { escuro } => {
+                b[0] = 31;
+                b[1] = escuro as u8;
+            }
+            Mensagem::Preferencia { id, chave, valor } => {
+                b[0] = 32;
+                b[1] = chave;
+                b[2] = valor;
+                b[4..8].copy_from_slice(&id.to_le_bytes());
+            }
             Mensagem::PedirColar { id } => {
                 b[0] = 26;
                 b[4..8].copy_from_slice(&id.to_le_bytes());
@@ -518,6 +547,12 @@ impl Mensagem {
                 y: palavra(b, 12) as i32,
             },
             26 => Mensagem::PedirColar { id: palavra(b, 4) },
+            31 => Mensagem::Tema { escuro: b[1] != 0 },
+            32 => Mensagem::Preferencia {
+                id: palavra(b, 4),
+                chave: b[1],
+                valor: b[2],
+            },
             13 => Mensagem::Pronto { id: palavra(b, 4) },
             15 => Mensagem::Saiu { id: palavra(b, 4) },
             20 => Mensagem::Texto {

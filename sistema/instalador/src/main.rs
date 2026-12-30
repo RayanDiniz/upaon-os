@@ -30,7 +30,7 @@ use alloc::vec::Vec;
 
 use libinstalar::{MIB_MINIMO, Pessoa, Regiao};
 use libtela::desenho::largura_texto;
-use libtela::{Evento, Fase, Janela, Retangulo, Superficie, Tecla, cor};
+use libtela::{Evento, Fase, Janela, Retangulo, Superficie, Tecla, tema};
 use libupaon::eimprimirln;
 
 libupaon::programa!(principal);
@@ -181,6 +181,7 @@ fn principal() -> i32 {
                 apertada: true,
                 ..
             } => i.tecla(tecla, &mut janela),
+            Evento::Tema => {}
             Evento::Redimensionar { largura, altura } => {
                 i.largura = largura;
                 i.altura = altura;
@@ -441,7 +442,7 @@ impl Instalador {
         self.alvos.clear();
         let (l, a) = (self.largura, self.altura);
         let s = janela.superficie();
-        s.preencher(Retangulo::novo(0, 0, l, a), cor::FUNDO);
+        s.preencher(Retangulo::novo(0, 0, l, a), tema::atual().superficie);
         let margem = 32;
         let largura_util = l - 2 * margem;
         let titulo = match self.passo {
@@ -455,7 +456,7 @@ impl Instalador {
             Passo::Pronto => "O Upaon está instalado",
             Passo::Erro => "Não deu para instalar",
         };
-        s.texto(titulo, margem, margem, 3, cor::BRANCO);
+        s.texto(titulo, margem, margem, 3, tema::atual().texto);
         let mut y = margem + 48;
         let paragrafo = |s: &mut Superficie, texto: &str, y: &mut i32, cor_texto: u32| {
             for linha in quebrar(texto, largura_util, 2) {
@@ -471,21 +472,21 @@ impl Instalador {
                     s,
                     "Este instalador põe o Upaon no disco do computador, para ele ligar sem o pendrive ou a ISO.",
                     &mut y,
-                    cor::BRANCO,
+                    tema::atual().texto,
                 );
                 paragrafo(
                     s,
                     "Ele usa o disco inteiro e apaga o que houver nele. Antes de apagar, ele pergunta.",
                     &mut y,
-                    cor::CINZA,
+                    tema::atual().texto_suave,
                 );
             }
             Passo::Idioma => {
-                paragrafo(s, "Idioma", &mut y, cor::CINZA);
+                paragrafo(s, "Idioma", &mut y, tema::atual().texto_suave);
                 let r = Retangulo::novo(margem, y, largura_util, linha_opcao - 6);
                 opcao(s, r, IDIOMAS[self.idioma].1, true);
                 y += linha_opcao + 12;
-                paragrafo(s, "Teclado", &mut y, cor::CINZA);
+                paragrafo(s, "Teclado", &mut y, tema::atual().texto_suave);
                 let r = Retangulo::novo(margem, y, largura_util, linha_opcao - 6);
                 opcao(s, r, TECLADOS[self.teclado].1, true);
                 y += linha_opcao + 12;
@@ -493,7 +494,7 @@ impl Instalador {
                     s,
                     "Por enquanto, o Upaon fala português e lê o teclado americano. O teclado ABNT2 chega depois.",
                     &mut y,
-                    cor::CINZA,
+                    tema::atual().texto_suave,
                 );
             }
             Passo::Fuso => {
@@ -512,7 +513,7 @@ impl Instalador {
                             "Nenhum disco serve: o Upaon precisa de um disco de pelo menos {MIB_MINIMO} MiB."
                         ),
                         &mut y,
-                        cor::BRANCO,
+                        tema::atual().texto,
                     );
                 }
                 for (n, d) in self.discos.iter().enumerate() {
@@ -538,14 +539,14 @@ impl Instalador {
                             perdidas.len()
                         )
                     };
-                    paragrafo(s, &aviso, &mut y, cor::BRANCO);
+                    paragrafo(s, &aviso, &mut y, tema::atual().texto);
                     let caixa = Retangulo::novo(margem, y, 28, 28);
-                    s.arredondado(caixa, 6, cor::BORDA, false);
+                    s.arredondado(caixa, 6, tema::atual().borda, false);
                     if self.confirmado {
-                        s.arredondado(caixa.dentro(5), 4, cor::VERMELHO, false);
+                        s.arredondado(caixa.dentro(5), 4, tema::atual().destaque, false);
                     }
                     let rotulo = format!("Apagar o {} e instalar o Upaon nele", d.nome);
-                    s.texto(&rotulo, margem + 40, y + 6, 2, cor::BRANCO);
+                    s.texto(&rotulo, margem + 40, y + 6, 2, tema::atual().texto);
                     let toque = Retangulo::novo(margem, y - 6, 48 + largura_texto(&rotulo, 2), 40);
                     self.alvos.push((Alvo::Confirmar, toque));
                     y += 48;
@@ -554,20 +555,20 @@ impl Instalador {
             Passo::Conta => {
                 let rotulos = ["Seu nome", "Nome de usuário", "Senha", "A senha de novo"];
                 for (n, rotulo) in rotulos.iter().enumerate() {
-                    s.texto(rotulo, margem, y, 2, cor::CINZA);
+                    s.texto(rotulo, margem, y, 2, tema::atual().texto_suave);
                     y += 22;
                     let r = Retangulo::novo(margem, y, largura_util.min(480), 36);
                     s.arredondado(
                         r,
                         8,
                         if n == self.campo {
-                            cor::VERMELHO
+                            tema::atual().destaque
                         } else {
-                            cor::BORDA
+                            tema::atual().borda
                         },
                         false,
                     );
-                    s.arredondado(r.dentro(2), 6, cor::PAINEL, false);
+                    s.arredondado(r.dentro(2), 6, tema::atual().elevada, false);
                     let valor = if n >= 2 {
                         "*".repeat(self.campos[n].chars().count())
                     } else {
@@ -577,7 +578,7 @@ impl Instalador {
                     if n == self.campo {
                         mostrado.push('_');
                     }
-                    s.texto(&mostrado, r.x + 12, r.y + 10, 2, cor::BRANCO);
+                    s.texto(&mostrado, r.x + 12, r.y + 10, 2, tema::atual().texto);
                     self.alvos.push((Alvo::Campo(n), r));
                     y += 48;
                 }
@@ -598,8 +599,8 @@ impl Instalador {
                         format!("{} ({})", self.campos[1], self.campos[0].trim()),
                     ),
                 ] {
-                    s.texto(rotulo, margem, y, 2, cor::CINZA);
-                    s.texto(&valor, margem + 240, y, 2, cor::BRANCO);
+                    s.texto(rotulo, margem, y, 2, tema::atual().texto_suave);
+                    s.texto(&valor, margem + 240, y, 2, tema::atual().texto);
                     y += 30;
                 }
                 y += 10;
@@ -607,7 +608,7 @@ impl Instalador {
                     s,
                     "Toque em Instalar para começar. O disco é apagado nesse momento.",
                     &mut y,
-                    cor::BRANCO,
+                    tema::atual().texto,
                 );
             }
             Passo::Instalando => {}
@@ -619,14 +620,14 @@ impl Instalador {
                         self.campos[1]
                     ),
                     &mut y,
-                    cor::BRANCO,
+                    tema::atual().texto,
                 );
             }
             Passo::Erro => {}
         }
         if !self.erro.is_empty() {
             let erro = self.erro.clone();
-            paragrafo(s, &erro, &mut y, cor::VERMELHO);
+            paragrafo(s, &erro, &mut y, tema::atual().perigo);
         }
 
         // Os botões de baixo.
@@ -641,8 +642,8 @@ impl Instalador {
             _ => Some((Alvo::Avancar, "Avançar")),
         };
         if let Some((alvo, rotulo)) = principal {
-            s.arredondado(direita, 14, cor::VERMELHO, false);
-            s.texto_centrado(rotulo, direita, 2, cor::BRANCO);
+            s.arredondado(direita, 14, tema::atual().destaque, false);
+            s.texto_centrado(rotulo, direita, 2, tema::atual().sobre_destaque);
             self.alvos.push((alvo, direita));
         }
         let voltar = !matches!(
@@ -650,8 +651,8 @@ impl Instalador {
             Passo::BoasVindas | Passo::Instalando | Passo::Pronto
         ) && libinstalar::ligado_pela_imagem();
         if voltar {
-            s.arredondado(esquerda, 14, cor::TECLA, false);
-            s.texto_centrado("Voltar", esquerda, 2, cor::BRANCO);
+            s.arredondado(esquerda, 14, tema::atual().controle, false);
+            s.texto_centrado("Voltar", esquerda, 2, tema::atual().texto);
             self.alvos.push((Alvo::Voltar, esquerda));
         }
         if self.passo == Passo::Instalando {
@@ -690,15 +691,15 @@ fn desenhar_andamento(janela: &mut Janela, (n, total, texto): &(usize, usize, St
     let barra = Retangulo::novo(margem, a / 2 - 12, l - 2 * margem, 24);
     s.preencher(
         Retangulo::novo(0, barra.y - 60, l, barra.altura + 120),
-        cor::FUNDO,
+        tema::atual().superficie,
     );
-    s.arredondado(barra, 12, cor::PAINEL, false);
+    s.arredondado(barra, 12, tema::atual().elevada, false);
     if *total > 0 && *n > 0 {
         let cheia = barra.largura * *n as i32 / *total as i32;
         s.arredondado(
             Retangulo::novo(barra.x, barra.y, cheia.max(24), barra.altura),
             12,
-            cor::VERMELHO,
+            tema::atual().destaque,
             false,
         );
     }
@@ -707,13 +708,13 @@ fn desenhar_andamento(janela: &mut Janela, (n, total, texto): &(usize, usize, St
     } else {
         texto.clone()
     };
-    s.texto(&linha, margem, barra.y - 40, 2, cor::BRANCO);
+    s.texto(&linha, margem, barra.y - 40, 2, tema::atual().texto);
     s.texto(
         "Não desligue o computador.",
         margem,
         barra.y + 44,
         2,
-        cor::CINZA,
+        tema::atual().texto_suave,
     );
     janela.mostrar_tudo();
 }
@@ -723,16 +724,26 @@ fn opcao(s: &mut Superficie, r: Retangulo, texto: &str, marcada: bool) {
     s.arredondado(
         r,
         10,
-        if marcada { cor::VERMELHO } else { cor::BORDA },
+        if marcada {
+            tema::atual().destaque
+        } else {
+            tema::atual().borda
+        },
         false,
     );
-    s.arredondado(r.dentro(2), 8, cor::PAINEL, false);
+    s.arredondado(r.dentro(2), 8, tema::atual().elevada, false);
     let bolinha = Retangulo::novo(r.x + 14, r.y + r.altura / 2 - 7, 14, 14);
-    s.arredondado(bolinha, 7, cor::CINZA, false);
+    s.arredondado(bolinha, 7, tema::atual().texto_suave, false);
     if marcada {
-        s.arredondado(bolinha.dentro(3), 4, cor::VERMELHO, false);
+        s.arredondado(bolinha.dentro(3), 4, tema::atual().destaque, false);
     }
-    s.texto(texto, r.x + 40, r.y + r.altura / 2 - 8, 2, cor::BRANCO);
+    s.texto(
+        texto,
+        r.x + 40,
+        r.y + r.altura / 2 - 8,
+        2,
+        tema::atual().texto,
+    );
 }
 
 /// Quebra o texto em linhas que cabem em `largura`.

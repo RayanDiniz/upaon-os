@@ -1,0 +1,15 @@
+[package]
+name = "configuracoes"
+description = "Configurações do Upaon: aparência, acessibilidade e as licenças das fontes"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "configuracoes"
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../../libs/libupaon" }
+libtela = { path = "../../libs/libtela" }

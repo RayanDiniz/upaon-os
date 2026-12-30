@@ -42,7 +42,7 @@ impl Botao {
             fundo = misturar(fundo, cor::BRANCO, 38);
         }
         if focado {
-            s.arredondado(area, self.raio, cor::VERMELHO, false);
+            s.arredondado(area, self.raio, crate::tema::atual().destaque, false);
             area = area.dentro(3);
         }
         s.arredondado(area, self.raio - if focado { 3 } else { 0 }, fundo, false);

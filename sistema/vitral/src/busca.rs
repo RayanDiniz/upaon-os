@@ -35,6 +35,10 @@ const OUTROS_NOMES: &[(&str, &[&str])] = &[
         &["shell", "bash", "sh", "console", "cmd", "prompt", "mare"],
     ),
     ("calculadora", &["calc", "calculator", "contas"]),
+    (
+        "configuracoes",
+        &["settings", "preferencias", "ajustes", "aparencia", "tema"],
+    ),
 ];
 
 /// Sem acento e em minúsculas.

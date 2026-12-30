@@ -92,7 +92,7 @@ A janela da frente é a que tem o foco: as teclas vão para ela, e a barra de t�
 
 **Arrastar entre ilhas.** Um app pode começar a arrastar um texto no toque que está acontecendo na janela dele. O `vitral` mostra o texto numa caixa junto do dedo; passar com o dedo por um botão de ilha na barra mostra aquela ilha, e soltar numa janela entrega o texto a ela. Soltar no fundo, na barra ou na própria janela cancela. Na calculadora, arrastar o visor leva o número, e um número solto numa calculadora entra como se fosse digitado.
 
-**A busca.** A tecla do sistema sozinha, ou Super+Espaço, abre uma caixa no meio da tela. O que se digita filtra os resultados em grupos fixos: as janelas abertas (com a ilha de cada uma), os apps do catálogo e as ações (Nova ilha, Reduzir movimento, Sair e Desligar). A busca não liga para acentos nem maiúsculas, aceita uma letra errada, a mais ou a menos (`termnal` acha o Terminal) e entende os nomes do Linux, como o shell (`bash` e `shell` acham o Terminal, `shutdown` acha Desligar). As setas escolhem, Enter abre, Esc fecha, e um toque num resultado também abre. Os arquivos, as configurações e os comandos entram na busca com o serviço de índice do `farol`.
+**A busca.** A tecla do sistema sozinha, ou Super+Espaço, abre uma caixa no meio da tela. O que se digita filtra os resultados em grupos fixos: as janelas abertas (com a ilha de cada uma), os apps do catálogo e as ações (Nova ilha, Reduzir movimento, Tema claro ou escuro, Sair e Desligar). A busca não liga para acentos nem maiúsculas, aceita uma letra errada, a mais ou a menos (`termnal` acha o Terminal) e entende os nomes do Linux, como o shell (`bash` e `shell` acham o Terminal, `shutdown` acha Desligar). As setas escolhem, Enter abre, Esc fecha, e um toque num resultado também abre. Os arquivos, as configurações e os comandos entram na busca com o serviço de índice do `farol`.
 
 Se um dedo já estava tocando o app quando o segundo chegou, o toque do primeiro é cancelado: o app recebe o fim fora da janela, onde nada acontece. Depois da pinça, o dedo que fica é ignorado até todos saírem.
 
@@ -106,7 +106,7 @@ largura = 720           # o tamanho da janela ao abrir, sem a barra de título
 altura = 440
 ```
 
-Sem esse arquivo, o menu mostra a Calculadora e o Terminal. A largura do catálogo escolhe o tamanho fixo da coluna; a altura é sempre a da área de trabalho.
+Sem esse arquivo, o menu mostra a Calculadora, o Terminal e as Configurações. A largura do catálogo escolhe o tamanho fixo da coluna; a altura é sempre a da área de trabalho.
 
 Pela serial, o `vitral` conta o que acontece. Os testes leem essas linhas:
 

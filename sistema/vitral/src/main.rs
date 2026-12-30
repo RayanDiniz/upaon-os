@@ -37,6 +37,13 @@
 //! `/config/vitral/acessibilidade.toml`) troca tudo por cortes diretos, e
 //! um quadro que atrasa demais também.
 //!
+//! O tema (Etapa 12e) é claro (o padrão) ou escuro, com as cores do módulo
+//! `libtela::tema`; o app Configurações (Aparência) ou "Tema claro"/"Tema
+//! escuro" na busca troca na hora e guarda em
+//! `/config/vitral/aparencia.toml`. Cada app recebe `Tema` antes
+//! da janela e a cada troca. A barra, os menus, a busca e as notificações
+//! são um pouco translúcidos: deixam ver o fundo e as janelas atrás.
+//!
 //! Um app pode pedir um aviso (`Aviso`): uma caixa com o texto e um botão
 //! OK, presa à janela dele. Enquanto o aviso está aberto, a janela não
 //! recebe toques nem teclas (só ela; o resto da área de trabalho segue
@@ -94,9 +101,9 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use libtela::desenho::largura_texto;
+use libtela::desenho::{largura_texto, misturar};
 use libtela::protocolo::Leitor;
-use libtela::{Fase, Mensagem, Retangulo, Superficie, Tecla, cor, modificador};
+use libtela::{Fase, Mensagem, Retangulo, Superficie, Tecla, cor, modificador, tema};
 use libupaon::abi::InfoTela;
 use libupaon::arquivos::{Arquivo, criar_canal};
 use libupaon::eimprimirln;
@@ -127,6 +134,8 @@ const ENTRADA_DA_ILHA: i32 = 60;
 /// compositor cai para o nível mínimo, com cortes diretos.
 const QUADRO_LENTO: u64 = 40;
 const ARQUIVO_ACESSIBILIDADE: &str = "/config/vitral/acessibilidade.toml";
+/// O tema escolhido: `tema = "claro"` (o padrão) ou `tema = "escuro"`.
+const ARQUIVO_APARENCIA: &str = "/config/vitral/aparencia.toml";
 /// Quanto tempo uma notificação fica na tela.
 const DURACAO_NOTIFICACAO: u64 = 5000;
 const LARGURA_NOTIFICACAO: i32 = 380;
@@ -145,12 +154,6 @@ const ALTURA_ITEM: i32 = 36;
 const CANTO: i32 = 18;
 /// Dois toques na barra de título com menos que isto (ms) maximizam.
 const DUPLO_TOQUE_MS: u64 = 400;
-
-const COR_BARRA: u32 = 0x0b0c0f;
-const COR_TITULO_FOCO: u32 = 0x26272f;
-const COR_TITULO: u32 = 0x17181d;
-const COR_BORDA_FOCO: u32 = 0x3a3b45;
-const COR_FECHAR_FOCO: u32 = 0x3b1d22;
 
 /// A seta do mouse: `#` é a borda preta, `.` o miolo branco e o espaço
 /// deixa ver o que está embaixo.
@@ -491,6 +494,39 @@ fn ler_reduzir_movimento() -> bool {
         })
 }
 
+/// O tema guardado em `/config/vitral/aparencia.toml`: claro, a não ser
+/// que diga `tema = "escuro"`.
+fn ler_tema_escuro() -> bool {
+    libupaon::arquivos::ler_arquivo(ARQUIVO_APARENCIA)
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .is_some_and(|t| {
+            t.lines().any(|l| {
+                let l = l.split('#').next().unwrap_or("");
+                l.split_once('=').is_some_and(|(chave, valor)| {
+                    chave.trim() == "tema" && valor.trim().trim_matches('"') == "escuro"
+                })
+            })
+        })
+}
+
+/// Guarda um arquivo de `/config/vitral` (o tema, o "Reduzir movimento").
+fn guardar_config(caminho: &str, texto: &str) -> Result<(), libupaon::Erro> {
+    if libupaon::arquivos::info("/config/vitral").is_err() {
+        libupaon::arquivos::criar_pasta("/config/vitral")?;
+    }
+    Arquivo::criar(caminho)?.escrever(texto.as_bytes())
+}
+
+/// Guarda o tema para a próxima vez.
+fn guardar_tema(escuro: bool) -> Result<(), libupaon::Erro> {
+    let texto = format!(
+        "# O tema do Upaon: \"claro\" ou \"escuro\".\ntema = \"{}\"\n",
+        tema::nome(escuro)
+    );
+    guardar_config(ARQUIVO_APARENCIA, &texto)
+}
+
 /// `vitral --relogio`: o relógio de quadros. Cada pedido que chega pela
 /// entrada vale umas batidas, uma a cada 16 ms, pelo tempo de uma
 /// animação; sem pedido, ele dorme no `ler`.
@@ -545,6 +581,7 @@ fn principal() -> i32 {
         }
     };
     eimprimirln!("vitral: tela {}x{}", info.largura, info.altura);
+    tema::mudar(ler_tema_escuro());
     match libtela::letras::fonte_da_interface() {
         Some(fonte) => eimprimirln!("vitral: fonte da interface: {fonte}"),
         None => eimprimirln!("vitral: sem o pacote de fontes; texto com a fonte de emergência"),
@@ -653,6 +690,7 @@ fn principal() -> i32 {
             Err(e) => eimprimirln!("vitral: sem o relógio de quadros (sem animações): {e}"),
         }
     }
+    vitral.anunciar_tema();
     if let Some(modo) = vitral.modo_imagem {
         vitral.comecar_modo_imagem(modo);
     } else if modo_sessao {
@@ -685,6 +723,12 @@ fn principal() -> i32 {
 }
 
 /// A parte comum de dois retângulos (vazia se não se tocam).
+/// O retângulo de um painel flutuante com a sombra suave em volta (no tema
+/// claro), para redesenhar a sombra junto.
+fn com_sombra(r: Retangulo) -> Retangulo {
+    Retangulo::novo(r.x - 9, r.y - 1, r.largura + 18, r.altura + 18)
+}
+
 fn cruzar(a: Retangulo, b: Retangulo) -> Option<Retangulo> {
     let x0 = a.x.max(b.x);
     let y0 = a.y.max(b.y);
@@ -1081,10 +1125,10 @@ impl Vitral {
         if self.tela_de_entrada.is_none() && cruzar(self.barra(), r).is_some() {
             self.desenhar_barra(&mut vista, ox, oy);
         }
-        if self.menu && cruzar(self.retangulo_menu(), r).is_some() {
+        if self.menu && cruzar(com_sombra(self.retangulo_menu()), r).is_some() {
             self.desenhar_menu(&mut vista, ox, oy);
         }
-        if self.busca.is_some() && cruzar(self.retangulo_busca(), r).is_some() {
+        if self.busca.is_some() && cruzar(com_sombra(self.retangulo_busca()), r).is_some() {
             self.desenhar_busca(&mut vista, ox, oy);
         }
         if self.tela_de_entrada.is_none() {
@@ -1106,8 +1150,24 @@ impl Vitral {
         self.marcar(r);
     }
 
-    /// O fundo: um degradê escuro e a marca no meio.
+    /// A cor do fundo na linha `y`: o degradê do tema, do topo da tela até
+    /// embaixo.
+    fn cor_do_fundo(&self, y: i32) -> u32 {
+        let t = tema::atual();
+        let f = (y.clamp(0, self.altura) * 255 / self.altura.max(1)) as u32;
+        misturar(t.fundo_topo, t.fundo_base, f)
+    }
+
+    /// A cor da barra composta sobre o fundo na linha `y` (para o diário e
+    /// os testes conferirem a tela).
+    fn cor_da_barra(&self, y: i32) -> u32 {
+        let t = tema::atual();
+        misturar(self.cor_do_fundo(y), t.barra, t.barra_opacidade)
+    }
+
+    /// O fundo: um degradê e a marca no meio.
     fn desenhar_fundo(&self, vista: &mut Superficie, r: Retangulo, ox: i32, oy: i32) {
+        let t = tema::atual();
         // Na tela de entrada não há barra: o fundo vai até embaixo, e a
         // marca fica em cima do painel.
         let area = if self.tela_de_entrada.is_some() {
@@ -1115,9 +1175,10 @@ impl Vitral {
         } else {
             self.area_de_trabalho()
         };
-        for y in r.y..(r.y + r.altura).min(area.altura) {
-            let t = (y * 255 / area.altura.max(1)) as u32;
-            let cor = self.nativa(libtela::desenho::misturar(0x15161c, 0x0b0c0f, t));
+        // O degradê vai até embaixo: a barra é translúcida e deixa ver o
+        // fundo atrás dela.
+        for y in r.y..r.y + r.altura {
+            let cor = self.nativa(self.cor_do_fundo(y));
             vista.preencher(Retangulo::novo(0, y + oy, r.largura, 1), cor);
         }
         let (cx, mut cy) = area.centro();
@@ -1136,25 +1197,32 @@ impl Vitral {
         let y = cy - 4 * escala;
         let marca = Retangulo::novo(x - 8, y - 8, largura + 40, 8 * escala + 16);
         if cruzar(marca, r).is_some() {
-            vista.texto("Upaon", x + ox, y + oy, escala, self.nativa(0x2a2b33));
+            vista.texto(
+                "Upaon",
+                x + ox,
+                y + oy,
+                escala,
+                self.nativa(misturar(t.fundo_topo, t.texto, 18)),
+            );
             let ponto = Retangulo::novo(
                 x + largura + 6 + ox,
                 y + 6 * escala + oy,
                 2 * escala,
                 2 * escala,
             );
-            vista.preencher(ponto, self.nativa(0x5a1a20));
+            vista.preencher(ponto, self.nativa(misturar(t.fundo_topo, t.marca, 90)));
         }
     }
 
     fn desenhar_janela(&self, vista: &mut Superficie, i: usize, r: Retangulo, ox: i32, oy: i32) {
+        let t = tema::atual();
         let app = &self.apps[i];
         let foco = self.foco == Some(app.id);
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
-        let borda = self.nativa(if foco { COR_BORDA_FOCO } else { cor::BORDA });
+        let borda = self.nativa(if foco { t.borda_foco } else { t.borda });
         vista.preencher(desloca(app.moldura()), borda);
         let titulo = app.titulo();
-        let fundo_titulo = self.nativa(if foco { COR_TITULO_FOCO } else { COR_TITULO });
+        let fundo_titulo = self.nativa(if foco { t.titulo_foco } else { t.titulo });
         vista.preencher(desloca(titulo), fundo_titulo);
         if foco {
             // O foco nunca depende só da cor de fundo: um traço na cor da
@@ -1163,7 +1231,7 @@ impl Vitral {
             vista.preencher(desloca(traco), self.nativa(self.trilho.ilha().cor));
         }
         if cruzar(titulo, r).is_some() {
-            let letra = self.nativa(if foco { cor::BRANCO } else { cor::CINZA });
+            let letra = self.nativa(if foco { t.texto } else { t.texto_suave });
             let nome = cortar(&app.nome, titulo.largura - 3 * ALTURA_TITULO - 20);
             vista.texto(&nome, titulo.x + 10 + ox, titulo.y + 7 + oy, 2, letra);
             let [minimizar, maximizar, fechar] = app.botoes();
@@ -1174,7 +1242,7 @@ impl Vitral {
             vista.preencher(quadrado, letra);
             vista.preencher(quadrado.dentro(2), fundo_titulo);
             if foco {
-                vista.preencher(desloca(fechar), self.nativa(COR_FECHAR_FOCO));
+                vista.preencher(desloca(fechar), self.nativa(t.perigo_fundo));
             }
             let (cx, cy) = fechar.centro();
             for d in -6..=6 {
@@ -1189,7 +1257,7 @@ impl Vitral {
             return;
         };
         if app.sem_desenho || app.pontos.is_null() {
-            vista.preencher(desloca(dentro), self.nativa(cor::FUNDO));
+            vista.preencher(desloca(dentro), self.nativa(t.superficie));
             return;
         }
         let converter = !(self.info.deslocamento_r == 16 && self.info.deslocamento_b == 0);
@@ -1248,6 +1316,7 @@ impl Vitral {
     }
 
     fn desenhar_aviso(&self, vista: &mut Superficie, i: usize, ox: i32, oy: i32) {
+        let t = tema::atual();
         let app = &self.apps[i];
         let Some((caixa, ok, linhas)) = self.caixa_do_aviso(app) else {
             return;
@@ -1259,19 +1328,19 @@ impl Vitral {
             self.nativa(self.trilho.ilha().cor),
             false,
         );
-        vista.arredondado(desloca(caixa.dentro(2)), 8, self.nativa(cor::PAINEL), false);
+        vista.arredondado(desloca(caixa.dentro(2)), 8, self.nativa(t.elevada), false);
         for (n, linha) in linhas.iter().enumerate() {
             vista.texto(
                 linha,
                 caixa.x + 16 + ox,
                 caixa.y + 24 + n as i32 * 22 + oy,
                 2,
-                self.nativa(cor::BRANCO),
+                self.nativa(t.texto),
             );
         }
-        vista.arredondado(desloca(ok), 6, self.nativa(cor::TECLA_SINAL), false);
+        vista.arredondado(desloca(ok), 6, self.nativa(t.controle_forte), false);
         let x = ok.x + (ok.largura - largura_texto("OK", 2)) / 2;
-        vista.texto("OK", x + ox, ok.y + 12 + oy, 2, self.nativa(cor::BRANCO));
+        vista.texto("OK", x + ox, ok.y + 12 + oy, 2, self.nativa(t.texto));
     }
 
     /// Fecha o aviso da janela e avisa o app.
@@ -1288,7 +1357,7 @@ impl Vitral {
 
     /// O contorno da janela enquanto ela muda de tamanho.
     fn desenhar_contorno(&self, vista: &mut Superficie, q: Retangulo, ox: i32, oy: i32) {
-        let cor = self.nativa(cor::VERMELHO);
+        let cor = self.nativa(tema::atual().destaque);
         let (x, y, l, a) = (q.x + ox, q.y + oy, q.largura, q.altura);
         for (rx, ry, rl, ra) in [
             (x, y, l, 2),
@@ -1302,27 +1371,33 @@ impl Vitral {
 
     /// O ícone "Instalar o Upaon": um disco com a seta para dentro.
     fn desenhar_icone_instalar(&self, vista: &mut Superficie, ox: i32, oy: i32) {
+        let t = tema::atual();
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
         let q = ICONE_INSTALAR;
-        vista.arredondado(desloca(q), 14, self.nativa(0x1c1d24), false);
+        vista.arredondado_translucido(
+            desloca(q),
+            14,
+            self.nativa(t.elevada),
+            t.flutuante_opacidade,
+        );
         // O disco.
         let disco = Retangulo::novo(q.x + q.largura / 2 - 28, q.y + 18, 56, 40);
-        vista.arredondado(desloca(disco), 8, self.nativa(cor::TECLA_SINAL), false);
+        vista.arredondado(desloca(disco), 8, self.nativa(t.controle_forte), false);
         let luz = Retangulo::novo(
             disco.x + disco.largura - 14,
             disco.y + disco.altura - 10,
             6,
             4,
         );
-        vista.preencher(desloca(luz), self.nativa(cor::VERMELHO));
+        vista.preencher(desloca(luz), self.nativa(t.marca));
         // A seta.
         let haste = Retangulo::novo(disco.x + 25, disco.y + 6, 6, 16);
-        vista.preencher(desloca(haste), self.nativa(cor::VERMELHO));
+        vista.preencher(desloca(haste), self.nativa(t.destaque));
         for i in 0..8 {
             let linha = Retangulo::novo(disco.x + 20 + i / 2, disco.y + 22 + i / 2, 16 - i, 1);
-            vista.preencher(desloca(linha), self.nativa(cor::VERMELHO));
+            vista.preencher(desloca(linha), self.nativa(t.destaque));
         }
-        let branco = self.nativa(cor::BRANCO);
+        let branco = self.nativa(t.texto);
         for (i, linha) in ["Instalar", "o Upaon"].iter().enumerate() {
             let x = q.x + (q.largura - largura_texto(linha, 2)) / 2;
             vista.texto(linha, x + ox, q.y + 70 + i as i32 * 20 + oy, 2, branco);
@@ -1330,32 +1405,31 @@ impl Vitral {
     }
 
     fn desenhar_barra(&self, vista: &mut Superficie, ox: i32, oy: i32) {
+        let t = tema::atual();
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
         let barra = self.barra();
-        vista.preencher(desloca(barra), self.nativa(COR_BARRA));
+        vista.preencher_translucido(desloca(barra), self.nativa(t.barra), t.barra_opacidade);
         let linha = Retangulo::novo(0, barra.y, self.largura, 1);
-        vista.preencher(desloca(linha), self.nativa(cor::BORDA));
+        vista.preencher(desloca(linha), self.nativa(t.borda));
         // Início: a marca.
         let inicio = self.botao_inicio();
         let fundo_inicio = if self.menu {
-            cor::TECLA_SINAL
+            t.controle_forte
         } else {
-            cor::PAINEL
+            t.controle
         };
         vista.arredondado(desloca(inicio), 6, self.nativa(fundo_inicio), false);
-        let branco = self.nativa(cor::BRANCO);
+        let branco = self.nativa(t.texto);
         vista.texto("Upaon", inicio.x + 12 + ox, inicio.y + 8 + oy, 2, branco);
         let fim = inicio.x + 12 + largura_texto("Upaon", 2);
         let ponto = Retangulo::novo(fim + 3, inicio.y + 8 + 10, 4, 4);
-        vista.preencher(desloca(ponto), self.nativa(cor::VERMELHO));
+        vista.preencher(desloca(ponto), self.nativa(t.marca));
         // As ilhas: o número de cada uma, a de agora na cor dela, e o "+".
         for (i, botao) in self.botoes_das_ilhas() {
             let (texto, fundo, letra) = match self.trilho.ilhas.get(i) {
-                Some(ilha) if i == self.trilho.atual => {
-                    (format!("{}", i + 1), ilha.cor, cor::BRANCO)
-                }
-                Some(_) => (format!("{}", i + 1), 0x14151a, cor::BRANCO),
-                None => (String::from("+"), 0x14151a, cor::CINZA),
+                Some(ilha) if i == self.trilho.atual => (format!("{}", i + 1), ilha.cor, 0xffffff),
+                Some(_) => (format!("{}", i + 1), t.controle, t.texto),
+                None => (String::from("+"), t.controle, t.texto_suave),
             };
             vista.arredondado(desloca(botao), 6, self.nativa(fundo), false);
             let x = botao.x + (botao.largura - largura_texto(&texto, 2)) / 2;
@@ -1368,7 +1442,7 @@ impl Vitral {
                 continue;
             }
             let foco = self.foco == Some(id) && !app.minimizada;
-            let fundo = if foco { COR_TITULO_FOCO } else { 0x14151a };
+            let fundo = if foco { t.controle_forte } else { t.controle };
             vista.arredondado(desloca(botao), 6, self.nativa(fundo), false);
             if foco {
                 let traco = Retangulo::novo(
@@ -1377,13 +1451,13 @@ impl Vitral {
                     botao.largura - 16,
                     2,
                 );
-                vista.preencher(desloca(traco), self.nativa(cor::VERMELHO));
+                vista.preencher(desloca(traco), self.nativa(t.destaque));
             }
             let nome = cortar(&app.nome, botao.largura - 16);
             let letra = self.nativa(if app.minimizada {
-                0x6b6b74
+                t.texto_apagado
             } else {
-                cor::BRANCO
+                t.texto
             });
             vista.texto(&nome, botao.x + 8 + ox, botao.y + 8 + oy, 2, letra);
         }
@@ -1406,39 +1480,59 @@ impl Vitral {
             x + ox,
             barra.y + 12 + oy,
             2,
-            self.nativa(cor::CINZA),
+            self.nativa(t.texto_suave),
         );
         // No modo de teste, um aviso ao lado do relógio.
         if self.modo_imagem == Some(ModoImagem::Teste) {
             let aviso = "Modo de teste";
             let xa = x - 24 - largura_texto(aviso, 2);
-            vista.texto(
-                aviso,
-                xa + ox,
-                barra.y + 12 + oy,
-                2,
-                self.nativa(cor::VERMELHO),
-            );
+            vista.texto(aviso, xa + ox, barra.y + 12 + oy, 2, self.nativa(t.marca));
         }
     }
 
+    /// Um painel flutuante (menu, busca, notificação): a superfície elevada
+    /// um pouco translúcida, com a borda fina por cima.
+    fn painel_flutuante(&self, vista: &mut Superficie, q: Retangulo, raio: i32) {
+        let t = tema::atual();
+        // No claro, uma sombra suave embaixo; no escuro, a elevação já
+        // aparece pela cor mais clara.
+        if !t.escuro {
+            for i in 1..=8 {
+                let sombra = Retangulo::novo(
+                    q.x - i,
+                    q.y - i + 4 + i / 2,
+                    q.largura + 2 * i,
+                    q.altura + 2 * i,
+                );
+                vista.arredondado_translucido(sombra, raio + i, self.nativa(0x1a1d22), 4);
+            }
+        }
+        vista.arredondado_translucido(
+            q.dentro(1),
+            raio - 1,
+            self.nativa(t.elevada),
+            t.flutuante_opacidade,
+        );
+        vista.contorno_arredondado(q, raio, self.nativa(t.borda));
+    }
+
     fn desenhar_menu(&self, vista: &mut Superficie, ox: i32, oy: i32) {
+        let t = tema::atual();
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
         let menu = self.retangulo_menu();
-        vista.arredondado(desloca(menu), 10, self.nativa(cor::BORDA), false);
-        vista.arredondado(desloca(menu.dentro(1)), 9, self.nativa(cor::PAINEL), false);
+        self.painel_flutuante(vista, desloca(menu), 12);
         let itens = self.itens_menu();
         let primeiro_do_sistema = self.catalogo.len();
         for (i, (nome, q)) in itens.iter().enumerate() {
             if i == self.item_menu {
-                vista.arredondado(desloca(*q), 6, self.nativa(cor::TECLA), false);
+                vista.arredondado(desloca(*q), 6, self.nativa(t.controle_forte), false);
             }
             if i == primeiro_do_sistema {
                 let linha = Retangulo::novo(q.x + 8, q.y - 1, q.largura - 16, 1);
-                vista.preencher(desloca(linha), self.nativa(cor::BORDA));
+                vista.preencher(desloca(linha), self.nativa(t.borda));
             }
             let sistema = i >= primeiro_do_sistema;
-            let letra = self.nativa(if sistema { cor::CINZA } else { cor::BRANCO });
+            let letra = self.nativa(if sistema { t.texto_suave } else { t.texto });
             vista.texto(nome, q.x + 12 + ox, q.y + 10 + oy, 2, letra);
         }
     }
@@ -1465,23 +1559,23 @@ impl Vitral {
     }
 
     fn area_das_notificacoes(&self) -> Retangulo {
-        Retangulo::novo(
+        com_sombra(Retangulo::novo(
             self.largura - LARGURA_NOTIFICACAO - 16,
             16,
             LARGURA_NOTIFICACAO,
             NOTIFICACOES_NA_TELA as i32 * (ALTURA_NOTIFICACAO + 8),
-        )
+        ))
     }
 
     fn desenhar_notificacoes(&self, vista: &mut Superficie, r: Retangulo, ox: i32, oy: i32) {
+        let t = tema::atual();
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
         for (i, q) in self.lugares_das_notificacoes() {
-            if cruzar(q, r).is_none() {
+            if cruzar(com_sombra(q), r).is_none() {
                 continue;
             }
             let n = &self.notificacoes[i];
-            vista.arredondado(desloca(q), 10, self.nativa(cor::BORDA), false);
-            vista.arredondado(desloca(q.dentro(1)), 9, self.nativa(cor::PAINEL), false);
+            self.painel_flutuante(vista, desloca(q), 12);
             let traco = Retangulo::novo(q.x + 1, q.y + 10, 3, q.altura - 20);
             vista.preencher(desloca(traco), self.nativa(self.trilho.ilha().cor));
             let de = cortar(&n.de, q.largura - 32);
@@ -1490,7 +1584,7 @@ impl Vitral {
                 q.x + 16 + ox,
                 q.y + 10 + oy,
                 1,
-                self.nativa(cor::CINZA),
+                self.nativa(t.texto_suave),
             );
             let texto = cortar(&n.texto, q.largura - 32);
             vista.texto(
@@ -1498,7 +1592,7 @@ impl Vitral {
                 q.x + 16 + ox,
                 q.y + 30 + oy,
                 2,
-                self.nativa(cor::BRANCO),
+                self.nativa(t.texto),
             );
         }
     }
@@ -1546,17 +1640,18 @@ impl Vitral {
     }
 
     fn desenhar_arrastado(&self, vista: &mut Superficie, q: Retangulo, ox: i32, oy: i32) {
+        let t = tema::atual();
         let Some(a) = &self.arrastado else { return };
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
         vista.arredondado(desloca(q), 8, self.nativa(self.trilho.ilha().cor), false);
-        vista.arredondado(desloca(q.dentro(2)), 6, self.nativa(cor::PAINEL), false);
+        vista.arredondado(desloca(q.dentro(2)), 6, self.nativa(t.elevada), false);
         let texto = cortar(&a.texto, q.largura - 24);
         vista.texto(
             &texto,
             q.x + 12 + ox,
             q.y + 10 + oy,
             2,
-            self.nativa(cor::BRANCO),
+            self.nativa(t.texto),
         );
     }
 
@@ -1672,7 +1767,12 @@ impl Vitral {
         } else {
             "Reduzir movimento: ligar"
         };
-        let mut acoes: Vec<&'static str> = alloc::vec!["Nova ilha", movimento];
+        let aparencia = if tema::atual().escuro {
+            "Tema claro"
+        } else {
+            "Tema escuro"
+        };
+        let mut acoes: Vec<&'static str> = alloc::vec!["Nova ilha", movimento, aparencia];
         acoes.extend_from_slice(self.itens_do_sistema());
         for nome in acoes {
             let outros: &[&str] = match nome {
@@ -1680,6 +1780,15 @@ impl Vitral {
                 "Sair" => &["logout", "exit", "sair da sessao"],
                 "Nova ilha" => &["area de trabalho", "workspace"],
                 n if n.starts_with("Reduzir") => &["animacoes", "acessibilidade", "movimento"],
+                n if n.starts_with("Tema") => &[
+                    "aparencia",
+                    "modo claro",
+                    "modo escuro",
+                    "modo noturno",
+                    "dark mode",
+                    "light mode",
+                    "cores",
+                ],
                 _ => &[],
             };
             let nota = busca::nota(&pedido, nome, outros);
@@ -1727,27 +1836,22 @@ impl Vitral {
     }
 
     fn desenhar_busca(&self, vista: &mut Superficie, ox: i32, oy: i32) {
+        let t = tema::atual();
         let Some(b) = &self.busca else { return };
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
         let caixa = self.retangulo_busca();
-        vista.arredondado(desloca(caixa), 12, self.nativa(cor::BORDA), false);
-        vista.arredondado(
-            desloca(caixa.dentro(1)),
-            11,
-            self.nativa(cor::PAINEL),
-            false,
-        );
+        self.painel_flutuante(vista, desloca(caixa), 12);
         let campo = Retangulo::novo(
             caixa.x + 12,
             caixa.y + 12,
             caixa.largura - 24,
             ALTURA_CAMPO_BUSCA,
         );
-        vista.arredondado(desloca(campo), 8, self.nativa(cor::TECLA), false);
+        vista.arredondado(desloca(campo), 6, self.nativa(t.controle), false);
         let (texto, letra) = if b.texto.is_empty() {
-            (String::from("Buscar apps, janelas e ações"), cor::CINZA)
+            (String::from("Buscar apps, janelas e ações"), t.texto_suave)
         } else {
-            (format!("{}_", b.texto), cor::BRANCO)
+            (format!("{}_", b.texto), t.texto)
         };
         let texto = cortar(&texto, campo.largura - 24);
         vista.texto(
@@ -1761,24 +1865,25 @@ impl Vitral {
         for linha in self.linhas_da_busca(&resultados) {
             match linha {
                 LinhaDaBusca::Grupo(nome, q) => {
-                    vista.texto(nome, q.x + ox, q.y + 8 + oy, 1, self.nativa(cor::CINZA));
+                    vista.escrever(
+                        nome,
+                        q.x + 4 + ox,
+                        q.y + 7 + oy,
+                        12.0,
+                        libtela::letras::Estilo::Titulo,
+                        self.nativa(t.texto_suave),
+                    );
                 }
                 LinhaDaBusca::Resultado(i, q) => {
                     if i == b.item {
                         // O escolhido: fundo mais claro e um traço, para não
                         // depender só da cor.
-                        vista.arredondado(desloca(q), 6, self.nativa(cor::TECLA), false);
+                        vista.arredondado(desloca(q), 6, self.nativa(t.controle_forte), false);
                         let traco = Retangulo::novo(q.x, q.y + 6, 3, q.altura - 12);
                         vista.preencher(desloca(traco), self.nativa(self.trilho.ilha().cor));
                     }
                     let nome = cortar(&resultados[i].nome, q.largura - 24);
-                    vista.texto(
-                        &nome,
-                        q.x + 12 + ox,
-                        q.y + 9 + oy,
-                        2,
-                        self.nativa(cor::BRANCO),
-                    );
+                    vista.texto(&nome, q.x + 12 + ox, q.y + 9 + oy, 2, self.nativa(t.texto));
                 }
             }
         }
@@ -1789,7 +1894,7 @@ impl Vitral {
             return;
         }
         self.abrir_menu(false);
-        let r = self.retangulo_busca();
+        let r = com_sombra(self.retangulo_busca());
         self.busca = abrir.then(|| Busca {
             texto: String::new(),
             item: 0,
@@ -1819,19 +1924,58 @@ impl Vitral {
                 }
             }
             Acao::Sistema(nome) if nome.starts_with("Reduzir movimento") => {
-                self.reduzir_movimento = !self.reduzir_movimento;
-                self.animacao = None;
-                eimprimirln!(
-                    "vitral: reduzir movimento {}",
-                    if self.reduzir_movimento {
-                        "ligado"
-                    } else {
-                        "desligado"
-                    }
-                );
+                self.mudar_reduzir_movimento(!self.reduzir_movimento);
+            }
+            Acao::Sistema(nome) if nome.starts_with("Tema") => {
+                self.mudar_tema(nome == "Tema escuro");
             }
             Acao::Sistema(nome) => self.acao_do_sistema(nome),
         }
+    }
+
+    /// Liga ou desliga o "Reduzir movimento" e guarda a escolha.
+    fn mudar_reduzir_movimento(&mut self, ligado: bool) {
+        self.reduzir_movimento = ligado;
+        self.animacao = None;
+        let texto =
+            format!("# Acessibilidade da área de trabalho.\nreduzir_movimento = {ligado}\n");
+        if let Err(e) = guardar_config(ARQUIVO_ACESSIBILIDADE, &texto) {
+            eimprimirln!("vitral: não consegui guardar o reduzir movimento: {e}");
+        }
+        eimprimirln!(
+            "vitral: reduzir movimento {}",
+            if ligado { "ligado" } else { "desligado" }
+        );
+    }
+
+    /// Troca o tema: guarda a escolha, avisa todos os apps e redesenha.
+    fn mudar_tema(&mut self, escuro: bool) {
+        if !tema::mudar(escuro) {
+            return;
+        }
+        if let Err(e) = guardar_tema(escuro) {
+            eimprimirln!("vitral: não consegui guardar o tema: {e}");
+        }
+        for app in &self.apps {
+            let _ = Mensagem::Tema { escuro }.enviar(app.eventos.descritor());
+        }
+        self.anunciar_tema();
+        self.recompor(self.tela_toda());
+    }
+
+    /// Escreve o tema e as cores principais (para os testes conferirem a
+    /// tela): `barra` é a cor de um ponto da barra já misturada com o fundo.
+    fn anunciar_tema(&self) {
+        let t = tema::atual();
+        eimprimirln!(
+            "vitral: tema {}; fundo={:06x} superficie={:06x} destaque={:06x} titulo={:06x} barra={:06x}",
+            tema::nome(t.escuro),
+            self.cor_do_fundo(self.altura / 3),
+            t.superficie,
+            t.destaque,
+            t.titulo_foco,
+            self.cor_da_barra(self.altura - 2),
+        );
     }
 
     /// As teclas com a busca aberta.
@@ -1863,7 +2007,7 @@ impl Vitral {
         if let Some(b) = &mut self.busca {
             b.item = b.item.min(quantos.saturating_sub(1));
         }
-        let r = self.retangulo_busca();
+        let r = com_sombra(self.retangulo_busca());
         self.recompor(r);
     }
 
@@ -1938,6 +2082,11 @@ impl Vitral {
         let mut campo = [0u8; 16];
         let b = nome.as_bytes();
         campo[..b.len().min(16)].copy_from_slice(&b[..b.len().min(16)]);
+        // O tema vai antes, para o app já desenhar com ele.
+        Mensagem::Tema {
+            escuro: tema::atual().escuro,
+        }
+        .enviar(app.eventos.descritor())?;
         Mensagem::Janela {
             id: app.id,
             largura: largura as u32,
@@ -2472,7 +2621,7 @@ impl Vitral {
         }
         self.menu = abrir;
         self.item_menu = 0;
-        let r = juntar(self.retangulo_menu(), self.barra());
+        let r = juntar(com_sombra(self.retangulo_menu()), self.barra());
         self.recompor(r);
     }
 
@@ -2630,6 +2779,20 @@ impl Vitral {
                 });
                 if let Some(q) = self.retangulo_do_arrastado() {
                     self.recompor(q);
+                }
+            }
+            Mensagem::Preferencia { id, chave, valor } => {
+                let Some(app) = self.app(id) else { return };
+                eimprimirln!(
+                    "vitral: preferência {chave}={valor} pedida por {}",
+                    app.programa
+                );
+                match chave {
+                    libtela::protocolo::preferencia::TEMA => self.mudar_tema(valor != 0),
+                    libtela::protocolo::preferencia::REDUZIR_MOVIMENTO => {
+                        self.mudar_reduzir_movimento(valor != 0)
+                    }
+                    _ => {}
                 }
             }
             Mensagem::PedirColar { id } => {
@@ -3149,7 +3312,7 @@ impl Vitral {
                     }
                     _ => return,
                 }
-                let r = self.retangulo_menu();
+                let r = com_sombra(self.retangulo_menu());
                 self.recompor(r);
                 return;
             }

@@ -1,0 +1,6 @@
+# Receita do pacote configuracoes: o app Configurações (Etapa 12e).
+nome = "configuracoes"
+versao = "0.1.0"
+descricao = "Configurações do Upaon: aparência, acessibilidade e licenças das fontes"
+essencial = true
+programa = "configuracoes"

@@ -42,6 +42,9 @@ pub enum Evento {
     /// O texto da área de transferência que o app pediu
     /// ([`Janela::pedir_colar`]); vazio se não havia nada.
     Colado(alloc::string::String),
+    /// O tema mudou: [`crate::tema::atual`] já é o novo, e o app desenha
+    /// tudo de novo.
+    Tema,
     /// Um texto arrastado de outro app (ou de outra ilha) foi solto nesta
     /// janela, em (x, y) da área.
     Solto {
@@ -94,12 +97,18 @@ impl Janela {
     /// Espera o `vitral` mandar a janela e mapeia a memória dela.
     pub fn abrir() -> Result<Janela, &'static str> {
         let mut leitor = Leitor::novo(descritor::ENTRADA);
+        // O tema vem antes da janela, para o primeiro desenho já sair certo.
+        let mut primeira = leitor.proxima();
+        while let Some(Mensagem::Tema { escuro }) = primeira {
+            crate::tema::mudar(escuro);
+            primeira = leitor.proxima();
+        }
         let Some(Mensagem::Janela {
             id,
             largura,
             altura,
             nome,
-        }) = leitor.proxima()
+        }) = primeira
         else {
             return Err(
                 "este app precisa ser aberto pelo vitral (por exemplo: elevar vitral calculadora)",
@@ -230,6 +239,27 @@ impl Janela {
         let _ = Mensagem::PedirColar { id: self.id }.enviar(descritor::SAIDA);
     }
 
+    /// Pede ao `vitral` para trocar o tema de todo o sistema (as
+    /// Configurações usam). A troca chega a este app como `Evento::Tema`.
+    pub fn pedir_tema(&self, escuro: bool) {
+        let _ = Mensagem::Preferencia {
+            id: self.id,
+            chave: crate::protocolo::preferencia::TEMA,
+            valor: escuro as u8,
+        }
+        .enviar(descritor::SAIDA);
+    }
+
+    /// Pede ao `vitral` para ligar ou desligar o "Reduzir movimento".
+    pub fn pedir_reduzir_movimento(&self, ligado: bool) {
+        let _ = Mensagem::Preferencia {
+            id: self.id,
+            chave: crate::protocolo::preferencia::REDUZIR_MOVIMENTO,
+            valor: ligado as u8,
+        }
+        .enviar(descritor::SAIDA);
+    }
+
     /// Avisa que o primeiro desenho está pronto.
     pub fn pronto(&self) {
         let _ = Mensagem::Pronto { id: self.id }.enviar(descritor::SAIDA);
@@ -252,6 +282,11 @@ impl Janela {
                     });
                 }
                 Mensagem::Fechar => return Some(Evento::Fechar),
+                Mensagem::Tema { escuro } => {
+                    if crate::tema::mudar(escuro) {
+                        return Some(Evento::Tema);
+                    }
+                }
                 Mensagem::AvisoFechado { id } if id == self.id => {
                     return Some(Evento::AvisoFechado);
                 }

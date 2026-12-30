@@ -67,6 +67,44 @@ pub fn misturar(fundo: u32, frente: u32, alfa: u32) -> u32 {
     canal(16) | canal(8) | canal(0)
 }
 
+/// Quanto do ponto (x, y) cai dentro do retângulo de cantos arredondados,
+/// de 0 a 16 (4 x 4 amostras nos cantos).
+fn cobertura(r: Retangulo, raio: i32, x: i32, y: i32) -> u32 {
+    if x < r.x || y < r.y || x >= r.x + r.largura || y >= r.y + r.altura {
+        return 0;
+    }
+    let raio = raio.min(r.largura / 2).min(r.altura / 2).max(0);
+    let esquerda = x < r.x + raio;
+    let direita = x >= r.x + r.largura - raio;
+    let em_cima = y < r.y + raio;
+    let embaixo = y >= r.y + r.altura - raio;
+    if !((esquerda || direita) && (em_cima || embaixo)) {
+        return 16;
+    }
+    let cx = if esquerda {
+        r.x + raio
+    } else {
+        r.x + r.largura - raio
+    } as f32;
+    let cy = if em_cima {
+        r.y + raio
+    } else {
+        r.y + r.altura - raio
+    } as f32;
+    let raio = raio as f32;
+    let mut dentro = 0;
+    for sy in 0..4 {
+        for sx in 0..4 {
+            let ax = x as f32 + (sx as f32 + 0.5) / 4.0 - cx;
+            let ay = y as f32 + (sy as f32 + 0.5) / 4.0 - cy;
+            if ax * ax + ay * ay <= raio * raio {
+                dentro += 1;
+            }
+        }
+    }
+    dentro
+}
+
 /// Uma imagem para desenhar: a janela de um app ou a tela do `vitral`.
 pub struct Superficie {
     pontos: *mut u32,
@@ -134,6 +172,48 @@ impl Superficie {
         for y in y0..y1 {
             for x in x0..x1 {
                 self.pintar(x, y, cor);
+            }
+        }
+    }
+
+    /// Põe a cor sobre o retângulo com a opacidade (0 a 255): o que está
+    /// embaixo aparece um pouco (a transparência simples da Etapa 12e).
+    pub fn preencher_translucido(&mut self, r: Retangulo, cor: u32, opacidade: u32) {
+        if opacidade >= 255 {
+            return self.preencher(r, cor);
+        }
+        let x0 = r.x.max(0);
+        let y0 = r.y.max(0);
+        let x1 = (r.x + r.largura).min(self.largura);
+        let y1 = (r.y + r.altura).min(self.altura);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                self.misturar(x, y, cor, opacidade);
+            }
+        }
+    }
+
+    /// O retângulo arredondado com opacidade (0 a 255), como em
+    /// [`Superficie::preencher_translucido`].
+    pub fn arredondado_translucido(&mut self, r: Retangulo, raio: i32, cor: u32, opacidade: u32) {
+        let opacidade = opacidade.min(255);
+        for y in r.y.max(0)..(r.y + r.altura).min(self.altura) {
+            for x in r.x.max(0)..(r.x + r.largura).min(self.largura) {
+                let dentro = cobertura(r, raio, x, y);
+                self.misturar(x, y, cor, opacidade * dentro / 16);
+            }
+        }
+    }
+
+    /// Só a borda de um ponto de largura do retângulo arredondado, sem
+    /// mexer no miolo (para os painéis translúcidos).
+    pub fn contorno_arredondado(&mut self, r: Retangulo, raio: i32, cor: u32) {
+        let miolo = r.dentro(1);
+        for y in r.y.max(0)..(r.y + r.altura).min(self.altura) {
+            for x in r.x.max(0)..(r.x + r.largura).min(self.largura) {
+                let fora = cobertura(r, raio, x, y);
+                let dentro = cobertura(miolo, raio - 1, x, y);
+                self.misturar(x, y, cor, 255 * fora.saturating_sub(dentro) / 16);
             }
         }
     }

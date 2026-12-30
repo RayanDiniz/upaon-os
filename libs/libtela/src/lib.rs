@@ -7,6 +7,7 @@
 //! - `janela`: o app pede a janela ao `vitral`, desenha nela e recebe o
 //!   toque e as teclas.
 //! - `botao`: um botão com rótulo, foco e toque.
+//! - `tema`: as cores dos temas claro e escuro.
 //! - `letras`: as fontes do pacote `fontes` (Inter, Noto Sans, JetBrains
 //!   Mono), desenhadas pela `zinidtech-desenho`.
 //!
@@ -24,8 +25,10 @@ pub mod desenho;
 pub mod janela;
 pub mod letras;
 pub mod protocolo;
+pub mod tema;
 
 pub use botao::Botao;
 pub use desenho::{Retangulo, Superficie, cor};
 pub use janela::{Evento, Janela};
 pub use protocolo::{Fase, Mensagem, Tecla, modificador};
+pub use tema::Tema;

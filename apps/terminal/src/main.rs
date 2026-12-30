@@ -28,7 +28,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use libtela::protocolo::{TEXTO_FIM, TEXTO_MAXIMO};
-use libtela::{Evento, Janela, Mensagem, Retangulo, Tecla, modificador};
+use libtela::{Evento, Janela, Mensagem, Retangulo, Tecla, modificador, tema};
 use libupaon::abi::descritor;
 use libupaon::arquivos::{self, Arquivo, criar_canal};
 use libupaon::eimprimirln;
@@ -43,9 +43,16 @@ const SHELL: &str = "/sistema/atual/bin/mare";
 const LARGURA_LETRA: i32 = 8;
 const ALTURA_LETRA: i32 = 12;
 const MARGEM: i32 = 6;
-const FUNDO: u32 = 0x0e0f12;
-const COR_CURSOR: u32 = 0xe32636;
 const MAXIMO_HISTORICO: usize = 100;
+
+/// O fundo do terminal: um pouco mais fundo que a superfície das janelas.
+fn fundo() -> u32 {
+    if tema::atual().escuro {
+        0x111317
+    } else {
+        0xfcfcfd
+    }
+}
 
 fn principal() -> i32 {
     let args: Vec<&str> = libupaon::argumentos().skip(1).collect();
@@ -84,6 +91,11 @@ fn principal() -> i32 {
                 apertada: true,
                 modificadores,
             } => t.tecla(tecla, modificadores),
+            Evento::Tema => {
+                eimprimirln!("terminal: tema {}", tema::nome(tema::atual().escuro));
+                t.desenhar(&mut janela, true);
+                continue;
+            }
             Evento::Redimensionar { largura, altura } => {
                 let (colunas, linhas) = tamanho_da_grade(largura, altura);
                 t.grade.redimensionar(colunas, linhas);
@@ -315,7 +327,7 @@ impl Terminal {
         if tudo {
             janela
                 .superficie()
-                .preencher(Retangulo::novo(0, 0, largura, altura), FUNDO);
+                .preencher(Retangulo::novo(0, 0, largura, altura), fundo());
             self.grade.sujar_tudo();
         }
         // A linha do cursor antigo e a do novo também se redesenham.
@@ -333,14 +345,14 @@ impl Terminal {
             self.grade.sujas[y] = false;
             let topo = MARGEM + y as i32 * ALTURA_LETRA;
             let sup = janela.superficie();
-            sup.preencher(Retangulo::novo(0, topo, largura, ALTURA_LETRA), FUNDO);
+            sup.preencher(Retangulo::novo(0, topo, largura, ALTURA_LETRA), fundo());
             for x in 0..self.grade.colunas {
                 let celula = self.grade.celula(x, y);
                 let esquerda = MARGEM + x as i32 * LARGURA_LETRA;
                 if y == cy && x == self.grade.cx {
                     sup.preencher(
                         Retangulo::novo(esquerda, topo + ALTURA_LETRA - 3, LARGURA_LETRA, 2),
-                        COR_CURSOR,
+                        tema::atual().destaque,
                     );
                 }
                 if celula.letra != ' ' {
@@ -350,7 +362,7 @@ impl Terminal {
                         esquerda,
                         topo + 2,
                         1,
-                        celula.cor,
+                        grade::tom(celula.cor),
                     );
                 }
             }
