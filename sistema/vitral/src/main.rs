@@ -94,6 +94,7 @@ extern crate alloc;
 mod busca;
 mod catalogo;
 mod entrar;
+mod movel;
 mod trilho;
 
 use alloc::format;
@@ -111,6 +112,7 @@ use libupaon::eimprimirln;
 use libupaon::processo::{self, HERDAR};
 
 use entrar::{Pedido, Sessao, TelaDeEntrada};
+use movel::{Movel, TeclaNaTela};
 use trilho::{Encaixe, Tamanho, Trilho};
 
 libupaon::programa!(principal);
@@ -209,15 +211,23 @@ struct App {
     arraste_chegando: Vec<u8>,
     /// O app ainda não desenhou no tamanho atual.
     sem_desenho: bool,
+    /// Sem borda nem barra de título (a Edição Móvel: o app ocupa a tela).
+    sem_moldura: bool,
 }
 
 impl App {
     /// A janela inteira: borda, barra de título e área.
     fn moldura(&self) -> Retangulo {
+        if self.sem_moldura {
+            return self.area;
+        }
         moldura_de(self.area)
     }
 
     fn titulo(&self) -> Retangulo {
+        if self.sem_moldura {
+            return Retangulo::novo(self.area.x, self.area.y, 0, 0);
+        }
         Retangulo::novo(
             self.area.x,
             self.area.y - px(ALTURA_TITULO),
@@ -499,6 +509,8 @@ struct Vitral {
     arrastado: Option<TextoArrastado>,
     /// Onde o dedo (ou a seta com o botão apertado) está.
     ponto: (i32, i32),
+    /// A Edição Móvel (Etapa 13): um app por vez, na tela inteira.
+    movel: Option<Movel>,
 }
 
 /// `reduzir_movimento = true` em `/config/vitral/acessibilidade.toml`.
@@ -542,13 +554,27 @@ fn guardar_config(caminho: &str, texto: &str) -> Result<(), libupaon::Erro> {
 
 /// A escala guardada em `/config/vitral/aparencia.toml` (`escala = 150`),
 /// se houver.
+/// A Edição Móvel está ligada (para a escala guardada à parte: o celular
+/// tem a dele, `escala_movel`).
+static EDICAO_MOVEL: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+fn chave_da_escala(movel: bool) -> &'static str {
+    if movel { "escala_movel" } else { "escala" }
+}
+
 fn ler_escala() -> Option<u32> {
+    ler_escala_de(chave_da_escala(
+        EDICAO_MOVEL.load(core::sync::atomic::Ordering::Relaxed),
+    ))
+}
+
+fn ler_escala_de(nome: &str) -> Option<u32> {
     let texto = libupaon::arquivos::ler_arquivo(ARQUIVO_APARENCIA).ok()?;
     let texto = String::from_utf8(texto).ok()?;
     texto.lines().find_map(|l| {
         let l = l.split('#').next().unwrap_or("");
         let (chave, valor) = l.split_once('=')?;
-        if chave.trim() != "escala" {
+        if chave.trim() != nome {
             return None;
         }
         let e: u32 = valor.trim().trim_end_matches('%').parse().ok()?;
@@ -569,14 +595,57 @@ fn escala_automatica(largura: u32, altura: u32) -> u32 {
 }
 
 /// Guarda o tema e a escala para a próxima vez.
+/// A Edição Móvel (Etapa 13): `edicao=movel` na linha de comando do
+/// núcleo ou `edicao = "movel"` em `/config/edicao.toml`.
+fn ler_edicao_movel() -> bool {
+    let na_partida = libupaon::arquivos::ler_arquivo("/info/partida")
+        .ok()
+        .map(|t| String::from_utf8_lossy(&t).into_owned())
+        .is_some_and(|t| t.split_whitespace().any(|o| o == "edicao=movel"));
+    let no_arquivo = libupaon::arquivos::ler_arquivo("/config/edicao.toml")
+        .ok()
+        .map(|t| String::from_utf8_lossy(&t).into_owned())
+        .is_some_and(|t| {
+            t.lines().any(|l| {
+                l.split('#')
+                    .next()
+                    .and_then(|l| l.split_once('='))
+                    .is_some_and(|(c, v)| {
+                        c.trim() == "edicao" && v.trim().trim_matches('"') == "movel"
+                    })
+            })
+        });
+    na_partida || no_arquivo
+}
+
+/// A escala do celular pela largura da tela em pé: a tela de 720 pontos
+/// do PinePhone fica com 360 pontos "de verdade", como nos outros
+/// celulares.
+fn escala_movel(largura: u32, altura: u32) -> u32 {
+    let lado = largura.min(altura);
+    if lado >= 720 {
+        200
+    } else if lado >= 540 {
+        150
+    } else {
+        100
+    }
+}
+
 fn guardar_aparencia() -> Result<(), libupaon::Erro> {
-    let texto = format!(
+    let movel = EDICAO_MOVEL.load(core::sync::atomic::Ordering::Relaxed);
+    let mut texto = format!(
         "# A aparência do Upaon: o tema (\"claro\" ou \"escuro\") e a escala\n\
-         # da interface, de 100 a 200 em passos de 25.\n\
-         tema = \"{}\"\nescala = {}\n",
+         # da interface, de 100 a 200 em passos de 25 (a do celular, na Edição\n\
+         # Móvel, é a escala_movel).\n\
+         tema = \"{}\"\n{} = {}\n",
         tema::nome(tema::atual().escuro),
+        chave_da_escala(movel),
         tema::escala()
     );
+    if let Some(outra) = ler_escala_de(chave_da_escala(!movel)) {
+        texto += &format!("{} = {outra}\n", chave_da_escala(!movel));
+    }
     guardar_config(ARQUIVO_APARENCIA, &texto)
 }
 
@@ -696,10 +765,19 @@ fn principal() -> i32 {
         }
     };
     eimprimirln!("vitral: tela {}x{}", info.largura, info.altura);
+    let edicao_movel = ler_edicao_movel();
+    EDICAO_MOVEL.store(edicao_movel, core::sync::atomic::Ordering::Relaxed);
+    if edicao_movel {
+        eimprimirln!("vitral: Edição Móvel");
+    }
     tema::mudar(ler_tema_escuro());
-    tema::mudar_escala(
-        ler_escala().unwrap_or_else(|| escala_automatica(info.largura, info.altura)),
-    );
+    tema::mudar_escala(ler_escala().unwrap_or_else(|| {
+        if edicao_movel {
+            escala_movel(info.largura, info.altura)
+        } else {
+            escala_automatica(info.largura, info.altura)
+        }
+    }));
     match libtela::letras::fonte_da_interface() {
         Some(fonte) => eimprimirln!("vitral: fonte da interface: {fonte}"),
         None => eimprimirln!("vitral: sem o pacote de fontes; texto com a fonte de emergência"),
@@ -770,6 +848,7 @@ fn principal() -> i32 {
         area_de_transferencia: String::new(),
         arrastado: None,
         ponto: (0, 0),
+        movel: edicao_movel.then(Movel::default),
     };
     // Pelo `elevar vitral`: os apps rodam com a conta de quem chamou.
     let eu = libupaon::usuario::quem_sou();
@@ -826,6 +905,9 @@ fn principal() -> i32 {
             vitral.abrir_app(nome);
         }
         eimprimirln!("vitral: área de trabalho pronta");
+        if m_app_none(&vitral.movel) {
+            vitral.anunciar_inicio();
+        }
     }
 
     let mut leitor = Leitor::novo(pedidos.descritor());
@@ -851,6 +933,11 @@ fn principal() -> i32 {
 
 /// O retângulo de um painel flutuante com a sombra suave em volta (no tema
 /// claro), para redesenhar a sombra junto.
+/// A Edição Móvel está na tela inicial.
+fn m_app_none(movel: &Option<Movel>) -> bool {
+    movel.as_ref().is_some_and(|m| m.app.is_none())
+}
+
 fn com_sombra(r: Retangulo) -> Retangulo {
     Retangulo::novo(r.x - 9, r.y - 1, r.largura + 18, r.altura + 18)
 }
@@ -1065,6 +1152,10 @@ impl Vitral {
     /// e para os testes. O trilho da ilha vai para o registro:
     /// `vitral: trilho da Ilha 1: calculadora 0+426, terminal 426+640`.
     fn arrumar(&mut self) {
+        if self.movel.is_some() {
+            self.arrumar_movel();
+            return;
+        }
         let minimizadas = self.minimizadas();
         let lugares = self
             .trilho
@@ -1295,6 +1386,20 @@ impl Vitral {
         if let Some(tela) = &self.tela_de_entrada {
             let (l, a) = (self.largura, self.altura);
             tela.desenhar(&mut vista, l, a, ox, oy, |c| self.nativa(c));
+        } else if let Some(m) = &self.movel
+            && m.app.is_none()
+        {
+            let abertos: Vec<String> = self.apps.iter().map(|a| a.nome.clone()).collect();
+            let apps: Vec<String> = self.catalogo.iter().map(|e| e.nome.clone()).collect();
+            movel::desenhar_inicio(
+                &mut vista,
+                self.largura,
+                &abertos,
+                &apps,
+                |c| self.nativa(c),
+                ox,
+                oy,
+            );
         }
         // Numa animação, as janelas que andam são desenhadas no lugar do
         // quadro (o toque e o app usam o lugar de verdade).
@@ -1330,7 +1435,9 @@ impl Vitral {
         {
             self.desenhar_contorno(&mut vista, nova, ox, oy);
         }
-        if self.tela_de_entrada.is_none() && cruzar(self.barra(), r).is_some() {
+        if self.movel.is_some() {
+            self.desenhar_movel(&mut vista, r, ox, oy);
+        } else if self.tela_de_entrada.is_none() && cruzar(self.barra(), r).is_some() {
             self.desenhar_barra(&mut vista, ox, oy);
         }
         if self.menu && cruzar(com_sombra(self.retangulo_menu()), r).is_some() {
@@ -2171,7 +2278,7 @@ impl Vitral {
     }
 
     fn abrir_busca(&mut self, abrir: bool) {
-        if self.busca.is_some() == abrir {
+        if self.busca.is_some() == abrir || (abrir && self.movel.is_some()) {
             return;
         }
         self.abrir_menu(false);
@@ -2259,7 +2366,8 @@ impl Vitral {
         self.modos = modos;
         self.modos_na_hora = na_hora;
         self.saidas = libupaon::tela::saidas().unwrap_or_default();
-        if !na_hora || self.saidas.is_empty() {
+        // O celular fica na resolução da tela dele, sem outros monitores.
+        if !na_hora || self.saidas.is_empty() || self.movel.is_some() {
             self.ler_monitores();
             return;
         }
@@ -2794,8 +2902,15 @@ impl Vitral {
             copia_chegando: Vec::new(),
             arraste_chegando: Vec::new(),
             sem_desenho: true,
+            sem_moldura: self.movel.is_some(),
         });
         eimprimirln!("vitral: abri {programa} (processo {pid})");
+        if self.movel.is_some() {
+            // No celular, o app novo ocupa a tela.
+            self.trilho.inserir(id, tamanho, None);
+            self.mostrar_no_movel(Some(id));
+            return Ok(());
+        }
         let foco = self.foco.filter(|&f| self.app(f).is_some_and(|a| !a.fora));
         if entrada.flutuante {
             // Na camada flutuante, no meio da área, presa à janela em foco.
@@ -3006,6 +3121,235 @@ impl Vitral {
         self.depois_de_trocar_ilha();
     }
 
+    // ---- A Edição Móvel (Etapa 13) ----
+
+    /// A área do app no celular: entre a barra de status e a de gestos, e
+    /// acima do teclado quando ele está aberto.
+    fn area_movel(&self) -> Retangulo {
+        let teclado = self.movel.as_ref().is_some_and(|m| m.teclado);
+        let topo = px(movel::ALTURA_STATUS);
+        let baixo = px(movel::ALTURA_GESTOS) + if teclado { movel::altura_teclado() } else { 0 };
+        Retangulo::novo(0, topo, self.largura, self.altura - topo - baixo)
+    }
+
+    /// Põe o app `app` na tela (`None`: a tela inicial).
+    fn mostrar_no_movel(&mut self, app: Option<u32>) {
+        let Some(m) = &mut self.movel else { return };
+        m.app = app;
+        self.foco = app;
+        self.arrumar();
+        match app.and_then(|id| self.app(id)) {
+            Some(a) => eimprimirln!("vitral: móvel: {} na tela", a.programa),
+            None => self.anunciar_inicio(),
+        }
+    }
+
+    /// Escreve no registro onde fica cada coisa da tela inicial, para os
+    /// testes: `vitral: móvel: tela inicial; calculadora=90,170 ...`.
+    fn anunciar_inicio(&self) {
+        let mut texto = String::from("vitral: móvel: tela inicial;");
+        for (app, (linha, fechar)) in self
+            .apps
+            .iter()
+            .zip(movel::abertos(self.largura, self.apps.len()))
+        {
+            let (x, y) = linha.centro();
+            let (fx, fy) = fechar.centro();
+            texto += &format!(
+                " aberto:{}={x},{y} fechar:{}={fx},{fy}",
+                app.programa, app.programa
+            );
+        }
+        for (e, q) in self.catalogo.iter().zip(movel::icones(
+            self.largura,
+            self.apps.len(),
+            self.catalogo.len(),
+        )) {
+            let (x, y) = q.centro();
+            texto += &format!(" {}={x},{y}", e.programa);
+        }
+        let (px_, py) = movel::pilula(self.largura, self.altura).centro();
+        let (tx, ty) = movel::botao_teclado(self.largura, self.altura).centro();
+        texto += &format!(" pilula={px_},{py} teclado={tx},{ty}");
+        eimprimirln!("{texto}");
+    }
+
+    /// No celular, só o app da tela aparece, na área toda, sem moldura.
+    fn arrumar_movel(&mut self) {
+        let area = self.area_movel();
+        let mostrado = self
+            .movel
+            .as_ref()
+            .and_then(|m| m.app)
+            .filter(|&id| self.app(id).is_some());
+        if let Some(m) = &mut self.movel {
+            m.app = mostrado;
+        }
+        let mut mudaram = Vec::new();
+        for app in &mut self.apps {
+            app.sem_moldura = true;
+            app.fora = Some(app.id) != mostrado;
+            if !app.fora && app.area != area {
+                let tamanho = (area.largura, area.altura) != (app.area.largura, app.area.altura);
+                app.area = area;
+                mudaram.push((app.id, tamanho));
+            }
+        }
+        for (id, tamanho) in mudaram {
+            if tamanho {
+                let _ = self.dar_memoria(id);
+            }
+            self.anunciar(id, "em");
+        }
+        self.recompor(self.tela_toda());
+    }
+
+    /// A barra de status, a de gestos e o teclado, por cima de tudo.
+    fn desenhar_movel(&self, vista: &mut Superficie, r: Retangulo, ox: i32, oy: i32) {
+        let Some(m) = &self.movel else { return };
+        let (l, a) = (self.largura, self.altura);
+        if cruzar(movel::status(l), r).is_some() {
+            let segundos = libupaon::relogio().unwrap_or(0) as i64;
+            let (_, _, _, hora, minuto, _) =
+                libupaon::data((segundos + self.fuso.unwrap_or(0) * 60).max(0) as u64);
+            let hora = format!("{hora:02}:{minuto:02}");
+            movel::desenhar_status(vista, l, &hora, None, |c| self.nativa(c), ox, oy);
+        }
+        if m.teclado && cruzar(movel::area_teclado(l, a), r).is_some() {
+            movel::desenhar_teclado(vista, l, a, m.maiusculas, |c| self.nativa(c), ox, oy);
+        }
+        if cruzar(movel::gestos(l, a), r).is_some() {
+            movel::desenhar_gestos(vista, l, a, m.teclado, |c| self.nativa(c), ox, oy);
+        }
+    }
+
+    /// Abre ou fecha o teclado na tela.
+    fn alternar_teclado(&mut self) {
+        let Some(m) = &mut self.movel else { return };
+        m.teclado = !m.teclado;
+        let aberto = m.teclado;
+        if aberto {
+            let mut texto = String::from("vitral: teclado na tela aberto;");
+            for (t, q) in movel::teclas(self.largura, self.altura) {
+                let (x, y) = q.centro();
+                texto += &format!(" {}={x},{y}", t.nome());
+            }
+            eimprimirln!("{texto}");
+        } else {
+            eimprimirln!("vitral: teclado na tela fechado");
+        }
+        self.arrumar();
+    }
+
+    /// Uma tecla do teclado na tela: vai como a do teclado de verdade.
+    fn tecla_na_tela(&mut self, t: TeclaNaTela) {
+        let maiusculas = self.movel.as_ref().is_some_and(|m| m.maiusculas);
+        let tecla = match t {
+            TeclaNaTela::Letra(c) if maiusculas => {
+                Tecla::Caractere(c.to_uppercase().next().unwrap_or(c))
+            }
+            TeclaNaTela::Letra(c) => Tecla::Caractere(c),
+            TeclaNaTela::Espaco => Tecla::Caractere(' '),
+            TeclaNaTela::Apagar => Tecla::Apagar,
+            TeclaNaTela::Enter => Tecla::Ok,
+            TeclaNaTela::Maiusculas => {
+                if let Some(m) = &mut self.movel {
+                    m.maiusculas = !m.maiusculas;
+                }
+                let r = movel::area_teclado(self.largura, self.altura);
+                self.recompor(r);
+                return;
+            }
+            TeclaNaTela::Esconder => {
+                self.alternar_teclado();
+                return;
+            }
+        };
+        if let Some(m) = &mut self.movel
+            && matches!(t, TeclaNaTela::Letra(_))
+            && m.maiusculas
+        {
+            m.maiusculas = false;
+            let r = movel::area_teclado(self.largura, self.altura);
+            self.recompor(r);
+        }
+        self.tecla(tecla, true, 0);
+        self.tecla(tecla, false, 0);
+    }
+
+    /// Um toque no celular. Devolve `false` quando o resto do `vitral`
+    /// cuida dele (a tela de entrada e as notificações).
+    fn toque_movel(&mut self, x: i32, y: i32) -> bool {
+        let (l, a) = (self.largura, self.altura);
+        let Some(m) = &self.movel else { return false };
+        if m.teclado
+            && let Some((t, _)) = movel::teclas(l, a)
+                .into_iter()
+                .find(|(_, q)| q.contem(x, y))
+        {
+            self.tecla_na_tela(t);
+            return true;
+        }
+        if movel::botao_teclado(l, a).contem(x, y) {
+            self.alternar_teclado();
+            return true;
+        }
+        if movel::gestos(l, a).contem(x, y) {
+            if self.tela_de_entrada.is_none() {
+                self.mostrar_no_movel(None);
+            }
+            return true;
+        }
+        if self.tela_de_entrada.is_some() {
+            return false;
+        }
+        if movel::status(l).contem(x, y) {
+            return true;
+        }
+        if self
+            .lugares_das_notificacoes()
+            .iter()
+            .any(|(_, q)| q.contem(x, y))
+        {
+            return false;
+        }
+        match m.app {
+            Some(id) => {
+                if self.app(id).is_some_and(|a| a.area.contem(x, y)) {
+                    self.toque = Toque::App(id);
+                    self.repassar_toque(id, Fase::Comeco, x, y);
+                }
+            }
+            None => {
+                let abertos = movel::abertos(l, self.apps.len());
+                for (i, (linha, fechar)) in abertos.into_iter().enumerate() {
+                    let id = self.apps[i].id;
+                    if fechar.contem(x, y) {
+                        self.fechar(id);
+                        return true;
+                    }
+                    if linha.contem(x, y) {
+                        self.mostrar_no_movel(Some(id));
+                        return true;
+                    }
+                }
+                let icones = movel::icones(l, self.apps.len(), self.catalogo.len());
+                if let Some(i) = icones.iter().position(|q| q.contem(x, y)) {
+                    let programa = self.catalogo[i].programa.clone();
+                    // Já aberto: volta para ele.
+                    match self.apps.iter().find(|a| a.programa == programa) {
+                        Some(app) => {
+                            let id = app.id;
+                            self.mostrar_no_movel(Some(id));
+                        }
+                        None => self.abrir_app(&programa),
+                    }
+                }
+            }
+        }
+        true
+    }
+
     /// Leva a janela para o monitor `monitor` (0 é o principal), na ilha de
     /// lá, e deixa o foco nela.
     fn levar_para_monitor(&mut self, id: u32, monitor: usize) {
@@ -3045,6 +3389,18 @@ impl Vitral {
         };
         if do_app {
             self.toque = Toque::Ignorado;
+        }
+        if let Some(m) = &mut self.movel {
+            // No celular, fechar o app da tela volta para a tela inicial.
+            if m.app == Some(app.id) {
+                self.mostrar_no_movel(None);
+            } else {
+                self.arrumar();
+                if m_app_none(&self.movel) {
+                    self.anunciar_inicio();
+                }
+            }
+            return;
         }
         // As colunas da direita vêm fechar o espaço.
         self.arrumar();
@@ -3086,6 +3442,9 @@ impl Vitral {
         self.abertas = 0;
         self.recompor(self.tela_toda());
         eimprimirln!("vitral: área de trabalho pronta");
+        if m_app_none(&self.movel) {
+            self.anunciar_inicio();
+        }
     }
 
     /// A imagem de instalação ligou para testar ou para instalar (Etapa
@@ -3258,6 +3617,9 @@ impl Vitral {
     }
 
     fn abrir_menu(&mut self, abrir: bool) {
+        if abrir && self.movel.is_some() {
+            return;
+        }
         if abrir && self.busca.is_some() {
             self.abrir_busca(false);
         }
@@ -3572,6 +3934,9 @@ impl Vitral {
     fn comecar_toque(&mut self, x: i32, y: i32) {
         self.toque = Toque::Ignorado;
         self.ponto = (x, y);
+        if self.movel.is_some() && self.confirmar.is_none() && self.toque_movel(x, y) {
+            return;
+        }
         if self.confirmar.is_some() {
             let (_, voltar, manter) = self.caixa_da_confirmacao();
             if manter.contem(x, y) {
@@ -3964,6 +4329,12 @@ impl Vitral {
         }
         let alt = modificadores & modificador::ALT != 0;
         let ctrl = modificadores & modificador::CTRL != 0;
+        if self.movel.is_some() && tecla == Tecla::Sistema && self.tela_de_entrada.is_none() {
+            if !apertada {
+                self.mostrar_no_movel(None);
+            }
+            return;
+        }
         if let Some(tela) = &mut self.tela_de_entrada {
             if apertada {
                 let pedido = tela.tecla(tecla);

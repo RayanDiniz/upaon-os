@@ -83,6 +83,9 @@ enum Hardware {
     /// Os do QEMU, sem o UEFI: o BIOS liga o Limine pelo CD (a imagem do
     /// x86_64 é híbrida, como pede o VirtualBox com o EFI desmarcado).
     Bios,
+    /// Um celular (Etapa 13): os do QEMU com a tela em pé do PinePhone
+    /// (720x1440) e a tela de toque de vários dedos.
+    Celular,
     /// Um PC com o disco num pendrive (Etapa 12c): o mesmo de `Pc`, mas o
     /// disco é um pendrive USB atrás de um hub, como o pendrive em que se
     /// instala o Upaon para levar de um PC para outro.
@@ -233,8 +236,16 @@ fn comando(
         .args(["-device", "virtio-rng-pci"])
         // Etapa 10: a placa de vídeo, o teclado e o toque virtio. O tablet
         // manda a posição absoluta do ponteiro, como uma tela de toque.
-        // Etapa 12e: duas saídas, para o teste dos vários monitores.
-        .args(["-device", "virtio-gpu-pci,max_outputs=2,id=video"])
+        // Etapa 12e: duas saídas, para o teste dos vários monitores; no
+        // celular, uma só, em pé.
+        .args([
+            "-device",
+            if hardware == Hardware::Celular {
+                "virtio-gpu-pci,xres=720,yres=1440,id=video"
+            } else {
+                "virtio-gpu-pci,max_outputs=2,id=video"
+            },
+        ])
         .args(["-device", "virtio-keyboard-pci,id=teclado"])
         // Etapa 12: o som pelo Intel HDA. Nos testes, gravado num WAV; no
         // `rodar`, pela saída que `UPAON_SOM` disser (por exemplo, `pa` ou
@@ -246,7 +257,7 @@ fn comando(
             _ => format!("wav,id=som,path={}", arquivo_do_som(arq).display()),
         })
         .args(["-device", "intel-hda", "-device", "hda-duplex,audiodev=som"]);
-    if hardware == Hardware::VariosDedos {
+    if matches!(hardware, Hardware::VariosDedos | Hardware::Celular) {
         cmd.args(["-device", "virtio-multitouch-pci,id=toque"]);
     } else {
         cmd.args(["-device", "virtio-tablet-pci,id=toque"]);
@@ -637,6 +648,12 @@ pub fn testar_boot(
     let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
     sessao.esperar_inicio()?;
     testar_graficos(&mut sessao)?;
+    preparar_edicao_movel(&mut sessao)?;
+    drop(sessao);
+
+    println!("==> [{arq}] Partida 2p: a Edição Móvel, com a tela em pé de um celular");
+    let mut sessao = Sessao::abrir_com(arq, iso, disco, porta, Hardware::Celular)?;
+    testar_movel(&mut sessao)?;
     drop(sessao);
 
     println!("==> [{arq}] Partida 2i: a tela de toque de vários dedos (a pinça)");
@@ -1841,6 +1858,135 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar_linha("o shell do console", limite, |l| {
         l.contains("upaon") && !l.contains('$')
     })?;
+    Ok(())
+}
+
+/// Liga a Edição Móvel no disco para a partida seguinte: o shell do console
+/// (já com a conta de teste) escreve `/config/edicao.toml`.
+fn preparar_edicao_movel(sessao: &mut Sessao) -> Result<(), String> {
+    let limite = Duration::from_secs(30);
+    sessao.comando("diz edicao = movel > /usuarios/upaon/edicao.toml")?;
+    std::thread::sleep(Duration::from_millis(300));
+    elevar(
+        sessao,
+        "copia /usuarios/upaon/edicao.toml /config/edicao.toml",
+        true,
+    )?;
+    std::thread::sleep(Duration::from_millis(300));
+    sessao.comando("mostra /config/edicao.toml")?;
+    sessao.esperar_linha("a Edição Móvel ligada no disco", limite, |l| {
+        l.trim() == "edicao = movel"
+    })?;
+    Ok(())
+}
+
+/// A partida 2p (Etapa 13, parte 1): a Edição Móvel numa tela em pé de
+/// 720x1440. Na tela inicial, um toque abre a calculadora na tela toda; a
+/// conta sai pelo toque e pelo teclado na tela ("x", "3", Enter); a pílula
+/// volta para a tela inicial, e o "×" do app aberto o fecha. No fim, o
+/// shell do console apaga `/config/edicao.toml`, para as outras partidas.
+fn testar_movel(sessao: &mut Sessao) -> Result<(), String> {
+    let limite = Duration::from_secs(30);
+    sessao.esperar_inicio()?;
+    let mut qmp = sessao.qmp()?;
+    let (largura, altura) = entrar_na_area_de_trabalho(sessao, &mut qmp, limite)?;
+    if (largura, altura) != (720, 1440) {
+        return Err(format!(
+            "a tela do celular devia ter 720x1440 e tem {largura}x{altura}"
+        ));
+    }
+    let inicio = |sessao: &mut Sessao| -> Result<TelaDoInstalador, String> {
+        let linha = sessao.esperar_do_vitral("a tela inicial do celular", limite, |l| {
+            l.starts_with("vitral: móvel: tela inicial;")
+        })?;
+        Ok(TelaDoInstalador {
+            linha,
+            origem: (0, 0),
+        })
+    };
+    let tela = inicio(sessao)?;
+    std::thread::sleep(Duration::from_millis(300));
+    let (x, y) = tela.lugar("calculadora")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    sessao.esperar_do_vitral("a calculadora na tela", limite, |l| {
+        l == "vitral: móvel: calculadora na tela"
+    })?;
+    // A 200%: a barra de status e a de gestos têm 56 pontos cada.
+    let janela = janela_do_vitral(sessao, "calculadora", "em", limite)?;
+    if janela != (0, 56, 720, 1328) {
+        return Err(format!(
+            "a calculadora devia ocupar 0,56 720x1328 e está em {janela:?}"
+        ));
+    }
+    let teclas = Teclas::esperar(sessao, (0, 56), limite)?;
+    for nome in ["4", "mais", "5", "igual"] {
+        let (x, y) = teclas.tecla(nome)?;
+        qmp.tocar_com_dedo(x, y, largura, altura)?;
+    }
+    sessao.esperar("calculadora: 4+5 = 9", limite)?;
+    std::thread::sleep(Duration::from_millis(300));
+    let _ = qmp.captura(&caminhos::saida().join("movel-calculadora.ppm"))?;
+
+    // O teclado na tela: a calculadora fica menor, acima dele.
+    let (x, y) = tela.lugar("teclado")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    let linha = sessao.esperar_do_vitral("o teclado na tela", limite, |l| {
+        l.starts_with("vitral: teclado na tela aberto;")
+    })?;
+    let teclado = TelaDoInstalador {
+        linha,
+        origem: (0, 0),
+    };
+    let (_, jy, _, ja) = janela_do_vitral(sessao, "calculadora", "em", limite)?;
+    if jy != 56 || ja >= 1328 {
+        return Err(format!(
+            "com o teclado aberto, a calculadora devia ficar menor, e está com {ja} de altura"
+        ));
+    }
+    Teclas::esperar(sessao, (0, 56), limite)?;
+    std::thread::sleep(Duration::from_millis(300));
+    let c = qmp.captura(&caminhos::saida().join("movel-teclado.ppm"))?;
+    if (c.largura, c.altura) != (720, 1440) {
+        return Err(format!(
+            "a captura do celular tem {}x{}",
+            c.largura, c.altura
+        ));
+    }
+    for nome in ["x", "3", "enter"] {
+        let (x, y) = teclado.lugar(nome)?;
+        qmp.tocar_com_dedo(x, y, largura, altura)?;
+    }
+    sessao.esperar("calculadora: 9×3 = 27", limite)?;
+    let (x, y) = teclado.lugar("esconder")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    sessao.esperar_do_vitral("o teclado fechado", limite, |l| {
+        l == "vitral: teclado na tela fechado"
+    })?;
+
+    // A pílula volta para a tela inicial, agora com a calculadora aberta.
+    let (x, y) = tela.lugar("pilula")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    let tela = inicio(sessao)?;
+    std::thread::sleep(Duration::from_millis(300));
+    let _ = qmp.captura(&caminhos::saida().join("movel-inicio.ppm"))?;
+    let (x, y) = tela.lugar("fechar:calculadora")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    sessao.esperar("vitral: calculadora saiu", limite)?;
+    let tela = inicio(sessao)?;
+    if tela.lugar("aberto:calculadora").is_ok() {
+        return Err("a calculadora continua na lista dos abertos depois de fechar".into());
+    }
+
+    // O shell do console desliga a Edição Móvel para as outras partidas.
+    sessao.comando(USUARIO)?;
+    sessao.comando(SENHA)?;
+    sessao.esperar(&format!("Olá, {USUARIO}."), limite)?;
+    sessao.esperar("mare: o shell do Upaon", limite)?;
+    std::thread::sleep(Duration::from_millis(300));
+    elevar(sessao, "apaga /config/edicao.toml", true)?;
+    std::thread::sleep(Duration::from_millis(500));
+    sessao.comando("apaga /usuarios/upaon/edicao.toml")?;
+    std::thread::sleep(Duration::from_millis(500));
     Ok(())
 }
 
