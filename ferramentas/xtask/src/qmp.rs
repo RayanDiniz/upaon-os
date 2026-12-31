@@ -324,6 +324,18 @@ impl Qmp {
     }
 
     /// Tira uma captura da tela (PPM) e lê.
+    /// A captura de uma das saídas da placa de vídeo `video` (o segundo
+    /// monitor é a saída 1).
+    pub fn captura_da_saida(&mut self, arquivo: &Path, saida: u32) -> Result<Captura, String> {
+        let _ = std::fs::remove_file(arquivo);
+        self.executar(&format!(
+            r#"{{"execute":"screendump","arguments":{{"filename":"{}","device":"video","head":{saida}}}}}"#,
+            arquivo.display()
+        ))?;
+        let bytes = std::fs::read(arquivo).map_err(|e| format!("lendo a captura da tela: {e}"))?;
+        Captura::ler_ppm(&bytes)
+    }
+
     pub fn captura(&mut self, arquivo: &Path) -> Result<Captura, String> {
         let _ = std::fs::remove_file(arquivo);
         self.executar(&format!(

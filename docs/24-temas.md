@@ -1,4 +1,4 @@
-# 24. Temas, escala, resolução e o app Configurações
+# 24. Temas, escala, resolução, monitores e o app Configurações
 
 O Upaon tem dois temas, o claro (o padrão, decisão do Rayan em 30/12/2026) e o escuro, com as cores do documento do Ilhas e Trilho ([documento 21](21-ilhas-e-trilho.md)). Eles vieram na Etapa 12e, o visual do Upaon, em 30/12/2026 ([documento 6](06-etapas.md)).
 
@@ -64,3 +64,14 @@ A resolução troca em Configurações, Tela, que lista as resoluções que a pl
 - **As chamadas novas:** `modos_tela` (48) devolve as resoluções e se a troca vale na hora, e `mudar_tela` (49), só do dono da tela e da conta root, troca a resolução.
 - **O toque e o mouse:** o serviço `entrada` conta os pontos no tamanho da tela de quando começou, e o `vitral` converte para o tamanho novo.
 - **O teste:** com a calculadora e as Configurações abertas no QEMU, o teste troca para 1024x768 e confirma com Enter, troca para 1280x800 e não responde (a tela volta sozinha para 1024x768 em 15 segundos) e troca para 1280x800 de novo, confirmando. A cada troca confere o registro do `vitral` e o tamanho da captura.
+
+## Vários monitores
+
+Em Configurações, Monitores, cada saída de vídeo depois da primeira tem os botões para ligar o monitor num tamanho e para desligar. O monitor 1 é o principal: tem a barra, o menu, a busca e as notificações. Os outros ficam à direita dele, alinhados por cima.
+
+- **Cada monitor mostra uma ilha:** o principal mostra a ilha de agora, e cada um dos outros mostra uma ilha que não aparece em outro monitor (uma nova, vazia, se faltar). As janelas dos outros monitores usam a altura toda, sem a barra. Trocar a ilha do principal para uma que está noutro monitor troca as duas de lugar.
+- **Levar uma janela:** arrastando pela barra de título até o outro monitor, ou com Super+Shift+Direita e Super+Shift+Esquerda. Na ponta do trilho, o atalho leva a janela para o monitor do lado; no meio, continua trocando a coluna de lugar.
+- **Como funciona:** no virtio-gpu, o núcleo monta uma imagem só, com todos os monitores lado a lado, e mostra em cada saída o pedaço dela. O `vitral` desenha nessa imagem e sabe onde cada monitor fica pela chamada `saidas_tela` (50); `arrumar_tela` (51) liga, desliga e muda o tamanho de cada saída. A memória da tela, com mais de uma saída, cabe dois monitores de 2560x1600.
+- **Onde fica guardado:** em `/config/tela.toml`, com `outros_monitores = "1280x800"` (um tamanho ou `desligado` para cada saída depois da primeira). Sem escolha, ficam ligados os monitores que a placa diz que existem.
+- **O que fica para depois:** a escala vale para todos os monitores juntos, porque os apps ainda não mudam de escala ao trocar de monitor; os monitores ficam sempre lado a lado, na ordem das saídas; e o VirtualBox (o VMSVGA) e a Intel integrada precisam de drivers próprios para mais de um monitor.
+- **O teste:** o QEMU liga com duas saídas no virtio-gpu (só a primeira com monitor). O teste liga o segundo monitor pelas Configurações, leva a janela das Configurações para lá com Super+Shift+Direita, confere a barra de título dela na captura do segundo monitor, traz de volta com Super+Shift+Esquerda, arrasta a calculadora pela barra de título até o segundo monitor (o marco da Etapa 12e), traz de volta com o atalho e desliga o segundo monitor.

@@ -1,16 +1,18 @@
-//! `configuracoes`: o app Configurações do Upaon (Etapa 12e). Por
-//! enquanto tem três seções:
+//! `configuracoes`: o app Configurações do Upaon (Etapa 12e), com cinco
+//! seções:
 //!
 //! - **Aparência:** o tema claro (o padrão) ou o escuro, com uma prévia de
-//!   cada um. A troca vale na hora para todas as janelas.
+//!   cada um, e o tamanho (a escala, de 100% a 200%). A troca vale na hora
+//!   para todas as janelas.
+//! - **Tela:** a resolução do monitor principal.
+//! - **Monitores:** ligar, desligar e o tamanho dos outros monitores.
 //! - **Acessibilidade:** o "Reduzir movimento", que troca as animações por
 //!   cortes diretos.
 //! - **Sobre:** as fontes do sistema e as licenças delas.
 //!
-//! O app não muda nada sozinho: pede ao `vitral` (`Mensagem::Preferencia`),
-//! que guarda a escolha em `/config/vitral/` e avisa todos os apps. A
-//! escala, a resolução e os monitores entram aqui nas próximas partes da
-//! Etapa 12e.
+//! O app não muda nada sozinho: pede ao `vitral` (`Mensagem::Preferencia`
+//! e `Mensagem::PedirResolucao`), que guarda a escolha em `/config/` e
+//! avisa todos os apps.
 //!
 //! Responde ao toque e ao teclado: as setas para cima e para baixo trocam
 //! de seção, as da esquerda e da direita escolhem o tema, e Enter liga ou
@@ -43,13 +45,15 @@ const MARGEM: i32 = 32;
 enum Secao {
     Aparencia,
     Tela,
+    Monitores,
     Acessibilidade,
     Sobre,
 }
 
-const SECOES: [Secao; 4] = [
+const SECOES: [Secao; 5] = [
     Secao::Aparencia,
     Secao::Tela,
+    Secao::Monitores,
     Secao::Acessibilidade,
     Secao::Sobre,
 ];
@@ -59,6 +63,7 @@ impl Secao {
         match self {
             Secao::Aparencia => "Aparência",
             Secao::Tela => "Tela",
+            Secao::Monitores => "Monitores",
             Secao::Acessibilidade => "Acessibilidade",
             Secao::Sobre => "Sobre",
         }
@@ -68,6 +73,7 @@ impl Secao {
         match self {
             Secao::Aparencia => "aparencia",
             Secao::Tela => "tela",
+            Secao::Monitores => "monitores",
             Secao::Acessibilidade => "acessibilidade",
             Secao::Sobre => "sobre",
         }
@@ -80,6 +86,9 @@ enum Alvo {
     Tema(bool),
     Escala(u32),
     Resolucao(u32, u32),
+    /// Ligar (no tamanho dado) ou desligar (`None`) o monitor da saída de
+    /// vídeo `n` (de 1 em diante).
+    Monitor(u8, Option<(u32, u32)>),
     ReduzirMovimento,
 }
 
@@ -137,6 +146,10 @@ fn principal() -> i32 {
                         janela.pedir_resolucao(l, a);
                         continue;
                     }
+                    Some(Alvo::Monitor(n, tamanho)) => {
+                        janela.pedir_monitor(n, tamanho);
+                        continue;
+                    }
                     Some(alvo) => c.escolher(alvo, &mut janela),
                     None => continue,
                 }
@@ -182,6 +195,7 @@ impl Configuracoes {
             Alvo::Tema(escuro) => janela.pedir_tema(escuro),
             Alvo::Escala(e) => janela.pedir_escala(e),
             Alvo::Resolucao(l, a) => janela.pedir_resolucao(l, a),
+            Alvo::Monitor(n, tamanho) => janela.pedir_monitor(n, tamanho),
             Alvo::ReduzirMovimento => {
                 self.reduzir_movimento = !self.reduzir_movimento;
                 janela.pedir_reduzir_movimento(self.reduzir_movimento);
@@ -233,6 +247,7 @@ impl Configuracoes {
         match secao {
             Secao::Aparencia => self.desenhar_aparencia(janela, x),
             Secao::Tela => self.desenhar_tela(janela, x),
+            Secao::Monitores => self.desenhar_monitores(janela, x),
             Secao::Acessibilidade => self.desenhar_acessibilidade(janela, x),
             Secao::Sobre => desenhar_sobre(janela.superficie(), x),
         }
@@ -382,6 +397,114 @@ impl Configuracoes {
         }
     }
 
+    /// Os outros monitores: cada saída de vídeo depois da primeira, com o
+    /// que está nela e os botões para ligar num tamanho ou desligar.
+    fn desenhar_monitores(&mut self, janela: &mut Janela, x: i32) {
+        let t = tema::atual();
+        let s = janela.superficie();
+        let saidas = libupaon::tela::saidas().unwrap_or_default();
+        let (modos, na_hora) = libupaon::tela::modos().unwrap_or_default();
+        s.escrever("Outros monitores", x, px(78), 15.0, Estilo::Titulo, t.texto);
+        let aviso = if saidas.len() < 2 || !na_hora {
+            "Esta placa de vídeo tem um monitor só."
+        } else {
+            "O monitor 1 é o principal, com a barra. Os outros ficam à direita dele."
+        };
+        s.escrever(aviso, x, px(102), 13.0, Estilo::Normal, t.texto_suave);
+        if saidas.len() < 2 || !na_hora {
+            return;
+        }
+        let largura_linha = self.largura - x - px(MARGEM);
+        let principal = tema::tela();
+        let mut y = px(136);
+        for (n, saida) in saidas.iter().enumerate().skip(1) {
+            if y + px(100) > self.altura {
+                break;
+            }
+            let linha = Retangulo::novo(x, y, largura_linha, px(96));
+            s.arredondado(linha, px(10), t.borda, false);
+            s.arredondado(linha.dentro(1), px(9), t.elevada, false);
+            let ligado = saida.largura > 0;
+            let estado = if ligado {
+                format!("ligado em {} x {}", saida.largura, saida.altura)
+            } else if saida.detectada != 0 {
+                "desligado".into()
+            } else {
+                "desligado; o QEMU não diz que há um monitor".into()
+            };
+            s.escrever(
+                &format!("Monitor {}", n + 1),
+                linha.x + px(16),
+                linha.y + px(12),
+                15.0,
+                Estilo::Normal,
+                t.texto,
+            );
+            s.escrever(
+                &estado,
+                linha.x + px(130),
+                linha.y + px(13),
+                13.0,
+                Estilo::Normal,
+                t.texto_suave,
+            );
+            // Os tamanhos: o que o monitor prefere, o do principal e alguns
+            // comuns; e "Desligar".
+            let mut tamanhos: Vec<(u32, u32)> = Vec::new();
+            if saida.preferida_largura > 0 {
+                tamanhos.push((saida.preferida_largura, saida.preferida_altura));
+            }
+            for m in [
+                (principal.0 as u32, principal.1 as u32),
+                (1024, 768),
+                (1280, 800),
+                (1920, 1080),
+            ] {
+                if modos.contains(&m) && !tamanhos.contains(&m) {
+                    tamanhos.push(m);
+                }
+            }
+            let mut bx = linha.x + px(16);
+            let by = linha.y + px(46);
+            let mut botao = |rotulo: &str, alvo: Alvo, escolhido: bool, s: &mut Superficie| {
+                let largura = libtela::letras::medir(rotulo, 14.0 * tema::fator(), Estilo::Normal)
+                    .map_or(px(80), |l| l as i32)
+                    + px(24);
+                let q = Retangulo::novo(bx, by, largura, px(34));
+                if q.x + q.largura > linha.x + linha.largura - px(8) {
+                    return;
+                }
+                let (fundo, letra) = if escolhido {
+                    (t.destaque, t.sobre_destaque)
+                } else {
+                    (t.controle, t.texto)
+                };
+                s.arredondado(q, px(6), fundo, false);
+                s.escrever(
+                    rotulo,
+                    q.x + px(12),
+                    q.y + px(8),
+                    14.0,
+                    Estilo::Normal,
+                    letra,
+                );
+                self.alvos.push((alvo, q));
+                bx += largura + px(8);
+            };
+            for (l, a) in tamanhos.into_iter().take(4) {
+                let escolhido = ligado && (saida.largura, saida.altura) == (l, a);
+                botao(
+                    &format!("{l} x {a}"),
+                    Alvo::Monitor(n as u8, Some((l, a))),
+                    escolhido,
+                    s,
+                );
+            }
+            botao("Desligar", Alvo::Monitor(n as u8, None), !ligado, s);
+            y += px(108);
+        }
+    }
+
     fn desenhar_acessibilidade(&mut self, janela: &mut Janela, x: i32) {
         let t = tema::atual();
         let s = janela.superficie();
@@ -449,6 +572,16 @@ impl Configuracoes {
                 Alvo::Resolucao(l, a) => {
                     let (x, y) = r.centro();
                     lugares += &format!(" {l}x{a}={x},{y}");
+                    continue;
+                }
+                Alvo::Monitor(n, None) => {
+                    let (x, y) = r.centro();
+                    lugares += &format!(" desligar{}={x},{y}", n + 1);
+                    continue;
+                }
+                Alvo::Monitor(n, Some((l, a))) => {
+                    let (x, y) = r.centro();
+                    lugares += &format!(" monitor{}-{l}x{a}={x},{y}", n + 1);
                     continue;
                 }
                 Alvo::ReduzirMovimento => "reduzir",

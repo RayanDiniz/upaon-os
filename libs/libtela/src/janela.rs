@@ -270,8 +270,16 @@ impl Janela {
 
     /// Pede ao `vitral` outra resolução da tela (as Configurações usam).
     pub fn pedir_resolucao(&self, largura: u32, altura: u32) {
+        self.pedir_monitor(0, Some((largura, altura)));
+    }
+
+    /// Pede ao `vitral` para ligar (no tamanho dado) ou desligar (`None`) o
+    /// monitor da saída de vídeo `saida`; 0 é o principal. Etapa 12e.
+    pub fn pedir_monitor(&self, saida: u8, tamanho: Option<(u32, u32)>) {
+        let (largura, altura) = tamanho.unwrap_or((0, 0));
         let _ = Mensagem::PedirResolucao {
             id: self.id,
+            saida,
             largura,
             altura,
         }

@@ -145,6 +145,14 @@ pub fn tratar(numero: usize, argumentos: [u64; 6]) -> isize {
                 crate::tela::mudar(proc::atual(), a as usize, b as usize).map(|_| 0)
             }
         }
+        chamada::SAIDAS_TELA => saidas_tela(a, b as usize),
+        chamada::ARRUMAR_TELA => {
+            if !proc::credenciais().raiz() {
+                Err(erro::SEM_PERMISSAO)
+            } else {
+                arrumar_tela(a, b as usize)
+            }
+        }
         chamada::COMPARTILHAR => compartilhar(a, b as usize, c, d),
         chamada::DESMAPEAR => {
             if proc::desmapear_emprestada(a) {
@@ -536,6 +544,50 @@ fn modos_tela(destino: u64, quantos: usize) -> Resposta {
     }
     let bit = if na_hora { upaon_abi::MODOS_NA_HORA } else { 0 };
     Ok((quantos | bit) as isize)
+}
+
+fn saidas_tela(destino: u64, quantas: usize) -> Resposta {
+    let saidas = crate::tela::saidas();
+    let quantas = quantas.min(saidas.len());
+    let tamanho = core::mem::size_of::<upaon_abi::SaidaTela>();
+    if quantas > 0 {
+        conferir(destino, quantas * tamanho, true)?;
+        let mut bytes = alloc::vec::Vec::with_capacity(quantas * tamanho);
+        for s in &saidas[..quantas] {
+            for valor in [
+                s.x,
+                s.y,
+                s.largura,
+                s.altura,
+                s.preferida_largura,
+                s.preferida_altura,
+                s.detectada,
+                s.reservado,
+            ] {
+                bytes.extend_from_slice(&valor.to_le_bytes());
+            }
+        }
+        escrever_bytes(destino, &bytes)?;
+    }
+    Ok(quantas as isize)
+}
+
+fn arrumar_tela(origem: u64, quantas: usize) -> Resposta {
+    if quantas == 0 || quantas > crate::drivers::virtio_gpu::MAIS_SAIDAS {
+        return Err(erro::ARGUMENTO_INVALIDO);
+    }
+    let mut bytes = [0u8; 8 * crate::drivers::virtio_gpu::MAIS_SAIDAS];
+    let bytes = &mut bytes[..quantas * 8];
+    conferir(origem, bytes.len(), false)?;
+    ler_bytes(origem, bytes)?;
+    let palavra = |i: usize| u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
+    let tamanhos: alloc::vec::Vec<Option<(u32, u32)>> = (0..quantas)
+        .map(|i| {
+            let (l, a) = (palavra(2 * i), palavra(2 * i + 1));
+            (l > 0 && a > 0).then_some((l, a))
+        })
+        .collect();
+    crate::tela::arrumar(proc::atual(), &tamanhos).map(|_| 0)
 }
 
 /// O maior pedido de `ler_eventos`.

@@ -233,7 +233,8 @@ fn comando(
         .args(["-device", "virtio-rng-pci"])
         // Etapa 10: a placa de vídeo, o teclado e o toque virtio. O tablet
         // manda a posição absoluta do ponteiro, como uma tela de toque.
-        .args(["-device", "virtio-gpu-pci"])
+        // Etapa 12e: duas saídas, para o teste dos vários monitores.
+        .args(["-device", "virtio-gpu-pci,max_outputs=2,id=video"])
         .args(["-device", "virtio-keyboard-pci,id=teclado"])
         // Etapa 12: o som pelo Intel HDA. Nos testes, gravado num WAV; no
         // `rodar`, pela saída que `UPAON_SOM` disser (por exemplo, `pa` ou
@@ -1419,7 +1420,146 @@ fn testar_configuracoes(
             ));
         }
     }
-    let aparencia = secao;
+    // Os monitores: liga o segundo, leva as Configurações para lá com
+    // Super+Shift+Direita (já estão na ponta do trilho), traz de volta com
+    // Super+Shift+Esquerda e desliga o segundo.
+    let origem = secao.origem;
+    let item = |secao: &TelaDoInstalador, nome: &str| -> Result<(i32, i32), String> {
+        let (x, y) = secao.lugar(nome)?;
+        Ok((x - secao.origem.0, y - secao.origem.1))
+    };
+    let item_monitores = item(&secao, "monitores")?;
+    qmp.tocar(
+        origem.0 + item_monitores.0,
+        origem.1 + item_monitores.1,
+        tela_atual.0,
+        tela_atual.1,
+    )?;
+    let linha = sessao.esperar_linha("os monitores nas Configurações", limite, |l| {
+        l.starts_with("configuracoes: tela monitores;")
+    })?;
+    let monitores = TelaDoInstalador { linha, origem };
+    let (x, y) = monitores.lugar("monitor2-1280x800")?;
+    qmp.tocar(x, y, tela_atual.0, tela_atual.1)?;
+    sessao.esperar_do_vitral("os dois monitores", limite, |l| {
+        l == "vitral: monitores: 1280x800 em 0,0; 1280x800 em 1280,0"
+    })?;
+    sessao.esperar_do_vitral("o segundo monitor ligado", limite, |l| {
+        l == "vitral: monitor 2 ligado em 1280x800"
+    })?;
+    let total = (2 * tela_atual.0, tela_atual.1);
+    std::thread::sleep(Duration::from_millis(500));
+    qmp.atalho(&["meta_l", "shift", "right"])?;
+    sessao.esperar_do_vitral("as Configurações no monitor 2", limite, |l| {
+        l == "vitral: configuracoes no monitor 2"
+    })?;
+    let (nx, ny, nl, na) = janela_do_vitral(sessao, "configuracoes", "em", limite)?;
+    if nx < tela_atual.0 {
+        return Err(format!(
+            "as Configurações deviam estar no monitor 2 (x de {} em diante), e estão em {nx},{ny}",
+            tela_atual.0
+        ));
+    }
+    std::thread::sleep(Duration::from_millis(800));
+    // A barra de título das Configurações aparece no segundo monitor, na
+    // cor do tema claro.
+    let c = qmp.captura_da_saida(&caminhos::saida().join("captura.ppm"), 1)?;
+    if (c.largura as i32, c.altura as i32) != tela_atual {
+        return Err(format!(
+            "a captura do monitor 2 tem {}x{} e devia ter {}x{}",
+            c.largura, c.altura, tela_atual.0, tela_atual.1
+        ));
+    }
+    c.confere(
+        (nx - tela_atual.0 + 300) as usize,
+        (ny - 15) as usize,
+        0xe6e9ed,
+    )?;
+    let _ = (nl, na);
+    qmp.atalho(&["meta_l", "shift", "left"])?;
+    sessao.esperar_do_vitral("as Configurações de volta no monitor 1", limite, |l| {
+        l == "vitral: configuracoes no monitor 1"
+    })?;
+    // O marco da Etapa 12e: a calculadora vai para o segundo monitor
+    // arrastada pela barra de título, e volta com Super+Shift+Esquerda (a
+    // segunda vez devolve a coluna para antes das Configurações).
+    // A calculadora fica à esquerda das Configurações, na mesma altura.
+    let (nx, ny, _, _) = janela_do_vitral(sessao, "configuracoes", "em", limite)?;
+    let (cx, cy, cl) = (1, ny, nx - 2);
+    let titulo = (cx + cl / 2, cy - 15);
+    qmp.arrastar(
+        titulo,
+        (tela_atual.0 + tela_atual.0 / 2, tela_atual.1 / 2),
+        total.0,
+        total.1,
+    )?;
+    sessao.esperar_do_vitral("a calculadora no monitor 2", limite, |l| {
+        l == "vitral: calculadora no monitor 2"
+    })?;
+    let (cx, cy, _, _) = janela_do_vitral(sessao, "calculadora", "em", limite)?;
+    if cx < tela_atual.0 {
+        return Err(format!(
+            "a calculadora devia estar no monitor 2, e está em {cx},{cy}"
+        ));
+    }
+    std::thread::sleep(Duration::from_millis(800));
+    let c = qmp.captura_da_saida(&caminhos::saida().join("captura.ppm"), 1)?;
+    c.confere(
+        (cx - tela_atual.0 + 200) as usize,
+        (cy - 15) as usize,
+        0xe6e9ed,
+    )?;
+    qmp.atalho(&["meta_l", "shift", "left"])?;
+    sessao.esperar_do_vitral("a calculadora de volta no monitor 1", limite, |l| {
+        l == "vitral: calculadora no monitor 1"
+    })?;
+    std::thread::sleep(Duration::from_millis(300));
+    qmp.atalho(&["meta_l", "shift", "left"])?;
+    std::thread::sleep(Duration::from_millis(500));
+    let mut configuracoes = None;
+    while let Ok(lugar) =
+        janela_do_vitral(sessao, "configuracoes", "em", Duration::from_millis(1500))
+    {
+        configuracoes = Some(lugar);
+    }
+    let (nx, ny, _, _) = configuracoes.ok_or("não achei onde as Configurações estão")?;
+    let origem = (nx, ny);
+    qmp.tocar(
+        origem.0 + item_monitores.0,
+        origem.1 + item_monitores.1,
+        total.0,
+        total.1,
+    )?;
+    let linha = sessao.esperar_linha("os monitores de novo", limite, |l| {
+        l.starts_with("configuracoes: tela monitores;")
+    })?;
+    let monitores = TelaDoInstalador { linha, origem };
+    let (x, y) = monitores.lugar("desligar2")?;
+    qmp.tocar(x, y, total.0, total.1)?;
+    sessao.esperar_do_vitral("o segundo monitor desligado", limite, |l| {
+        l == "vitral: monitor 2 desligado"
+    })?;
+    std::thread::sleep(Duration::from_millis(500));
+    let c = qmp.captura(&caminhos::saida().join("captura.ppm"))?;
+    if (c.largura as i32, c.altura as i32) != tela_atual {
+        return Err(format!(
+            "com um monitor, a captura tem {}x{} e devia ter {}x{}",
+            c.largura, c.altura, tela_atual.0, tela_atual.1
+        ));
+    }
+    // As Configurações não mudam de lugar ao desligar o segundo monitor:
+    // um toque na Aparência traz as medidas de lá.
+    let item_aparencia = item(&secao, "aparencia")?;
+    qmp.tocar(
+        origem.0 + item_aparencia.0,
+        origem.1 + item_aparencia.1,
+        tela_atual.0,
+        tela_atual.1,
+    )?;
+    let linha = sessao.esperar_linha("a Aparência de novo", limite, |l| {
+        l.starts_with("configuracoes: tela aparencia;")
+    })?;
+    let aparencia = TelaDoInstalador { linha, origem };
     // O "Reduzir movimento" ficou ligado pela busca: a Acessibilidade mostra
     // ligado, e um toque desliga.
     let (x, y) = aparencia.lugar("acessibilidade")?;

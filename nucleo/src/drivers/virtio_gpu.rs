@@ -56,6 +56,18 @@ const RESOLUCOES: [(u32, u32); 11] = [
     (2560, 1600),
 ];
 
+/// Quantas saídas de vídeo (monitores) o driver usa, no máximo.
+pub const MAIS_SAIDAS: usize = 4;
+
+/// Uma saída de vídeo (Etapa 12e): se o QEMU diz que há um monitor nela, o
+/// tamanho que ele prefere e o tamanho em uso (`None` quando desligada).
+#[derive(Clone, Copy, Debug)]
+pub struct Saida {
+    pub detectada: bool,
+    pub preferida: (u32, u32),
+    pub tamanho: Option<(u32, u32)>,
+}
+
 struct Gpu {
     fila: Fila,
     /// Página do pedido e página da resposta.
@@ -67,7 +79,9 @@ struct Gpu {
     /// A memória da tela e quantos bytes ela tem.
     memoria: u64,
     bytes: usize,
-    _transporte: Transporte,
+    /// As saídas de vídeo, lado a lado na imagem da tela, na ordem.
+    saidas: alloc::vec::Vec<Saida>,
+    transporte: Transporte,
 }
 
 static GPU: Trava<Option<Gpu>> = Trava::new(None);
@@ -88,39 +102,63 @@ pub fn ligar(funcao: &Funcao) -> Result<(usize, usize), &'static str> {
         recurso: 0,
         memoria: 0,
         bytes: 0,
-        _transporte: transporte,
+        saidas: alloc::vec::Vec::new(),
+        transporte,
     };
-    // A primeira saída ligada diz o tamanho da tela.
+    // Quantas saídas a placa tem (`num_scanouts`, na configuração dela).
+    // SEGURANÇA: a configuração do virtio-gpu tem 16 bytes, mapeados pelo
+    // transporte; `num_scanouts` fica no byte 8.
+    let quantas = unsafe { core::ptr::read_volatile((gpu.transporte.config + 8) as *const u32) };
+    let quantas = (quantas as usize).clamp(1, MAIS_SAIDAS);
+    // A primeira saída ligada diz o tamanho da tela; as outras com monitor
+    // ficam desligadas até o `vitral` pedir (Etapa 12e).
     gpu.comando(&cabecalho(PEGAR_TELAS), OK_TELAS)?;
     let resposta = gpu.ler_resposta::<{ TAMANHO_CABECALHO + 16 * 24 }>();
     let palavra = |em: usize| u32::from_le_bytes(resposta[em..em + 4].try_into().unwrap());
-    let (largura, altura) = (0..16)
-        .map(|i| TAMANHO_CABECALHO + 24 * i)
-        .find(|&em| palavra(em + 16) != 0)
-        .map(|em| (palavra(em + 8) as usize, palavra(em + 12) as usize))
-        .filter(|&(l, a)| l > 0 && a > 0)
+    for i in 0..quantas {
+        let em = TAMANHO_CABECALHO + 24 * i;
+        let (l, a) = (palavra(em + 8), palavra(em + 12));
+        gpu.saidas.push(Saida {
+            detectada: palavra(em + 16) != 0,
+            preferida: if l > 0 && a > 0 { (l, a) } else { (0, 0) },
+            tamanho: None,
+        });
+    }
+    let (largura, altura) = gpu
+        .saidas
+        .iter()
+        .find(|s| s.detectada && s.preferida.0 > 0)
+        .map(|s| (s.preferida.0 as usize, s.preferida.1 as usize))
         .unwrap_or((1280, 800));
     let largura = largura.min(MAIOR.0);
     let altura = altura.min(MAIOR.1);
-    // A memória para a maior resolução; sem ela, só a de agora (e as
-    // resoluções que cabem nela).
-    let mut bytes = MAIOR.0 * MAIOR.1 * 4;
-    let memoria_tela = match fisica::alocar_zerada(bytes.div_ceil(TAMANHO_PAGINA as usize)) {
-        Some(m) => m,
-        None => {
-            bytes = largura * altura * 4;
-            fisica::alocar_zerada(bytes.div_ceil(TAMANHO_PAGINA as usize))
-                .ok_or("sem memória para a tela")?
+    // A memória para a maior resolução (duas vezes, com mais de uma saída,
+    // para dois monitores lado a lado); sem ela, menos.
+    let vezes = if quantas > 1 { 2 } else { 1 };
+    let mut memoria_tela = None;
+    let mut bytes = 0;
+    for tentativa in [
+        MAIOR.0 * MAIOR.1 * 4 * vezes,
+        MAIOR.0 * MAIOR.1 * 4,
+        largura * altura * 4,
+    ] {
+        if let Some(m) = fisica::alocar_zerada(tentativa.div_ceil(TAMANHO_PAGINA as usize)) {
+            memoria_tela = Some(m);
+            bytes = tentativa;
+            break;
         }
-    };
+    }
+    let memoria_tela = memoria_tela.ok_or("sem memória para a tela")?;
     gpu.memoria = memoria_tela;
     gpu.bytes = bytes;
-    gpu.por_na_tela(largura, altura)?;
+    let mut tamanhos = alloc::vec![None; quantas];
+    tamanhos[0] = Some((largura as u32, altura as u32));
+    gpu.arrumar(&tamanhos)?;
     *GPU.pegar() = Some(gpu);
     let mut modos: alloc::vec::Vec<(u32, u32)> = RESOLUCOES
         .iter()
         .copied()
-        .filter(|&(l, a)| (l * a * 4) as usize <= bytes)
+        .filter(|&(l, a)| (l * a * 4) as usize <= bytes && l as usize <= MAIOR.0)
         .collect();
     modos.push((largura as u32, altura as u32));
     crate::tela::definir_modos(modos, true);
@@ -132,14 +170,33 @@ pub fn ligar(funcao: &Funcao) -> Result<(usize, usize), &'static str> {
 /// pedido, com a mesma memória, vai para a tela, e o console passa a usar
 /// o tamanho novo.
 pub fn mudar(largura: usize, altura: usize) -> Result<(), &'static str> {
-    let memoria = {
+    let mut tamanhos: alloc::vec::Vec<Option<(u32, u32)>> =
+        saidas().iter().map(|s| s.tamanho).collect();
+    if tamanhos.is_empty() {
+        return Err("sem placa de vídeo");
+    }
+    tamanhos[0] = Some((largura as u32, altura as u32));
+    arrumar(&tamanhos)
+}
+
+/// As saídas de vídeo, ou nenhuma sem o virtio-gpu.
+pub fn saidas() -> alloc::vec::Vec<Saida> {
+    GPU.pegar()
+        .as_ref()
+        .map(|g| g.saidas.clone())
+        .unwrap_or_default()
+}
+
+/// Liga, desliga e muda o tamanho das saídas de vídeo (Etapa 12e): um
+/// tamanho por saída, na ordem, `None` para desligar. Os monitores ficam
+/// lado a lado, alinhados por cima, numa imagem só; a primeira saída tem
+/// de ficar ligada.
+pub fn arrumar(tamanhos: &[Option<(u32, u32)>]) -> Result<(), &'static str> {
+    let (memoria, largura, altura) = {
         let mut guarda = GPU.pegar();
         let gpu = guarda.as_mut().ok_or("sem placa de vídeo")?;
-        if largura * altura * 4 > gpu.bytes {
-            return Err("resolução maior que a memória da tela");
-        }
-        gpu.por_na_tela(largura, altura)?;
-        gpu.memoria
+        let (largura, altura) = gpu.arrumar(tamanhos)?;
+        (gpu.memoria, largura, altura)
     };
     trocar_memoria_da_tela(memoria, largura, altura);
     Ok(())
@@ -166,13 +223,29 @@ fn cabecalho(tipo: u32) -> [u8; TAMANHO_CABECALHO] {
 }
 
 impl Gpu {
-    /// Cria um recurso de `largura` x `altura` com a memória da tela, põe
-    /// na saída de vídeo e solta o recurso anterior.
-    fn por_na_tela(&mut self, largura: usize, altura: usize) -> Result<(), &'static str> {
+    /// Cria um recurso com a memória da tela, do tamanho de todos os
+    /// monitores lado a lado, põe cada saída ligada no pedaço dela e solta
+    /// o recurso anterior. Devolve o tamanho da imagem.
+    fn arrumar(&mut self, tamanhos: &[Option<(u32, u32)>]) -> Result<(usize, usize), &'static str> {
+        if tamanhos.len() != self.saidas.len() || tamanhos.first().copied().flatten().is_none() {
+            return Err("a primeira saída de vídeo tem de ficar ligada");
+        }
+        let mut largura = 0usize;
+        let mut altura = 0usize;
+        for &(l, a) in tamanhos.iter().flatten() {
+            if l < 640 || a < 480 || l as usize > MAIOR.0 || a as usize > MAIOR.1 {
+                return Err("tamanho de monitor fora do que a placa aceita");
+            }
+            largura += l as usize;
+            altura = altura.max(a as usize);
+        }
+        if largura * altura * 4 > self.bytes {
+            return Err("os monitores não cabem na memória da tela");
+        }
         let antigo = self.recurso;
         let recurso = if antigo == 1 { 2 } else { 1 };
         let passo = largura * 4;
-        let bytes = (passo * altura).min(self.bytes);
+        let bytes = passo * altura;
 
         let mut criar = cabecalho(CRIAR_RECURSO_2D).to_vec();
         for valor in [recurso, FORMATO_BGRX, largura as u32, altura as u32] {
@@ -189,11 +262,28 @@ impl Gpu {
         ligar_memoria.extend_from_slice(&0u32.to_le_bytes());
         self.comando(&ligar_memoria, OK_SEM_DADOS)?;
 
-        let mut saida = cabecalho(LIGAR_SAIDA).to_vec();
-        for valor in [0, 0, largura as u32, altura as u32, 0, recurso] {
-            saida.extend_from_slice(&valor.to_le_bytes());
+        let mut x = 0u32;
+        for (saida, tamanho) in tamanhos.iter().enumerate() {
+            // Uma saída desligada recebe o recurso 0. Só manda o comando se
+            // ela estava ligada, ou se é para ligar.
+            let (retangulo, r) = match *tamanho {
+                Some((l, a)) => ([x, 0, l, a], recurso),
+                None if self.saidas[saida].tamanho.is_some() => ([0; 4], 0),
+                None => continue,
+            };
+            let mut ligar = cabecalho(LIGAR_SAIDA).to_vec();
+            for valor in retangulo {
+                ligar.extend_from_slice(&valor.to_le_bytes());
+            }
+            for valor in [saida as u32, r] {
+                ligar.extend_from_slice(&valor.to_le_bytes());
+            }
+            self.comando(&ligar, OK_SEM_DADOS)?;
+            if let Some((l, _)) = *tamanho {
+                x += l;
+            }
+            self.saidas[saida].tamanho = *tamanho;
         }
-        self.comando(&saida, OK_SEM_DADOS)?;
         self.recurso = recurso;
         self.passo = passo;
 
@@ -209,7 +299,7 @@ impl Gpu {
             }
             let _ = self.comando(&soltar, OK_SEM_DADOS);
         }
-        Ok(())
+        Ok((largura, altura))
     }
 
     /// Manda um comando e confere o tipo da resposta.

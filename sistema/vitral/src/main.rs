@@ -417,8 +417,17 @@ struct Vitral {
     /// A imagem montada (no formato da tela), copiada para a tela por
     /// pedaços.
     quadro: Vec<u32>,
+    /// O tamanho do monitor principal (onde ficam a barra, o menu e a
+    /// busca), que começa em (0, 0).
     largura: i32,
     altura: i32,
+    /// O tamanho da imagem da tela inteira, com todos os monitores lado a
+    /// lado (Etapa 12e).
+    total: (i32, i32),
+    /// Onde cada monitor ligado fica na imagem: o primeiro é o principal.
+    monitores: Vec<Retangulo>,
+    /// As saídas de vídeo, como o núcleo diz (ligadas ou não).
+    saidas: Vec<libupaon::tela::SaidaTela>,
     /// As janelas, da de baixo para a de cima.
     apps: Vec<App>,
     foco: Option<u32>,
@@ -573,25 +582,64 @@ fn guardar_aparencia() -> Result<(), libupaon::Erro> {
 
 /// A resolução guardada em `/config/tela.toml` (`resolucao = "1920x1080"`),
 /// que o gerenciador de boot também lê.
-fn ler_resolucao() -> Option<(u32, u32)> {
+/// Um valor de `/config/tela.toml`, sem as aspas.
+fn ler_da_tela(chave: &str) -> Option<String> {
     let texto = libupaon::arquivos::ler_arquivo(ARQUIVO_TELA).ok()?;
     let texto = String::from_utf8(texto).ok()?;
     texto.lines().find_map(|l| {
-        let (chave, valor) = l.split('#').next()?.split_once('=')?;
-        if chave.trim() != "resolucao" {
-            return None;
-        }
-        let (l, a) = valor.trim().trim_matches('"').split_once('x')?;
-        Some((l.trim().parse().ok()?, a.trim().parse().ok()?))
+        let (c, valor) = l.split('#').next()?.split_once('=')?;
+        (c.trim() == chave).then(|| valor.trim().trim_matches('"').into())
     })
 }
 
-fn guardar_resolucao(largura: u32, altura: u32) -> Result<(), libupaon::Erro> {
-    let texto = format!(
+fn tamanho_de(texto: &str) -> Option<(u32, u32)> {
+    let (l, a) = texto.trim().split_once('x')?;
+    Some((l.trim().parse().ok()?, a.trim().parse().ok()?))
+}
+
+fn ler_resolucao() -> Option<(u32, u32)> {
+    tamanho_de(&ler_da_tela("resolucao")?)
+}
+
+/// Os outros monitores (Etapa 12e), da segunda saída de vídeo em diante:
+/// um tamanho ou `None` (desligado) para cada; `None` sem escolha.
+fn ler_outros_monitores() -> Option<Vec<Option<(u32, u32)>>> {
+    let texto = ler_da_tela("outros_monitores")?;
+    Some(
+        texto
+            .split(',')
+            .filter(|p| !p.trim().is_empty())
+            .map(tamanho_de)
+            .collect(),
+    )
+}
+
+fn guardar_tela(
+    resolucao: (u32, u32),
+    outros: Option<&[Option<(u32, u32)>]>,
+) -> Result<(), libupaon::Erro> {
+    let (largura, altura) = resolucao;
+    let mut texto = format!(
         "# A resolução da tela, que o gerenciador de boot e a área de trabalho\n\
          # usam. Troque nas Configurações.\nresolucao = \"{largura}x{altura}\"\n"
     );
+    let outros = outros.map(<[_]>::to_vec).or_else(ler_outros_monitores);
+    if let Some(outros) = outros {
+        let lista: Vec<String> = outros
+            .iter()
+            .map(|t| t.map_or("desligado".into(), |(l, a)| format!("{l}x{a}")))
+            .collect();
+        texto.push_str(&format!(
+            "# Os outros monitores, da segunda saída de vídeo em diante.\n\
+             outros_monitores = \"{}\"\n",
+            lista.join(",")
+        ));
+    }
     Arquivo::criar(ARQUIVO_TELA)?.escrever(texto.as_bytes())
+}
+
+fn guardar_resolucao(largura: u32, altura: u32) -> Result<(), libupaon::Erro> {
+    guardar_tela((largura, altura), None)
 }
 
 /// `vitral --relogio`: o relógio de quadros. Cada pedido que chega pela
@@ -680,6 +728,9 @@ fn principal() -> i32 {
         quadro: vec![0u32; (largura * altura) as usize],
         largura,
         altura,
+        total: (largura, altura),
+        monitores: vec![Retangulo::novo(0, 0, largura, altura)],
+        saidas: Vec::new(),
         apps: Vec::new(),
         foco: None,
         catalogo: catalogo::ler(),
@@ -843,8 +894,25 @@ impl Vitral {
             | b << self.info.deslocamento_b
     }
 
+    /// A imagem inteira, com todos os monitores.
     fn tela_toda(&self) -> Retangulo {
-        Retangulo::novo(0, 0, self.largura, self.altura)
+        Retangulo::novo(0, 0, self.total.0, self.total.1)
+    }
+
+    /// Em que monitor fica o ponto (x, y): 0 é o principal.
+    fn monitor_em(&self, x: i32, y: i32) -> usize {
+        self.monitores
+            .iter()
+            .position(|m| m.contem(x, y))
+            .unwrap_or(0)
+    }
+
+    /// Em que monitor a janela aparece (0 também quando não aparece).
+    fn monitor_da_janela(&self, id: u32) -> usize {
+        self.trilho
+            .ilha_de(id)
+            .and_then(|i| self.trilho.monitor_da_ilha(i))
+            .unwrap_or(0)
     }
 
     /// A área das janelas (a tela sem a barra de tarefas).
@@ -965,6 +1033,24 @@ impl Vitral {
         !app.minimizada && !app.fora
     }
 
+    /// As janelas dos outros monitores, cada uma na ilha daquele monitor,
+    /// com a altura toda (a barra fica só no principal).
+    fn lugares_nos_outros(&self, minimizadas: &[u32]) -> Vec<(u32, Retangulo)> {
+        let mut lugares = Vec::new();
+        for (k, &ilha) in self.trilho.nos_outros.iter().enumerate() {
+            let Some(&monitor) = self.monitores.get(k + 1) else {
+                continue;
+            };
+            if ilha < self.trilho.ilhas.len() {
+                lugares.extend(
+                    self.trilho
+                        .lugares_da(ilha, monitor, |j| minimizadas.contains(&j)),
+                );
+            }
+        }
+        lugares
+    }
+
     fn minimizadas(&self) -> Vec<u32> {
         self.apps
             .iter()
@@ -983,15 +1069,24 @@ impl Vitral {
         let lugares = self
             .trilho
             .lugares(self.area_de_trabalho(), |j| minimizadas.contains(&j));
+        let nos_outros = self.lugares_nos_outros(&minimizadas);
         let mut mudaram = Vec::new();
         let mut de = Vec::new();
         let entrada_de_ilha = core::mem::take(&mut self.entrada_de_ilha);
         for i in 0..self.apps.len() {
             let id = self.apps[i].id;
-            let lugar = lugares.iter().find(|(j, _)| *j == id).map(|&(_, q)| q);
+            let lugar = lugares
+                .iter()
+                .chain(nos_outros.iter())
+                .find(|(j, _)| *j == id)
+                .map(|&(_, q)| q);
+            let na_tela = self
+                .trilho
+                .ilha_de(id)
+                .is_some_and(|i| self.trilho.na_tela(i));
             let app = &mut self.apps[i];
             let estava_fora = app.fora;
-            app.fora = self.trilho.ilha_de(id) != Some(self.trilho.atual);
+            app.fora = !na_tela;
             let Some(moldura) = lugar else { continue };
             let area = area_de(moldura);
             // De onde a janela desliza: de outra ilha, um pouco acima ou
@@ -1024,13 +1119,35 @@ impl Vitral {
                     .map(|a| format!("{} {}+{}", a.programa, q.x, q.largura))
             })
             .collect();
-        let texto = format!("trilho da {}: {}", ilha.nome, colunas.join(", "));
+        let mut texto = format!("trilho da {}: {}", ilha.nome, colunas.join(", "));
+        for (k, &i) in self.trilho.nos_outros.iter().enumerate() {
+            let Some(outra) = self.trilho.ilhas.get(i) else {
+                continue;
+            };
+            let colunas: Vec<String> = nos_outros
+                .iter()
+                .filter(|(id, _)| self.trilho.ilha_de(*id) == Some(i))
+                .filter_map(|(id, q)| {
+                    self.app(*id)
+                        .map(|a| format!("{} {}+{}", a.programa, q.x, q.largura))
+                })
+                .collect();
+            texto.push_str(&format!(
+                "; monitor {}, {}: {}",
+                k + 2,
+                outra.nome,
+                colunas.join(", ")
+            ));
+        }
         if texto != self.ultimo_trilho {
             eimprimirln!("vitral: {texto}");
             self.ultimo_trilho = texto;
         }
         self.animar(de);
-        let r = juntar(self.area_de_trabalho(), self.barra());
+        let mut r = juntar(self.area_de_trabalho(), self.barra());
+        for &m in self.monitores.iter().skip(1) {
+            r = juntar(r, m);
+        }
         self.recompor(r);
     }
 
@@ -1162,7 +1279,7 @@ impl Vitral {
         let Some(r) = cruzar(r, self.tela_toda()) else {
             return;
         };
-        let largura = self.largura;
+        let largura = self.total.0;
         // SEGURANÇA: a vista começa em (r.x, r.y) da imagem e vai até
         // r.largura x r.altura pontos, dentro dela; o passo é o da imagem.
         let mut vista = unsafe {
@@ -2141,11 +2258,153 @@ impl Vitral {
         );
         self.modos = modos;
         self.modos_na_hora = na_hora;
-        if na_hora
-            && let Some((l, a)) = ler_resolucao()
-            && (l as i32, a as i32) != (self.largura, self.altura)
-        {
-            self.mudar_resolucao(l, a, false);
+        self.saidas = libupaon::tela::saidas().unwrap_or_default();
+        if !na_hora || self.saidas.is_empty() {
+            self.ler_monitores();
+            return;
+        }
+        // O que fica ligado: a resolução guardada no principal, e nos
+        // outros a escolha guardada ou, sem ela, os monitores que o QEMU
+        // diz que existem, no tamanho que eles preferem.
+        let principal = ler_resolucao()
+            .filter(|m| self.modos.contains(m))
+            .unwrap_or((self.largura as u32, self.altura as u32));
+        let escolha = ler_outros_monitores();
+        let mut tamanhos = vec![Some(principal)];
+        for (k, s) in self.saidas.iter().enumerate().skip(1) {
+            let guardado = escolha.as_ref().map(|e| e.get(k - 1).copied().flatten());
+            tamanhos.push(match guardado {
+                Some(t) => t,
+                None => (s.detectada != 0 && s.preferida_largura > 0)
+                    .then_some((s.preferida_largura, s.preferida_altura)),
+            });
+        }
+        let agora: Vec<Option<(u32, u32)>> = self
+            .saidas
+            .iter()
+            .map(|s| (s.largura > 0).then_some((s.largura, s.altura)))
+            .collect();
+        if tamanhos != agora {
+            self.mudar_monitores(&tamanhos);
+        } else {
+            self.ler_monitores();
+        }
+    }
+
+    /// Lê onde cada monitor ligado fica e quantas ilhas aparecem.
+    fn ler_monitores(&mut self) {
+        self.saidas = libupaon::tela::saidas().unwrap_or_default();
+        let mut monitores: Vec<Retangulo> = self
+            .saidas
+            .iter()
+            .filter(|s| s.largura > 0)
+            .map(|s| Retangulo::novo(s.x as i32, s.y as i32, s.largura as i32, s.altura as i32))
+            .collect();
+        if monitores.is_empty() || monitores[0].x != 0 {
+            monitores = vec![Retangulo::novo(0, 0, self.total.0, self.total.1)];
+        }
+        self.largura = monitores[0].largura;
+        self.altura = monitores[0].altura;
+        self.trilho.usar_monitores(monitores.len() - 1);
+        if self.saidas.len() > 1 {
+            let lista: Vec<String> = self
+                .saidas
+                .iter()
+                .map(|s| {
+                    if s.largura > 0 {
+                        format!("{}x{} em {},{}", s.largura, s.altura, s.x, s.y)
+                    } else if s.detectada != 0 {
+                        "desligado".into()
+                    } else {
+                        "desligado (sem monitor)".into()
+                    }
+                })
+                .collect();
+            eimprimirln!("vitral: monitores: {}", lista.join("; "));
+        }
+        self.monitores = monitores;
+    }
+
+    /// Liga, desliga ou muda os monitores de uma vez (um tamanho por saída
+    /// de vídeo) e pega a tela de novo.
+    fn mudar_monitores(&mut self, tamanhos: &[Option<(u32, u32)>]) -> bool {
+        if let Err(e) = libupaon::tela::arrumar(tamanhos) {
+            eimprimirln!("vitral: os monitores não mudaram: {e}");
+            self.ler_monitores();
+            return false;
+        }
+        self.retomar_tela();
+        true
+    }
+
+    /// Pega a tela de novo depois de uma troca (de resolução ou de
+    /// monitores) e arruma tudo no tamanho novo.
+    fn retomar_tela(&mut self) {
+        let info = match libupaon::tela::abrir() {
+            Ok(info) => info,
+            Err(e) => {
+                eimprimirln!("vitral: não consegui pegar a tela de novo: {e}");
+                return;
+            }
+        };
+        // SEGURANÇA: o núcleo mapeou a tela nova inteira (passo x altura
+        // bytes) só para este processo.
+        self.tela = unsafe {
+            Superficie::nova(
+                info.endereco as *mut u32,
+                info.largura as i32,
+                info.altura as i32,
+                (info.passo / 4) as i32,
+            )
+        };
+        self.info = info;
+        self.total = (info.largura as i32, info.altura as i32);
+        self.quadro = vec![0u32; (self.total.0 * self.total.1) as usize];
+        self.debaixo_da_seta = None;
+        if let Some((x, y)) = self.seta {
+            self.seta = Some((x.min(self.total.0 - 1), y.min(self.total.1 - 1)));
+        }
+        self.ler_monitores();
+        eimprimirln!("vitral: tela {}x{}", self.largura, self.altura);
+        if self.confirmar.is_some() {
+            eimprimirln!(
+                "vitral: confirmar a resolução {}x{} (volta em 15 s)",
+                self.largura,
+                self.altura
+            );
+        }
+        self.avisar_tema();
+        self.anunciar_tema();
+        if self.tela_de_entrada.is_some() {
+            self.anunciar_tela_de_entrada();
+        } else {
+            self.arrumar();
+        }
+        self.recompor(self.tela_toda());
+    }
+
+    /// As Configurações ligaram, desligaram ou mudaram um dos outros
+    /// monitores (a saída `saida`, de 1 em diante).
+    fn mudar_monitor(&mut self, saida: usize, tamanho: Option<(u32, u32)>) {
+        let mut tamanhos: Vec<Option<(u32, u32)>> = self
+            .saidas
+            .iter()
+            .map(|s| (s.largura > 0).then_some((s.largura, s.altura)))
+            .collect();
+        if saida == 0 || saida >= tamanhos.len() {
+            eimprimirln!("vitral: não há a saída de vídeo {}", saida + 1);
+            return;
+        }
+        tamanhos[saida] = tamanho;
+        if self.mudar_monitores(&tamanhos) {
+            let outros = &tamanhos[1..];
+            if let Err(e) = guardar_tela((self.largura as u32, self.altura as u32), Some(outros)) {
+                eimprimirln!("vitral: não consegui guardar os monitores: {e}");
+            }
+            match tamanho {
+                Some((l, a)) => eimprimirln!("vitral: monitor {} ligado em {l}x{a}", saida + 1),
+                None => eimprimirln!("vitral: monitor {} desligado", saida + 1),
+            }
         }
     }
 
@@ -2178,44 +2437,8 @@ impl Vitral {
             eimprimirln!("vitral: a tela não trocou para {largura}x{altura}: {e}");
             return;
         }
-        let info = match libupaon::tela::abrir() {
-            Ok(info) => info,
-            Err(e) => {
-                eimprimirln!("vitral: não consegui pegar a tela de novo: {e}");
-                return;
-            }
-        };
-        // SEGURANÇA: o núcleo mapeou a tela nova inteira (passo x altura
-        // bytes) só para este processo.
-        self.tela = unsafe {
-            Superficie::nova(
-                info.endereco as *mut u32,
-                info.largura as i32,
-                info.altura as i32,
-                (info.passo / 4) as i32,
-            )
-        };
-        self.info = info;
-        self.largura = info.largura as i32;
-        self.altura = info.altura as i32;
-        self.quadro = vec![0u32; (self.largura * self.altura) as usize];
-        self.debaixo_da_seta = None;
-        if let Some((x, y)) = self.seta {
-            self.seta = Some((x.min(self.largura - 1), y.min(self.altura - 1)));
-        }
-        eimprimirln!("vitral: tela {}x{}", self.largura, self.altura);
         self.confirmar = confirmar.then(|| (antes, libupaon::tempo() + 15_000));
-        if confirmar {
-            eimprimirln!("vitral: confirmar a resolução {largura}x{altura} (volta em 15 s)");
-        }
-        self.avisar_tema();
-        self.anunciar_tema();
-        if self.tela_de_entrada.is_some() {
-            self.anunciar_tela_de_entrada();
-        } else {
-            self.arrumar();
-        }
-        self.recompor(self.tela_toda());
+        self.retomar_tela();
     }
 
     /// Uma notificação do próprio sistema.
@@ -2656,7 +2879,7 @@ impl Vitral {
         };
         // Numa outra ilha: a tela vai para lá. Minimizada: volta ao trilho.
         let mudou_ilha = match self.trilho.achar(id) {
-            Some((ilha, _, _)) if ilha != self.trilho.atual => {
+            Some((ilha, _, _)) if !self.trilho.na_tela(ilha) => {
                 self.guardar_foco();
                 self.trilho.atual = ilha;
                 true
@@ -2781,6 +3004,20 @@ impl Vitral {
         }
         self.trilho.ilhas[self.trilho.atual].foco = Some(id);
         self.depois_de_trocar_ilha();
+    }
+
+    /// Leva a janela para o monitor `monitor` (0 é o principal), na ilha de
+    /// lá, e deixa o foco nela.
+    fn levar_para_monitor(&mut self, id: u32, monitor: usize) {
+        if !self.trilho.levar_para_monitor(id, monitor) {
+            return;
+        }
+        if let Some(app) = self.app(id) {
+            eimprimirln!("vitral: {} no monitor {}", app.programa, monitor + 1);
+        }
+        self.foco = Some(id);
+        self.arrumar();
+        self.focar(id);
     }
 
     fn fechar(&mut self, id: u32) {
@@ -2955,6 +3192,15 @@ impl Vitral {
     /// Onde a janela arrastada cairia com o dedo em (x, y), e o contorno que
     /// mostra isso.
     fn encaixe_em(&self, id: u32, x: i32, y: i32) -> Option<(Encaixe, Retangulo)> {
+        // Para outro monitor: a janela vai para a ilha de lá. Dentro de um
+        // monitor que não é o principal, ainda não há encaixes.
+        let monitor = self.monitor_em(x, y);
+        if monitor != self.monitor_da_janela(id) {
+            return Some((Encaixe::Monitor(monitor), self.monitores[monitor]));
+        }
+        if monitor != 0 {
+            return None;
+        }
         let trabalho = self.area_de_trabalho();
         if self.barra().contem(x, y) {
             let (n, q) = self
@@ -3056,12 +3302,13 @@ impl Vitral {
         // começou; depois de uma troca de resolução, o `vitral` converte.
         let (el, ea) = self.tamanho_da_entrada;
         let converter = |x: i32, y: i32| {
-            if (el, ea) == (self.largura, self.altura) || el <= 0 || ea <= 0 {
+            let (tl, ta) = self.total;
+            if (el, ea) == (tl, ta) || el <= 0 || ea <= 0 {
                 (x, y)
             } else {
                 (
-                    (x as i64 * self.largura as i64 / el as i64) as i32,
-                    (y as i64 * self.altura as i64 / ea as i64) as i32,
+                    (x as i64 * tl as i64 / el as i64) as i32,
+                    (y as i64 * ta as i64 / ea as i64) as i32,
                 )
             }
         };
@@ -3235,15 +3482,29 @@ impl Vitral {
             }
             Mensagem::PedirResolucao {
                 id,
+                saida,
                 largura,
                 altura,
             } => {
                 let Some(app) = self.app(id) else { return };
-                eimprimirln!(
-                    "vitral: resolução {largura}x{altura} pedida por {}",
-                    app.programa
-                );
-                self.mudar_resolucao(largura, altura, true);
+                let tamanho = (largura > 0 && altura > 0).then_some((largura, altura));
+                if saida == 0 {
+                    let Some((largura, altura)) = tamanho else {
+                        return;
+                    };
+                    eimprimirln!(
+                        "vitral: resolução {largura}x{altura} pedida por {}",
+                        app.programa
+                    );
+                    self.mudar_resolucao(largura, altura, true);
+                } else {
+                    eimprimirln!(
+                        "vitral: monitor {} pedido por {}",
+                        saida as usize + 1,
+                        app.programa
+                    );
+                    self.mudar_monitor(saida as usize, tamanho);
+                }
             }
             Mensagem::PedirColar { id } => {
                 let Some(app) = self.app(id) else { return };
@@ -3562,6 +3823,7 @@ impl Vitral {
                     self.recompor(q);
                 }
                 match encaixe {
+                    Some(Encaixe::Monitor(n)) => self.levar_para_monitor(id, n),
                     Some(Encaixe::Ilha(n)) => self.levar_para_ilha(id, Some(n), true),
                     Some(Encaixe::NovaIlha) => {
                         let n = self.trilho.ilhas.len();
@@ -3822,6 +4084,17 @@ impl Vitral {
                     if self.trilho.mover_coluna(id, direita) {
                         self.rolar_ate(id, false);
                         self.arrumar();
+                    } else {
+                        // Na ponta da ilha: para o monitor do lado, se há.
+                        let monitor = self.monitor_da_janela(id);
+                        let outro = if direita {
+                            monitor + 1
+                        } else {
+                            monitor.wrapping_sub(1)
+                        };
+                        if outro < self.monitores.len() {
+                            self.levar_para_monitor(id, outro);
+                        }
                     }
                 } else if let Some(outra) = self
                     .trilho
