@@ -7,6 +7,8 @@
 //! ├── sdk.toml                    a versão do SDK e a do Rust
 //! ├── LEIA.md
 //! ├── bin/upaon-sdk
+//! ├── imagens/<arq>/              a ISO e o repositório do sistema, para o
+//! │                               emulador (só no `cargo xtask sdk`)
 //! └── bibliotecas/
 //!     ├── aarch64/                as bibliotecas compiladas (.rlib) e o
 //!     └── x86_64/                 roteiro do ligador (programa.ld)
@@ -18,9 +20,10 @@
 //! caminhos do computador que compilou viram `upaon/` e `cargo/` nas
 //! mensagens de pânico.
 //!
-//! O `testar` também cria um app com o SDK (`ola-sdk`) e guarda os `.upa`
-//! em `target/upaon/externos/<arq>/`, que o repositório local do teste
-//! publica junto com os pacotes do sistema.
+//! O `testar` também cria um app com o SDK (`ola-sdk`), assinado com uma
+//! chave de desenvolvedor do teste, e monta o disco do desenvolvedor
+//! (`target/upaon/desenvolvedor.img`), que o QEMU liga como o emulador do
+//! SDK liga. Com o modo desenvolvedor ligado, o `farol` instala o app.
 
 use std::fs;
 use std::io::Write;
@@ -41,10 +44,27 @@ pub fn pasta() -> PathBuf {
         .join(format!("upaon-sdk-{VERSAO}"))
 }
 
-/// Os `.upa` feitos fora do repositório (pelo SDK) que o repositório local
-/// do teste publica.
-pub fn pasta_externos(arq: Arq) -> PathBuf {
-    caminhos::saida().join("externos").join(arq.to_string())
+/// O disco do desenvolvedor do teste (`upaon-dev`), com o repositório do
+/// app que o teste cria com o SDK, nas duas arquiteturas.
+pub fn disco_do_desenvolvedor() -> PathBuf {
+    caminhos::saida().join("desenvolvedor.img")
+}
+
+/// A chave do desenvolvedor do teste (fora do git, como as outras).
+fn arquivo_da_chave() -> PathBuf {
+    caminhos::saida().join("chaves").join("desenvolvedor.chave")
+}
+
+/// O nome com que o teste assina o app.
+const NOME_DO_TESTE: &str = "teste-do-sdk";
+
+/// O nome e a chave pública do desenvolvedor do teste.
+pub fn chave_do_teste() -> Result<(String, String), String> {
+    let semente = upa_assinar::ler_ou_criar(&arquivo_da_chave())?;
+    Ok((
+        NOME_DO_TESTE.into(),
+        libupa::hex(&upa_assinar::publica(&semente)),
+    ))
 }
 
 /// A versão do Rust do `rust-toolchain.toml`.
@@ -61,8 +81,10 @@ fn versao_do_rust() -> Result<String, String> {
         .ok_or("o rust-toolchain.toml não diz o channel".into())
 }
 
-/// Monta o SDK e devolve a pasta.
-pub fn gerar() -> Result<PathBuf, String> {
+/// Monta o SDK e devolve a pasta. Com `imagens`, também as imagens do
+/// emulador (a ISO e o repositório de cada arquitetura), que o `testar`
+/// não precisa.
+pub fn gerar(imagens: bool) -> Result<PathBuf, String> {
     let destino = pasta();
     if destino.exists() {
         fs::remove_dir_all(&destino).map_err(|e| format!("limpando {}: {e}", destino.display()))?;
@@ -95,6 +117,19 @@ pub fn gerar() -> Result<PathBuf, String> {
             .join("LEIA.md"),
         &destino.join("LEIA.md"),
     )?;
+    if imagens {
+        for arq in Arq::TODAS {
+            println!("==> [{arq}] Imagens do emulador");
+            let iso = crate::imagem::gerar(arq, false)?;
+            let pasta = destino.join("imagens").join(arq.to_string());
+            fs::create_dir_all(&pasta).map_err(|e| format!("criando {}: {e}", pasta.display()))?;
+            copiar(&iso, &pasta.join("upaon.iso"))?;
+            copiar(
+                &crate::pacotes::repositorio(arq),
+                &pasta.join("repositorio.img"),
+            )?;
+        }
+    }
     let arquivo = empacotar(&destino)?;
     println!("SDK pronto: {} ({})", destino.display(), arquivo.display());
     Ok(destino)
@@ -197,8 +232,9 @@ fn empacotar(pasta: &Path) -> Result<PathBuf, String> {
     Ok(arquivo)
 }
 
-/// Cria o `ola-sdk` com o SDK, como um desenvolvedor faria, e guarda os
-/// `.upa` dele em [`pasta_externos`].
+/// Cria o `ola-sdk` com o SDK, como um desenvolvedor faria, e monta o
+/// disco do desenvolvedor com o repositório dele, assinado com a chave do
+/// teste ([`disco_do_desenvolvedor`]).
 pub fn app_de_exemplo(sdk: &Path) -> Result<(), String> {
     let nome = crate::qemu::APP_DO_SDK;
     let pasta_app = caminhos::saida().join("sdk-exemplo").join(nome);
@@ -216,24 +252,44 @@ pub fn app_de_exemplo(sdk: &Path) -> Result<(), String> {
     fs::create_dir_all(&fora).map_err(|e| format!("criando {}: {e}", fora.display()))?;
     let app = fora.join(nome);
     println!("==> O app {nome}, criado com o SDK");
+    chave_do_teste()?;
     executar(
         Command::new(&upaon_sdk)
             .args(["novo", nome, "--titulo", "Olá SDK"])
             .current_dir(&fora),
     )?;
-    executar(Command::new(&upaon_sdk).arg("empacotar").current_dir(&app))?;
+    executar(
+        Command::new(&upaon_sdk)
+            .arg("empacotar")
+            .env("UPAON_SDK_CHAVE", arquivo_da_chave())
+            .env("UPAON_SDK_NOME", NOME_DO_TESTE)
+            .current_dir(&app),
+    )?;
+    let mut no_disco = Vec::new();
     for arq in Arq::TODAS {
-        let upa = format!("{nome}-0.1.0-{arq}.upa");
-        let pasta = pasta_externos(arq);
-        if pasta.exists() {
-            fs::remove_dir_all(&pasta).map_err(|e| format!("limpando {}: {e}", pasta.display()))?;
+        let repositorio = app
+            .join("target")
+            .join("upaon")
+            .join("repositorio")
+            .join(arq.to_string());
+        let mut nomes: Vec<String> = fs::read_dir(&repositorio)
+            .map_err(|e| format!("lendo {}: {e}", repositorio.display()))?
+            .filter_map(Result::ok)
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        nomes.sort();
+        for arquivo in nomes {
+            let dados = fs::read(repositorio.join(&arquivo))
+                .map_err(|e| format!("lendo {arquivo}: {e}"))?;
+            no_disco.push((format!("{arq}/{arquivo}"), dados));
         }
-        fs::create_dir_all(&pasta).map_err(|e| format!("criando {}: {e}", pasta.display()))?;
-        copiar(
-            &app.join("target").join("upaon").join(&upa),
-            &pasta.join(&upa),
-        )?;
     }
+    let total: usize = no_disco.iter().map(|(_, d)| d.len()).sum();
+    let mib = (total * 2 / (1024 * 1024) + 4).clamp(4, 128);
+    gravar(
+        &disco_do_desenvolvedor(),
+        &crate::ext2::criar_com(mib, "upaon-dev", &no_disco)?,
+    )?;
     // Uma cópia do projeto, para olhar depois (sem o target).
     fs::create_dir_all(&pasta_app).map_err(|e| format!("criando {}: {e}", pasta_app.display()))?;
     for arquivo in [

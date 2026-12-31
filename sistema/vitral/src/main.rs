@@ -555,6 +555,69 @@ fn guardar_config(caminho: &str, texto: &str) -> Result<(), libupaon::Erro> {
     Arquivo::criar(caminho)?.escrever(texto.as_bytes())
 }
 
+/// O modo desenvolvedor (Etapa 15): troca a linha `ligado` de
+/// `/config/desenvolvedor.toml` e deixa as chaves como estão. O `upa`
+/// usa o arquivo (veja `upa desenvolvedor`).
+fn mudar_desenvolvedor(ligado: bool) {
+    const ARQUIVO: &str = "/config/desenvolvedor.toml";
+    let antigo = libupaon::arquivos::ler_arquivo(ARQUIVO)
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .unwrap_or_default();
+    let texto = com_ligado(&antigo, ligado);
+    let resultado = Arquivo::criar(ARQUIVO)
+        .and_then(|a| a.escrever(texto.as_bytes()))
+        .and_then(|_| libupaon::arquivos::mudar_permissoes(ARQUIVO, 0o644));
+    match resultado {
+        Ok(()) => eimprimirln!(
+            "vitral: modo desenvolvedor {}",
+            if ligado { "ligado" } else { "desligado" }
+        ),
+        Err(e) => eimprimirln!("vitral: não consegui guardar o modo desenvolvedor: {e}"),
+    }
+}
+
+/// `texto` com a linha `ligado = ...` do começo trocada (ou posta).
+fn com_ligado(texto: &str, ligado: bool) -> String {
+    let nova = format!("ligado = {ligado}");
+    let mut saida = String::new();
+    let mut trocou = false;
+    let mut na_raiz = true;
+    for linha in texto.lines() {
+        let limpa = linha.split('#').next().unwrap_or("").trim();
+        if limpa.starts_with('[') {
+            if !trocou {
+                saida += &nova;
+                saida.push('\n');
+                trocou = true;
+            }
+            na_raiz = false;
+        }
+        if na_raiz
+            && limpa
+                .split_once('=')
+                .is_some_and(|(c, _)| c.trim() == "ligado")
+        {
+            if !trocou {
+                saida += &nova;
+                saida.push('\n');
+                trocou = true;
+            }
+            continue;
+        }
+        saida += linha;
+        saida.push('\n');
+    }
+    if !trocou {
+        if saida.is_empty() {
+            saida += "# O modo desenvolvedor (veja upa desenvolvedor). Vem desligado.\n";
+        }
+        saida += &nova;
+        saida.push('\n');
+    }
+    saida
+}
+
 /// A escala guardada em `/config/vitral/aparencia.toml` (`escala = 150`),
 /// se houver.
 /// A Edição Móvel está ligada (para a escala guardada à parte: o celular
@@ -3981,6 +4044,14 @@ impl Vitral {
                     }
                     libtela::protocolo::preferencia::ESCALA => self.mudar_escala(valor as u32 * 25),
                     libtela::protocolo::preferencia::GIRAR => self.girar(valor != 0),
+                    // Só as Configurações do sistema ligam o modo
+                    // desenvolvedor (um app de desenvolvedor não pode ter
+                    // o nome de um pacote do sistema).
+                    libtela::protocolo::preferencia::DESENVOLVEDOR
+                        if app.programa == "configuracoes" =>
+                    {
+                        mudar_desenvolvedor(valor != 0)
+                    }
                     _ => {}
                 }
             }

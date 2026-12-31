@@ -4,3 +4,6 @@
 upaon-dados = "/disco"
 # O repositório local de pacotes, que o upa usa até a Etapa 9.
 upaon-pacotes = "/repositorio"
+# O disco do desenvolvedor, que o emulador do SDK liga com os apps de teste
+# (Etapa 15). Com o modo desenvolvedor ligado, o upa instala os apps dele.
+upaon-dev = "/desenvolvedor"

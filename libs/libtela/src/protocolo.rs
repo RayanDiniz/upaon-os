@@ -229,6 +229,9 @@ pub mod preferencia {
     /// A tela girada: 0 = normal, 1 = girada 90° (o celular deitado, ou um
     /// monitor em pé). Etapa 13.
     pub const GIRAR: u8 = 4;
+    /// O modo desenvolvedor: 0 = desligado, 1 = ligado. Só o app
+    /// Configurações pode pedir. Etapa 15.
+    pub const DESENVOLVEDOR: u8 = 5;
 }
 
 /// Quantos bytes do texto de um aviso cabem numa mensagem.

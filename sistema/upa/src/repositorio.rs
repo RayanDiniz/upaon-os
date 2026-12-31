@@ -73,6 +73,9 @@ impl Origem {
 pub struct Repositorio {
     pub origem: Origem,
     pub indice: Indice,
+    /// Um repositório de desenvolvedor (modo desenvolvedor): o número do
+    /// índice dele não conta para o do repositório do sistema.
+    pub desenvolvedor: bool,
 }
 
 /// A origem configurada em `/config/upa/repositorio.toml` (`endereco` vale
@@ -148,7 +151,62 @@ pub fn abrir() -> Result<Repositorio, String> {
             indice.versao
         ));
     }
-    Ok(Repositorio { origem, indice })
+    Ok(Repositorio {
+        origem,
+        indice,
+        desenvolvedor: false,
+    })
+}
+
+/// Abre o repositório de um desenvolvedor numa pasta: a lista de chaves
+/// tem de estar assinada por uma das `confiaveis` (nome, chave). Devolve o
+/// repositório e o nome da chave; sem chave confiável, o erro traz a chave
+/// que assinou, para a pessoa decidir se confia nela.
+pub fn abrir_do_desenvolvedor(
+    pasta: &str,
+    confiaveis: &[(String, assinatura::ChavePublica)],
+) -> Result<(Repositorio, String), DoDesenvolvedor> {
+    let origem = Origem::Pasta(String::from(pasta.trim_end_matches('/')));
+    let ler = |nome: &str| origem.ler_texto(nome).map_err(DoDesenvolvedor::Erro);
+    let chaves = ler("chaves.toml")?;
+    let chaves_sig = ler("chaves.sig")?;
+    let indice_texto = ler("indice.toml")?;
+    let indice_sig = ler("indice.sig")?;
+    let Some((nome, raiz)) = confiaveis
+        .iter()
+        .find(|(_, chave)| assinatura::confere(chave, chaves.as_bytes(), &chaves_sig))
+    else {
+        let lista = assinatura::ler_chaves(&chaves).map_err(DoDesenvolvedor::Erro)?;
+        return match lista.into_iter().next() {
+            Some(c) => Err(DoDesenvolvedor::Desconhecida(c.nome, c.publica)),
+            None => Err(DoDesenvolvedor::Erro("a lista de chaves está vazia".into())),
+        };
+    };
+    let indice =
+        assinatura::conferir_repositorio(raiz, &chaves, &chaves_sig, &indice_texto, &indice_sig)
+            .map_err(|e| DoDesenvolvedor::Erro(format!("recusei o repositório {origem}: {e}")))?;
+    if indice.arquitetura != ARQUITETURA {
+        return Err(DoDesenvolvedor::Erro(format!(
+            "o repositório é de {}, e este sistema é {ARQUITETURA}",
+            indice.arquitetura
+        )));
+    }
+    Ok((
+        Repositorio {
+            origem,
+            indice,
+            desenvolvedor: true,
+        },
+        nome.clone(),
+    ))
+}
+
+/// Por que o repositório de um desenvolvedor não abriu.
+pub enum DoDesenvolvedor {
+    /// Assinado por uma chave que este Upaon ainda não confia: o nome que o
+    /// desenvolvedor deu e a chave.
+    Desconhecida(String, assinatura::ChavePublica),
+    Erro(String),
 }
 
 fn versao_vista() -> Option<u64> {
@@ -159,6 +217,9 @@ fn versao_vista() -> Option<u64> {
 impl Repositorio {
     /// Grava o número do índice usado, para recusar um mais velho depois.
     pub fn lembrar_versao(&self) {
+        if self.desenvolvedor {
+            return;
+        }
         if versao_vista().is_none_or(|v| self.indice.versao > v)
             && let Ok(a) = Arquivo::criar(VERSAO_VISTA)
         {

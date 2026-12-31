@@ -349,22 +349,141 @@ pub fn compilar(sdk: &Sdk, app: &Path, arq: Arq, release: bool) -> Result<PathBu
     Ok(programa)
 }
 
-/// Compila em release e monta o `.upa` em `target/upaon/`.
+/// Compila em release, monta o `.upa` em `target/upaon/` e o repositório
+/// do desenvolvedor em `target/upaon/repositorio/<arq>/`, assinado pela
+/// chave dele.
 pub fn empacotar(sdk: &Sdk, app: &Path, arq: Arq) -> Result<PathBuf, String> {
     let dados = App::da_pasta(app)?;
+    let chave = Chave::do_desenvolvedor()?;
     let programa = compilar(sdk, app, arq, true)?;
     let bytes = fs::read(&programa).map_err(|e| format!("lendo {}: {e}", programa.display()))?;
     let upa = montar(&dados, arq, bytes)?;
     let pasta = app.join("target").join("upaon");
     fs::create_dir_all(&pasta).map_err(|e| format!("criando {}: {e}", pasta.display()))?;
-    let destino = pasta.join(format!(
-        "{}-{}-{}.upa",
-        dados.nome,
-        dados.versao,
-        arq.nome()
-    ));
-    fs::write(&destino, upa).map_err(|e| format!("gravando {}: {e}", destino.display()))?;
+    let arquivo = format!("{}-{}-{}.upa", dados.nome, dados.versao, arq.nome());
+    let destino = pasta.join(&arquivo);
+    fs::write(&destino, &upa).map_err(|e| format!("gravando {}: {e}", destino.display()))?;
+    let repositorio = pasta_do_repositorio(app, arq);
+    if repositorio.exists() {
+        fs::remove_dir_all(&repositorio)
+            .map_err(|e| format!("limpando {}: {e}", repositorio.display()))?;
+    }
+    fs::create_dir_all(&repositorio)
+        .map_err(|e| format!("criando {}: {e}", repositorio.display()))?;
+    for (nome, conteudo) in repositorio_assinado(&dados, arq, &chave, &arquivo, upa)? {
+        let caminho = repositorio.join(nome);
+        fs::write(&caminho, conteudo)
+            .map_err(|e| format!("gravando {}: {e}", caminho.display()))?;
+    }
     Ok(destino)
+}
+
+/// O repositório do desenvolvedor de uma arquitetura.
+pub fn pasta_do_repositorio(app: &Path, arq: Arq) -> PathBuf {
+    app.join("target")
+        .join("upaon")
+        .join("repositorio")
+        .join(arq.nome())
+}
+
+/// A chave do desenvolvedor: a semente do Ed25519 e o nome que vai na lista
+/// de chaves.
+pub struct Chave {
+    pub nome: String,
+    pub semente: [u8; 32],
+    pub caminho: PathBuf,
+}
+
+impl Chave {
+    /// A chave de `UPAON_SDK_CHAVE`, ou `~/.upaon-sdk/desenvolvedor.chave`,
+    /// criada na primeira vez. O nome vem de `UPAON_SDK_NOME`, ou do nome
+    /// do usuário do computador.
+    pub fn do_desenvolvedor() -> Result<Chave, String> {
+        let caminho = match std::env::var_os("UPAON_SDK_CHAVE") {
+            Some(c) => PathBuf::from(c),
+            None => pasta_pessoal()?.join("desenvolvedor.chave"),
+        };
+        let semente = upa_assinar::ler_ou_criar(&caminho)?;
+        let nome = std::env::var("UPAON_SDK_NOME")
+            .or_else(|_| std::env::var("USER"))
+            .or_else(|_| std::env::var("USERNAME"))
+            .unwrap_or_default();
+        let nome: String = nome
+            .chars()
+            .filter(|c| !c.is_control() && *c != '"')
+            .take(64)
+            .collect();
+        Ok(Chave {
+            nome: if nome.is_empty() {
+                "desenvolvedor".into()
+            } else {
+                nome
+            },
+            semente,
+            caminho,
+        })
+    }
+
+    pub fn publica_hex(&self) -> String {
+        libupa::hex(&upa_assinar::publica(&self.semente))
+    }
+}
+
+/// `~/.upaon-sdk`, onde ficam a chave e os emuladores.
+pub fn pasta_pessoal() -> Result<PathBuf, String> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(|casa| PathBuf::from(casa).join(".upaon-sdk"))
+        .ok_or("não achei a pasta pessoal (HOME); use a variável UPAON_SDK_CHAVE".into())
+}
+
+/// Os arquivos do repositório do desenvolvedor: o `.upa`, a lista de chaves
+/// (só a do desenvolvedor, assinada por ela mesma) e o índice assinado.
+pub fn repositorio_assinado(
+    app: &App,
+    arq: Arq,
+    chave: &Chave,
+    arquivo: &str,
+    upa: Vec<u8>,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let publica = upa_assinar::publica(&chave.semente);
+    let chaves = libupa::assinatura::texto_chaves(&[libupa::assinatura::Chave {
+        nome: chave.nome.clone(),
+        publica,
+    }]);
+    // O número do índice cresce a cada empacotar.
+    let versao = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_secs();
+    let indice = libupa::indice::Indice {
+        versao,
+        arquitetura: arq.nome().into(),
+        pacotes: vec![libupa::indice::Entrada {
+            nome: app.nome.clone(),
+            versao: app.versao,
+            arquivo: arquivo.into(),
+            sha256: libupa::sha256(&upa),
+            tamanho: upa.len() as u64,
+            descricao: app.descricao.clone(),
+            essencial: false,
+            dependencias: Vec::new(),
+        }],
+    };
+    let indice = indice.texto();
+    Ok(vec![
+        (
+            "chaves.sig".into(),
+            upa_assinar::assinar(&chave.semente, chaves.as_bytes()).into_bytes(),
+        ),
+        ("chaves.toml".into(), chaves.into_bytes()),
+        (
+            "indice.sig".into(),
+            upa_assinar::assinar(&chave.semente, indice.as_bytes()).into_bytes(),
+        ),
+        ("indice.toml".into(), indice.into_bytes()),
+        (arquivo.into(), upa),
+    ])
 }
 
 /// O `.upa` do app: o programa em `bin/` e a entrada do Início.
@@ -432,6 +551,36 @@ mod testes {
         assert_eq!(pacote.manifesto.arquitetura, "x86_64");
         let inicio = app.entrada_do_inicio();
         assert!(inicio.contains("nome = \"Meu App\"") && inicio.contains("programa = \"meu-app\""));
+    }
+
+    #[test]
+    fn o_repositorio_do_desenvolvedor_confere() {
+        let app = App::ler(UPAON).unwrap();
+        let chave = Chave {
+            nome: "maria".into(),
+            semente: [7; 32],
+            caminho: PathBuf::new(),
+        };
+        let upa = montar(&app, Arq::Aarch64, b"\x7fELF".to_vec()).unwrap();
+        let arquivos =
+            repositorio_assinado(&app, Arq::Aarch64, &chave, "meu-app.upa", upa).unwrap();
+        let texto = |nome: &str| {
+            String::from_utf8(arquivos.iter().find(|(n, _)| n == nome).unwrap().1.clone()).unwrap()
+        };
+        let conferir = |semente: &[u8; 32]| {
+            libupa::assinatura::conferir_repositorio(
+                &upa_assinar::publica(semente),
+                &texto("chaves.toml"),
+                &texto("chaves.sig"),
+                &texto("indice.toml"),
+                &texto("indice.sig"),
+            )
+        };
+        let indice = conferir(&[7; 32]).unwrap();
+        assert_eq!(indice.pacotes[0].nome, "meu-app");
+        assert_eq!(indice.arquitetura, "aarch64");
+        // Outra chave não confere.
+        assert!(conferir(&[8; 32]).is_err());
     }
 
     #[test]

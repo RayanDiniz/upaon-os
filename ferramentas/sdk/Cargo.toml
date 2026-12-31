@@ -7,3 +7,5 @@ publish = false
 
 [dependencies]
 libupa = { path = "../../libs/libupa", features = ["criar"] }
+upa-assinar = { path = "../upa-assinar" }
+upaon-ext2 = { path = "../ext2" }

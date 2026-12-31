@@ -47,14 +47,16 @@ enum Secao {
     Tela,
     Monitores,
     Acessibilidade,
+    Desenvolvedor,
     Sobre,
 }
 
-const SECOES: [Secao; 5] = [
+const SECOES: [Secao; 6] = [
     Secao::Aparencia,
     Secao::Tela,
     Secao::Monitores,
     Secao::Acessibilidade,
+    Secao::Desenvolvedor,
     Secao::Sobre,
 ];
 
@@ -65,6 +67,7 @@ impl Secao {
             Secao::Tela => "Tela",
             Secao::Monitores => "Monitores",
             Secao::Acessibilidade => "Acessibilidade",
+            Secao::Desenvolvedor => "Desenvolvedor",
             Secao::Sobre => "Sobre",
         }
     }
@@ -75,6 +78,7 @@ impl Secao {
             Secao::Tela => "tela",
             Secao::Monitores => "monitores",
             Secao::Acessibilidade => "acessibilidade",
+            Secao::Desenvolvedor => "desenvolvedor",
             Secao::Sobre => "sobre",
         }
     }
@@ -92,6 +96,8 @@ enum Alvo {
     /// A tela normal (`false`) ou girada 90° (`true`).
     Girar(bool),
     ReduzirMovimento,
+    /// Ligar ou desligar o modo desenvolvedor (Etapa 15).
+    Desenvolvedor,
 }
 
 struct Configuracoes {
@@ -99,6 +105,7 @@ struct Configuracoes {
     altura: i32,
     secao: usize,
     reduzir_movimento: bool,
+    desenvolvedor: bool,
     /// Onde cada coisa tocável ficou no último desenho.
     alvos: Vec<(Alvo, Retangulo)>,
 }
@@ -116,6 +123,7 @@ fn principal() -> i32 {
         altura: janela.altura(),
         secao: 0,
         reduzir_movimento: ler_reduzir_movimento(),
+        desenvolvedor: ler_desenvolvedor().0,
         alvos: Vec::new(),
     };
     c.desenhar(&mut janela);
@@ -207,6 +215,10 @@ impl Configuracoes {
                 self.reduzir_movimento = !self.reduzir_movimento;
                 janela.pedir_reduzir_movimento(self.reduzir_movimento);
             }
+            Alvo::Desenvolvedor => {
+                self.desenvolvedor = !self.desenvolvedor;
+                janela.pedir_desenvolvedor(self.desenvolvedor);
+            }
         }
     }
 
@@ -256,6 +268,7 @@ impl Configuracoes {
             Secao::Tela => self.desenhar_tela(janela, x),
             Secao::Monitores => self.desenhar_monitores(janela, x),
             Secao::Acessibilidade => self.desenhar_acessibilidade(janela, x),
+            Secao::Desenvolvedor => self.desenhar_desenvolvedor(janela, x),
             Secao::Sobre => desenhar_sobre(janela.superficie(), x),
         }
         janela.mostrar_tudo();
@@ -540,6 +553,106 @@ impl Configuracoes {
         }
     }
 
+    /// O modo desenvolvedor: o interruptor e as chaves confiáveis.
+    fn desenhar_desenvolvedor(&mut self, janela: &mut Janela, x: i32) {
+        let t = tema::atual();
+        let largura = self.largura - x - px(MARGEM);
+        let linha = Retangulo::novo(x, px(78), largura, px(68));
+        let ligado = self.desenvolvedor;
+        self.interruptor(
+            janela.superficie(),
+            linha,
+            "Modo desenvolvedor",
+            "Instala apps de teste assinados pela chave de um desenvolvedor.",
+            ligado,
+        );
+        self.alvos.push((Alvo::Desenvolvedor, linha));
+        let s = janela.superficie();
+        let (_, chaves) = ler_desenvolvedor();
+        s.escrever(
+            "Chaves confiáveis",
+            x,
+            px(170),
+            15.0,
+            Estilo::Titulo,
+            t.texto,
+        );
+        let mut y = px(198);
+        if chaves.is_empty() {
+            s.escrever(
+                "Nenhuma. O emulador do SDK traz a do desenvolvedor; num aparelho, use elevar upa desenvolvedor confiar.",
+                x,
+                y,
+                13.0,
+                Estilo::Normal,
+                t.texto_suave,
+            );
+        }
+        for nome in chaves {
+            if y + px(24) > self.altura {
+                break;
+            }
+            s.escrever(&nome, x, y, 14.0, Estilo::Normal, t.texto);
+            y += px(24);
+        }
+    }
+
+    /// Uma linha com um interruptor à direita: azul-maré e a bolinha à
+    /// direita quando ligado.
+    fn interruptor(
+        &self,
+        s: &mut Superficie,
+        linha: Retangulo,
+        titulo: &str,
+        explicacao: &str,
+        ligado: bool,
+    ) {
+        let t = tema::atual();
+        s.arredondado(linha, px(10), t.borda, false);
+        s.arredondado(linha.dentro(1), px(9), t.elevada, false);
+        s.escrever(
+            titulo,
+            linha.x + px(16),
+            linha.y + px(13),
+            15.0,
+            Estilo::Normal,
+            t.texto,
+        );
+        s.escrever(
+            explicacao,
+            linha.x + px(16),
+            linha.y + px(38),
+            13.0,
+            Estilo::Normal,
+            t.texto_suave,
+        );
+        let chave = Retangulo::novo(
+            linha.x + linha.largura - px(16) - px(44),
+            linha.y + px(22),
+            px(44),
+            px(24),
+        );
+        s.arredondado(
+            chave,
+            px(12),
+            if ligado { t.destaque } else { t.controle_forte },
+            false,
+        );
+        let bolinha_x = if ligado {
+            chave.x + px(22)
+        } else {
+            chave.x + px(2)
+        };
+        let bolinha = Retangulo::novo(bolinha_x, chave.y + px(2), px(20), px(20));
+        s.arredondado(
+            bolinha.dentro(-1),
+            px(11),
+            misturar(t.borda, 0x000000, 20),
+            false,
+        );
+        s.arredondado(bolinha, px(10), 0xffffff, false);
+    }
+
     fn desenhar_acessibilidade(&mut self, janela: &mut Janela, x: i32) {
         let t = tema::atual();
         let s = janela.superficie();
@@ -622,6 +735,7 @@ impl Configuracoes {
                     continue;
                 }
                 Alvo::ReduzirMovimento => "reduzir",
+                Alvo::Desenvolvedor => "desenvolvedor-chave",
             };
             let (x, y) = r.centro();
             lugares += &format!(" {nome}={x},{y}");
@@ -629,6 +743,8 @@ impl Configuracoes {
         let extra = match secao {
             Secao::Acessibilidade if self.reduzir_movimento => " (reduzir ligado)",
             Secao::Acessibilidade => " (reduzir desligado)",
+            Secao::Desenvolvedor if self.desenvolvedor => " (desenvolvedor ligado)",
+            Secao::Desenvolvedor => " (desenvolvedor desligado)",
             _ => "",
         };
         eimprimirln!(
@@ -770,6 +886,35 @@ fn ler_girada() -> bool {
                     .is_some_and(|(c, v)| c.trim() == "girada" && v.trim() == "true")
             })
         })
+}
+
+/// O modo desenvolvedor de `/config/desenvolvedor.toml` (o `vitral` e o
+/// `upa` gravam): se está ligado e os nomes das chaves confiáveis.
+fn ler_desenvolvedor() -> (bool, Vec<String>) {
+    let texto = libupaon::arquivos::ler_arquivo("/config/desenvolvedor.toml")
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .unwrap_or_default();
+    let mut ligado = false;
+    let mut chaves = Vec::new();
+    let mut na_raiz = true;
+    for linha in texto.lines() {
+        let linha = linha.split('#').next().unwrap_or("").trim();
+        if linha.starts_with('[') {
+            na_raiz = false;
+            continue;
+        }
+        let Some((chave, valor)) = linha.split_once('=') else {
+            continue;
+        };
+        let (chave, valor) = (chave.trim(), valor.trim());
+        if na_raiz && chave == "ligado" {
+            ligado = valor == "true";
+        } else if !na_raiz && chave == "nome" {
+            chaves.push(String::from(valor.trim_matches('"')));
+        }
+    }
+    (ligado, chaves)
 }
 
 fn ler_reduzir_movimento() -> bool {

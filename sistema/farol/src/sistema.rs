@@ -148,6 +148,53 @@ pub fn confirmar_boot() {
     }
 }
 
+/// O disco do desenvolvedor (o emulador do SDK, Etapa 15) montado em
+/// `/desenvolvedor`: com o modo desenvolvedor ligado, o `upa` instala os
+/// apps dele antes da área de trabalho abrir. O `upa` confere a assinatura
+/// contra as chaves confiáveis; uma chave desconhecida só vira um aviso.
+pub fn apps_do_desenvolvedor() {
+    let arquitetura = if cfg!(target_arch = "aarch64") {
+        "aarch64"
+    } else {
+        "x86_64"
+    };
+    let pasta = format!("/desenvolvedor/{arquitetura}");
+    if arquivos::info(&format!("{pasta}/indice.toml")).is_err() {
+        return;
+    }
+    let ligado = arquivos::ler_arquivo("/config/desenvolvedor.toml")
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .is_some_and(|t| {
+            t.lines()
+                .map(|l| l.split('#').next().unwrap_or("").replace(' ', ""))
+                .any(|l| l == "ligado=true")
+        });
+    if !ligado {
+        anotar(
+            "desenvolvedor: o disco do desenvolvedor está aí, e o modo desenvolvedor está desligado",
+        );
+        eimprimirln!(
+            "farol: o disco do desenvolvedor está aí, e o modo desenvolvedor está desligado (ligue nas Configurações)"
+        );
+        return;
+    }
+    let upa = "/sistema/atual/bin/upa";
+    match processo::criar(upa, &["upa", "desenvolvedor", "boot", &pasta], [HERDAR; 3]) {
+        Ok(pid) => {
+            let codigo = loop {
+                match processo::esperar(pid, false) {
+                    Ok(Some((p, codigo))) if p == pid => break codigo,
+                    Ok(_) => continue,
+                    Err(_) => break -1,
+                }
+            };
+            anotar(&format!("desenvolvedor: o upa terminou (código {codigo})"));
+        }
+        Err(e) => anotar(&format!("desenvolvedor: não rodei o upa: {e}")),
+    }
+}
+
 /// Liga a geração em uso em `/sistema/atual`. Sem geração, pede ao `upa`
 /// do initrd para instalar o sistema do repositório local.
 pub fn ligar_geracao() {

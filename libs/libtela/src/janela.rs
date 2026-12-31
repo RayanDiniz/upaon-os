@@ -296,6 +296,17 @@ impl Janela {
         .enviar(descritor::SAIDA);
     }
 
+    /// Pede ao `vitral` para ligar ou desligar o modo desenvolvedor (só o
+    /// app Configurações pode).
+    pub fn pedir_desenvolvedor(&self, ligado: bool) {
+        let _ = Mensagem::Preferencia {
+            id: self.id,
+            chave: crate::protocolo::preferencia::DESENVOLVEDOR,
+            valor: ligado as u8,
+        }
+        .enviar(descritor::SAIDA);
+    }
+
     /// Pede ao `vitral` para ligar ou desligar o "Reduzir movimento".
     pub fn pedir_reduzir_movimento(&self, ligado: bool) {
         let _ = Mensagem::Preferencia {

@@ -1732,10 +1732,16 @@ name = "upaon-abi"
 version = "0.12.0"
 
 [[package]]
+name = "upaon-ext2"
+version = "0.12.0"
+
+[[package]]
 name = "upaon-sdk"
 version = "0.12.0"
 dependencies = [
  "libupa",
+ "upa-assinar",
+ "upaon-ext2",
 ]
 
 [[package]]
@@ -2014,6 +2020,7 @@ dependencies = [
  "sha2 0.11.3",
  "tar",
  "upa-assinar",
+ "upaon-ext2",
 ]
 
 [[package]]
