@@ -64,6 +64,12 @@ pub enum Tecla {
     /// Page Up e Page Down.
     PaginaCima,
     PaginaBaixo,
+    /// O botão de energia, quando a interface pegou o botão (o celular,
+    /// Etapa 13).
+    Energia,
+    /// Os botões de volume do celular (e as teclas de volume dos teclados).
+    VolumeMais,
+    VolumeMenos,
 }
 
 /// As teclas que modificam outra, apertadas junto (`Tecla.modificadores`).
@@ -220,6 +226,9 @@ pub mod preferencia {
     pub const REDUZIR_MOVIMENTO: u8 = 2;
     /// A escala em quartos: 4 = 100%, 6 = 150%, 8 = 200%.
     pub const ESCALA: u8 = 3;
+    /// A tela girada: 0 = normal, 1 = girada 90° (o celular deitado, ou um
+    /// monitor em pé). Etapa 13.
+    pub const GIRAR: u8 = 4;
 }
 
 /// Quantos bytes do texto de um aviso cabem numa mensagem.
@@ -278,6 +287,9 @@ impl Tecla {
             Tecla::F(n) => (13, n as u32),
             Tecla::PaginaCima => (14, 0),
             Tecla::PaginaBaixo => (15, 0),
+            Tecla::Energia => (16, 0),
+            Tecla::VolumeMais => (17, 0),
+            Tecla::VolumeMenos => (18, 0),
         }
     }
 
@@ -299,6 +311,9 @@ impl Tecla {
             13 => Tecla::F(c as u8),
             14 => Tecla::PaginaCima,
             15 => Tecla::PaginaBaixo,
+            16 => Tecla::Energia,
+            17 => Tecla::VolumeMais,
+            18 => Tecla::VolumeMenos,
             _ => return None,
         })
     }

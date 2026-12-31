@@ -120,6 +120,11 @@ pub fn mudar(pid: Pid, largura: usize, altura: usize) -> Result<(), isize> {
     crate::drivers::virtio_gpu::mudar(largura, altura).map_err(|_| erro::NAO_SUPORTADO)
 }
 
+/// O processo que pegou a tela (o `vitral`), se algum.
+pub fn dono() -> Option<Pid> {
+    TELA.pegar().as_ref().and_then(|t| t.dono)
+}
+
 /// As saídas de vídeo (os monitores): com o virtio-gpu, as dele; com a tela
 /// do firmware, uma só, a de agora.
 pub fn saidas() -> alloc::vec::Vec<upaon_abi::SaidaTela> {

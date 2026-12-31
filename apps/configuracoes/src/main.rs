@@ -89,6 +89,8 @@ enum Alvo {
     /// Ligar (no tamanho dado) ou desligar (`None`) o monitor da saída de
     /// vídeo `n` (de 1 em diante).
     Monitor(u8, Option<(u32, u32)>),
+    /// A tela normal (`false`) ou girada 90° (`true`).
+    Girar(bool),
     ReduzirMovimento,
 }
 
@@ -150,6 +152,10 @@ fn principal() -> i32 {
                         janela.pedir_monitor(n, tamanho);
                         continue;
                     }
+                    Some(Alvo::Girar(girada)) => {
+                        janela.pedir_girar(girada);
+                        continue;
+                    }
                     Some(alvo) => c.escolher(alvo, &mut janela),
                     None => continue,
                 }
@@ -196,6 +202,7 @@ impl Configuracoes {
             Alvo::Escala(e) => janela.pedir_escala(e),
             Alvo::Resolucao(l, a) => janela.pedir_resolucao(l, a),
             Alvo::Monitor(n, tamanho) => janela.pedir_monitor(n, tamanho),
+            Alvo::Girar(girada) => janela.pedir_girar(girada),
             Alvo::ReduzirMovimento => {
                 self.reduzir_movimento = !self.reduzir_movimento;
                 janela.pedir_reduzir_movimento(self.reduzir_movimento);
@@ -364,7 +371,35 @@ impl Configuracoes {
         let colunas = 3;
         let largura = ((espaco - (colunas - 1) * px(8)) / colunas).min(px(150));
         let altura = px(36);
-        let topo = px(136);
+        // A orientação: normal ou girada 90° (o celular deitado, ou um
+        // monitor em pé).
+        let girada = ler_girada();
+        s.escrever("Orientação", x, px(132), 13.0, Estilo::Titulo, t.texto);
+        for (i, (rotulo, valor)) in [("Normal", false), ("Girada 90°", true)]
+            .into_iter()
+            .enumerate()
+        {
+            let q = Retangulo::novo(x + i as i32 * (largura + px(8)), px(154), largura, altura);
+            let (fundo, letra) = if girada == valor {
+                (t.destaque, t.sobre_destaque)
+            } else {
+                (t.controle, t.texto)
+            };
+            s.arredondado(q, px(6), fundo, false);
+            let l = libtela::letras::medir(rotulo, 14.0 * tema::fator(), Estilo::Normal)
+                .map_or(0, |l| l as i32);
+            s.escrever(
+                rotulo,
+                q.x + (q.largura - l) / 2,
+                q.y + px(9),
+                14.0,
+                Estilo::Normal,
+                letra,
+            );
+            self.alvos.push((Alvo::Girar(valor), q));
+        }
+        s.escrever("Resoluções", x, px(206), 13.0, Estilo::Titulo, t.texto);
+        let topo = px(228);
         let cabem = ((self.altura - topo - px(16)) / (altura + px(8))).max(1) * colunas;
         for (n, &(l, a)) in modos.iter().take(cabem as usize).enumerate() {
             let n = n as i32;
@@ -574,6 +609,8 @@ impl Configuracoes {
                     lugares += &format!(" {l}x{a}={x},{y}");
                     continue;
                 }
+                Alvo::Girar(false) => "normal",
+                Alvo::Girar(true) => "girada",
                 Alvo::Monitor(n, None) => {
                     let (x, y) = r.centro();
                     lugares += &format!(" desligar{}={x},{y}", n + 1);
@@ -719,6 +756,22 @@ fn desenhar_sobre(s: &mut Superficie, x: i32) {
 }
 
 /// `reduzir_movimento = true` em `/config/vitral/acessibilidade.toml`.
+/// `girada = true` em `/config/vitral/tela-girada.toml` (o `vitral`
+/// guarda).
+fn ler_girada() -> bool {
+    libupaon::arquivos::ler_arquivo("/config/vitral/tela-girada.toml")
+        .ok()
+        .map(|t| String::from_utf8_lossy(&t).into_owned())
+        .is_some_and(|t| {
+            t.lines().any(|l| {
+                l.split('#')
+                    .next()
+                    .and_then(|l| l.split_once('='))
+                    .is_some_and(|(c, v)| c.trim() == "girada" && v.trim() == "true")
+            })
+        })
+}
+
 fn ler_reduzir_movimento() -> bool {
     libupaon::arquivos::ler_arquivo(ARQUIVO_ACESSIBILIDADE)
         .ok()

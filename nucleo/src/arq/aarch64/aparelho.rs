@@ -33,6 +33,24 @@ pub struct Aparelho {
     pub pci_ecam: Option<Regiao>,
     /// O relógio PL031 (que guarda a data com o aparelho desligado), se há.
     pub relogio: Option<Regiao>,
+    /// O botão de energia (Etapa 13): o controlador de pinos PL061 e o
+    /// número do pino, do nó `gpio-keys` com o código 116 (`KEY_POWER`).
+    /// É assim no QEMU `virt` sem ACPI.
+    pub botao_de_energia: Option<(Regiao, u32)>,
+}
+
+/// O código do botão de energia nos nós `gpio-keys` (`KEY_POWER`).
+const CODIGO_ENERGIA: u32 = 116;
+
+/// O pino do botão de energia: o nó com `linux,code = 116` e `gpios =
+/// <&controlador pino flags>`, num controlador PL061.
+fn botao_de_energia(arvore: &Arvore) -> Option<(Regiao, u32)> {
+    let botao = arvore.achar(|no, _| no.u32("linux,code") == Some(CODIGO_ENERGIA))?;
+    let mut gpios = botao.celulas("gpios");
+    let (controlador, pino) = (gpios.next()?, gpios.next()?);
+    let pl061 = arvore
+        .achar(|no, _| no.compativel_com("arm,pl061") && no.u32("phandle") == Some(controlador))?;
+    Some((regiao(&pl061, 0)?, pino))
 }
 
 /// Controladores GIC v2 que o Upaon conhece.
@@ -107,5 +125,6 @@ pub fn ler(arvore: &Arvore) -> Result<Aparelho, &'static str> {
             .compativel("pci-host-ecam-generic")
             .and_then(|no| regiao(&no, 0)),
         relogio: arvore.compativel("arm,pl031").and_then(|no| regiao(&no, 0)),
+        botao_de_energia: botao_de_energia(arvore),
     })
 }

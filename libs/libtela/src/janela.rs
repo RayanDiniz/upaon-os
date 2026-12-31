@@ -286,6 +286,16 @@ impl Janela {
         .enviar(descritor::SAIDA);
     }
 
+    /// Pede ao `vitral` para girar a tela 90° (`true`) ou deixá-la normal.
+    pub fn pedir_girar(&self, girada: bool) {
+        let _ = Mensagem::Preferencia {
+            id: self.id,
+            chave: crate::protocolo::preferencia::GIRAR,
+            valor: girada as u8,
+        }
+        .enviar(descritor::SAIDA);
+    }
+
     /// Pede ao `vitral` para ligar ou desligar o "Reduzir movimento".
     pub fn pedir_reduzir_movimento(&self, ligado: bool) {
         let _ = Mensagem::Preferencia {

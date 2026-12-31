@@ -215,6 +215,23 @@ pub mod chamada {
     /// monitores ficam lado a lado, numa tela só; pegue a tela de novo com
     /// `abrir_tela`. Etapa 12e.
     pub const ARRUMAR_TELA: usize = 51;
+    /// `energia(pedido, valor)`: o botão de energia, a tela e a bateria
+    /// (Etapa 13). Os pedidos estão em [`crate::energia`].
+    pub const ENERGIA: usize = 52;
+}
+
+/// Os pedidos da chamada `energia`.
+pub mod energia {
+    /// O dono da tela pega o botão de energia: cada aperto vira a tecla 116
+    /// (`KEY_POWER`) na fila dos eventos, em vez de desligar.
+    pub const PEGAR_BOTAO: usize = 1;
+    /// Apaga (`valor` 0) ou acende (1) a tela; só o dono dela.
+    pub const TELA: usize = 2;
+    /// A bateria: a carga de 0 a 100 nos bits 0 a 7 e o bit 8 ligado se
+    /// está carregando. `NAO_SUPORTADO` sem bateria.
+    pub const BATERIA: usize = 3;
+    /// O bit de "carregando" na resposta de `BATERIA`.
+    pub const CARREGANDO: usize = 1 << 8;
 }
 
 /// Uma saída de vídeo, como `saidas_tela` escreve: onde ela fica na tela

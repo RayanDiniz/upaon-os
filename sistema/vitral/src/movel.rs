@@ -38,6 +38,8 @@ pub struct Movel {
     pub teclado: bool,
     /// A próxima letra sai maiúscula.
     pub maiusculas: bool,
+    /// Suspenso pelo botão de energia: a tela apagada, sem toque.
+    pub suspenso: bool,
 }
 
 /// Uma tecla do teclado na tela.
