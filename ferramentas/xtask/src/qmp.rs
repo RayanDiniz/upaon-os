@@ -336,6 +336,45 @@ impl Qmp {
         Captura::ler_ppm(&bytes)
     }
 
+    /// Captura a tela até o ponto (x, y) ter a cor esperada, por até
+    /// `limite`: numa máquina lenta, o desenho novo (um tema trocado, por
+    /// exemplo) pode demorar a chegar à tela.
+    pub fn esperar_cor(
+        &mut self,
+        arquivo: &Path,
+        x: usize,
+        y: usize,
+        esperada: u32,
+        limite: std::time::Duration,
+    ) -> Result<(), String> {
+        self.esperar_cor_da_saida(arquivo, None, x, y, esperada, limite)
+    }
+
+    /// O mesmo que [`Self::esperar_cor`], numa das saídas da placa de vídeo
+    /// (`None`: a tela principal).
+    pub fn esperar_cor_da_saida(
+        &mut self,
+        arquivo: &Path,
+        saida: Option<u32>,
+        x: usize,
+        y: usize,
+        esperada: u32,
+        limite: std::time::Duration,
+    ) -> Result<(), String> {
+        let comeco = std::time::Instant::now();
+        loop {
+            let captura = match saida {
+                Some(n) => self.captura_da_saida(arquivo, n)?,
+                None => self.captura(arquivo)?,
+            };
+            match captura.confere(x, y, esperada) {
+                Ok(()) => return Ok(()),
+                Err(e) if comeco.elapsed() >= limite => return Err(e),
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(250)),
+            }
+        }
+    }
+
     pub fn captura(&mut self, arquivo: &Path) -> Result<Captura, String> {
         let _ = std::fs::remove_file(arquivo);
         self.executar(&format!(

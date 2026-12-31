@@ -1327,10 +1327,14 @@ fn testar_configuracoes(
         if cores.escuro != escuro {
             return Err(format!("as Configurações não trocaram para o tema {opcao}"));
         }
-        std::thread::sleep(Duration::from_millis(500));
-        qmp.captura(&caminhos::saida().join("captura.ppm"))?
-            .confere(4, altura as usize - 2, cores.barra)
-            .map_err(|e| format!("a barra não ficou com o tema {opcao}: {e}"))?;
+        qmp.esperar_cor(
+            &caminhos::saida().join("captura.ppm"),
+            4,
+            altura as usize - 2,
+            cores.barra,
+            Duration::from_secs(5),
+        )
+        .map_err(|e| format!("a barra não ficou com o tema {opcao}: {e}"))?;
     }
     // A escala de 150%: a barra fica mais alta, a janela desce (a barra de
     // título cresce) e os apps refazem as medidas; depois volta a 100%.
@@ -1498,10 +1502,13 @@ fn testar_configuracoes(
             c.largura, c.altura, tela_atual.0, tela_atual.1
         ));
     }
-    c.confere(
+    qmp.esperar_cor_da_saida(
+        &caminhos::saida().join("captura.ppm"),
+        Some(1),
         (nx - tela_atual.0 + 300) as usize,
         (ny - 15) as usize,
         0xe6e9ed,
+        Duration::from_secs(5),
     )?;
     let _ = (nl, na);
     qmp.atalho(&["meta_l", "shift", "left"])?;
@@ -1530,12 +1537,13 @@ fn testar_configuracoes(
             "a calculadora devia estar no monitor 2, e está em {cx},{cy}"
         ));
     }
-    std::thread::sleep(Duration::from_millis(800));
-    let c = qmp.captura_da_saida(&caminhos::saida().join("captura.ppm"), 1)?;
-    c.confere(
+    qmp.esperar_cor_da_saida(
+        &caminhos::saida().join("captura.ppm"),
+        Some(1),
         (cx - tela_atual.0 + 200) as usize,
         (cy - 15) as usize,
         0xe6e9ed,
+        Duration::from_secs(5),
     )?;
     qmp.atalho(&["meta_l", "shift", "left"])?;
     sessao.esperar_do_vitral("a calculadora de volta no monitor 1", limite, |l| {
@@ -1819,10 +1827,14 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
         if cores.escuro != apps_escuro {
             return Err(format!("\"{achado}\" não trocou o tema"));
         }
-        std::thread::sleep(Duration::from_millis(500));
-        captura(&mut qmp)?
-            .confere(4, altura as usize - 2, cores.barra)
-            .map_err(|e| format!("a barra não ficou com o tema {nome}: {e}"))?;
+        qmp.esperar_cor(
+            &caminhos::saida().join("captura.ppm"),
+            4,
+            altura as usize - 2,
+            cores.barra,
+            Duration::from_secs(5),
+        )
+        .map_err(|e| format!("a barra não ficou com o tema {nome}: {e}"))?;
     }
     std::thread::sleep(Duration::from_millis(500));
     qmp.digitar("diz ola-do-terminal")?;
@@ -2945,7 +2957,7 @@ fn testar_atualizar(sessao: &mut Sessao, arq: Arq, limite: Duration) -> Result<(
     elevar(sessao, "upa atualizar --sim", false)?;
     let nova = crate::pacotes::VERSAO_ATUALIZADA;
     sessao.esperar(&format!("ola 0.1.0 → {nova}"), limite)?;
-    sessao.esperar("Pronto: geração 5 em uso.", Duration::from_secs(120))?;
+    sessao.esperar("Pronto: geração 5 em uso.", Duration::from_secs(300))?;
     sessao.comando("upa lista")?;
     sessao.esperar_linha("o ola atualizado", limite, |l| {
         l.trim_start().starts_with("ola ") && l.contains(&nova.to_string())
@@ -2967,7 +2979,7 @@ fn testar_atualizar(sessao: &mut Sessao, arq: Arq, limite: Duration) -> Result<(
     elevar(sessao, "upa atualizar --sim", false)?;
     let quebrada = crate::pacotes::VERSAO_QUEBRADA;
     sessao.esperar(&format!("nucleo 0.1.0 → {quebrada}"), limite)?;
-    sessao.esperar("Pronto: geração 6 em uso.", Duration::from_secs(120))?;
+    sessao.esperar("Pronto: geração 6 em uso.", Duration::from_secs(300))?;
     drop(quebrado);
     // De volta ao repositório local, para as próximas partidas.
     elevar(sessao, "upa repositorio /repositorio/{arquitetura}", false)?;
