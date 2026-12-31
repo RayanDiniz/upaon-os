@@ -1,0 +1,50 @@
+# SDK do Upaon
+
+O kit para criar apps do Upaon fora do repositório do sistema. Ele traz o
+programa `upaon-sdk` e as bibliotecas do Upaon já compiladas (a `libupaon`,
+a `libtela` e as que elas usam), para os dois processadores do Upaon:
+aarch64 (celulares, tablets, Raspberry Pi) e x86_64 (PCs).
+
+## O que instalar antes
+
+- O Rust, pelo [rustup](https://rustup.rs). O `rust-toolchain.toml` que o
+  `upaon-sdk novo` cria pede a mesma versão do Rust das bibliotecas do SDK,
+  com os alvos do Upaon, e o rustup baixa tudo na primeira compilação.
+- O `upaon-sdk` no caminho dos programas: coloque a pasta `bin/` do SDK no
+  `PATH`, ou chame o programa pelo caminho inteiro.
+
+## O primeiro app
+
+```sh
+upaon-sdk novo meu-app --titulo "Meu App"
+cd meu-app
+upaon-sdk compilar
+upaon-sdk empacotar
+```
+
+O `novo` cria a pasta com um app que abre uma janela com um botão. O
+`empacotar` gera `target/upaon/meu-app-0.1.0-aarch64.upa` e
+`target/upaon/meu-app-0.1.0-x86_64.upa`, com o programa e a entrada do app
+no Início (e na tela inicial do celular).
+
+## O `upaon.toml`
+
+```toml
+nome = "meu-app"        # o nome do pacote e do programa
+versao = "0.1.0"
+descricao = "O que o app faz"
+
+[app]
+titulo = "Meu App"      # o nome no Início
+largura = 480           # o tamanho da janela ao abrir, em pontos
+altura = 360
+```
+
+O nome do `[[bin]]` do `Cargo.toml` é o mesmo do `upaon.toml`.
+
+## As bibliotecas
+
+As bibliotecas vêm compiladas, sem o código. O `upaon-sdk compilar` passa
+ao Rust onde elas ficam; por isso elas não aparecem em `[dependencies]`, e
+o `cargo build` sozinho não compila o app. A documentação das funções da
+`libtela` e da `libupaon` acompanha o SDK nas próximas versões.

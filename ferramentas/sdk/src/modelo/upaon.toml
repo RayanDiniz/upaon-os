@@ -1,0 +1,10 @@
+# O app no Upaon: o upaon-sdk empacotar lê este arquivo.
+nome = "@nome@"            # o nome do pacote e do programa
+versao = "0.1.0"
+descricao = "@titulo@, feito com o SDK do Upaon"
+
+# A entrada do app no Início (e na tela inicial do celular).
+[app]
+titulo = "@titulo@"
+largura = 480              # o tamanho da janela ao abrir, em pontos
+altura = 360

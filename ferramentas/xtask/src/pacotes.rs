@@ -524,6 +524,27 @@ fn montar_repositorio(
         }
         arquivos.push((arquivo, upa));
     }
+    // Os apps feitos fora do repositório com o SDK (só no teste).
+    if !de_verdade {
+        for (arquivo, upa) in externos(arq)? {
+            let pacote = libupa::pacote::abrir(&upa).map_err(|e| format!("{arquivo}: {e}"))?;
+            let m = pacote.manifesto;
+            if m.arquitetura != arq.to_string() {
+                return Err(format!("{arquivo} é de {}", m.arquitetura));
+            }
+            indice.pacotes.push(Entrada {
+                nome: m.nome,
+                versao: m.versao,
+                arquivo: arquivo.clone(),
+                sha256: libupa::sha256(&upa),
+                tamanho: upa.len() as u64,
+                descricao: m.descricao,
+                essencial: false,
+                dependencias: m.dependencias,
+            });
+            arquivos.push((arquivo, upa));
+        }
+    }
     let indice_texto = indice.texto();
     arquivos.push(("chaves.toml".into(), chaves.as_bytes().to_vec()));
     arquivos.push(("chaves.sig".into(), chaves_sig.as_bytes().to_vec()));
@@ -539,6 +560,27 @@ fn montar_repositorio(
         total += dados.len();
     }
     Ok((total, indice.pacotes.len(), arquivos))
+}
+
+/// Os `.upa` de [`crate::sdk::pasta_externos`], se a pasta existe.
+fn externos(arq: Arq) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let pasta = crate::sdk::pasta_externos(arq);
+    let Ok(lidos) = fs::read_dir(&pasta) else {
+        return Ok(Vec::new());
+    };
+    let mut nomes: Vec<String> = lidos
+        .filter_map(Result::ok)
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.ends_with(".upa"))
+        .collect();
+    nomes.sort();
+    nomes
+        .into_iter()
+        .map(|n| {
+            let dados = fs::read(pasta.join(&n)).map_err(|e| format!("lendo {n}: {e}"))?;
+            Ok((n, dados))
+        })
+        .collect()
 }
 
 /// O disco do repositório local da arquitetura.

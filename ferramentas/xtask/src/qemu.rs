@@ -1877,8 +1877,15 @@ fn preparar_edicao_movel(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar_linha("a Edição Móvel ligada no disco", limite, |l| {
         l.trim() == "edicao = movel"
     })?;
+    // O app feito com o SDK (Etapa 15), que está no repositório local do
+    // teste: a partida 2p o abre pela tela inicial.
+    elevar(sessao, &format!("upa instalar {APP_DO_SDK} --sim"), false)?;
+    sessao.esperar("Pronto: geração 4 em uso.", Duration::from_secs(120))?;
     Ok(())
 }
+
+/// O app que o teste cria com o `upaon-sdk novo` e instala pelo `upa`.
+pub const APP_DO_SDK: &str = "ola-sdk";
 
 /// A partida 2p (Etapa 13, parte 1): a Edição Móvel numa tela em pé de
 /// 720x1440. Na tela inicial, um toque abre a calculadora na tela toda; a
@@ -1976,6 +1983,35 @@ fn testar_movel(sessao: &mut Sessao) -> Result<(), String> {
     if tela.lugar("aberto:calculadora").is_ok() {
         return Err("a calculadora continua na lista dos abertos depois de fechar".into());
     }
+
+    // Etapa 15: o app feito fora do repositório com o SDK, instalado pelo
+    // upa, aparece na tela inicial, abre na tela toda e responde ao toque.
+    let app = APP_DO_SDK;
+    let (x, y) = tela.lugar(app)?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    // A linha do app primeiro: as do vitral ficam guardadas enquanto isso.
+    let linha = sessao.esperar_linha("a janela do app do SDK", limite, |l| {
+        l.starts_with(&format!("{app}: janela aberta;"))
+    })?;
+    sessao.esperar_do_vitral("o app do SDK na tela", limite, |l| {
+        l == format!("vitral: móvel: {app} na tela")
+    })?;
+    let janela_app = TelaDoInstalador {
+        linha,
+        origem: (0, 56),
+    };
+    let (x, y) = janela_app.lugar("botao")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    sessao.esperar(&format!("{app}: toques = 1"), limite)?;
+    std::thread::sleep(Duration::from_millis(300));
+    let _ = qmp.captura(&caminhos::saida().join("movel-app-do-sdk.ppm"))?;
+    let (x, y) = tela.lugar("pilula")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    let tela_app = inicio(sessao)?;
+    let (x, y) = tela_app.lugar(&format!("fechar:{app}"))?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    sessao.esperar(&format!("vitral: {app} saiu"), limite)?;
+    let tela = inicio(sessao)?;
 
     // Parte 2: o botão de energia suspende (a tela apaga) e acorda.
     qmp.executar(r#"{"execute":"system_powerdown"}"#)?;
@@ -2841,7 +2877,7 @@ fn testar_atualizar(sessao: &mut Sessao, arq: Arq, limite: Duration) -> Result<(
     elevar(sessao, "upa atualizar --sim", false)?;
     let nova = crate::pacotes::VERSAO_ATUALIZADA;
     sessao.esperar(&format!("ola 0.1.0 → {nova}"), limite)?;
-    sessao.esperar("Pronto: geração 4 em uso.", Duration::from_secs(120))?;
+    sessao.esperar("Pronto: geração 5 em uso.", Duration::from_secs(120))?;
     sessao.comando("upa lista")?;
     sessao.esperar_linha("o ola atualizado", limite, |l| {
         l.trim_start().starts_with("ola ") && l.contains(&nova.to_string())
@@ -2863,7 +2899,7 @@ fn testar_atualizar(sessao: &mut Sessao, arq: Arq, limite: Duration) -> Result<(
     elevar(sessao, "upa atualizar --sim", false)?;
     let quebrada = crate::pacotes::VERSAO_QUEBRADA;
     sessao.esperar(&format!("nucleo 0.1.0 → {quebrada}"), limite)?;
-    sessao.esperar("Pronto: geração 5 em uso.", Duration::from_secs(120))?;
+    sessao.esperar("Pronto: geração 6 em uso.", Duration::from_secs(120))?;
     drop(quebrado);
     // De volta ao repositório local, para as próximas partidas.
     elevar(sessao, "upa repositorio /repositorio/{arquitetura}", false)?;
@@ -2871,39 +2907,40 @@ fn testar_atualizar(sessao: &mut Sessao, arq: Arq, limite: Duration) -> Result<(
     Ok(())
 }
 
-/// As partidas 3b e 3c: a geração 5 (instalada na partida 3) tem um núcleo
+/// As partidas 3b e 3c: a geração 6 (instalada na partida 3) tem um núcleo
 /// que trava na entrada. O gerenciador de boot tenta três vezes; na quarta,
-/// volta sozinho para a geração 4, e o `farol` passa a usar a 4.
+/// volta sozinho para a geração 5, e o `farol` passa a usar a 5. (A 4 é a
+/// do app do SDK, instalada antes da partida 2p.)
 fn testar_volta_sozinha(arq: Arq, iso: &Path, disco: &Path, porta: u16) -> Result<(), String> {
     // As mensagens do gerenciador de boot passam pelo console do UEFI, que
     // no ARM troca as letras acentuadas por "?": o teste olha só o resto.
     let ligando =
         |n: u32| move |l: &str| l.contains("ligando a ger") && l.contains(&format!(" {n} ("));
     for vez in 1..=3 {
-        println!("==> [{arq}] Partida 3b: o núcleo da geração 5 não liga ({vez} de 3)");
+        println!("==> [{arq}] Partida 3b: o núcleo da geração 6 não liga ({vez} de 3)");
         let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
-        sessao.esperar_linha("o boot da geração 5", TEMPO_LIMITE, ligando(5))?;
+        sessao.esperar_linha("o boot da geração 6", TEMPO_LIMITE, ligando(6))?;
         if sessao
             .esperar(SINAL_INICIADO, Duration::from_secs(8))
             .is_ok()
         {
-            return Err("o núcleo quebrado da geração 5 chegou a ligar".into());
+            return Err("o núcleo quebrado da geração 6 chegou a ligar".into());
         }
         drop(sessao);
     }
-    println!("==> [{arq}] Partida 3c: o gerenciador de boot volta sozinho para a geração 4");
+    println!("==> [{arq}] Partida 3c: o gerenciador de boot volta sozinho para a geração 5");
     let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
     sessao.esperar_linha("o aviso da volta", TEMPO_LIMITE, |l| {
-        l.contains(" 5 n") && l.contains("3 vezes seguidas")
+        l.contains(" 6 n") && l.contains("3 vezes seguidas")
     })?;
-    sessao.esperar_linha("o boot da geração 4", TEMPO_LIMITE, ligando(4))?;
+    sessao.esperar_linha("o boot da geração 5", TEMPO_LIMITE, ligando(5))?;
     sessao.esperar_inicio()?;
     let limite = Duration::from_secs(30);
     entrar(&mut sessao, USUARIO, SENHA)?;
     sessao.comando("diario -s farol")?;
-    sessao.esperar("passei a usar a 4", limite)?;
+    sessao.esperar("passei a usar a 5", limite)?;
     sessao.comando("upa geracoes")?;
-    sessao.esperar_linha("a geração 4 em uso", limite, |l| l.starts_with("*   4"))?;
+    sessao.esperar_linha("a geração 5 em uso", limite, |l| l.starts_with("*   5"))?;
     drop(sessao);
     Ok(())
 }

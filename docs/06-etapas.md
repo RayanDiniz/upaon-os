@@ -301,6 +301,7 @@ O visual que o documento do Ilhas e Trilho descreve e que a Etapa 12b deixou de 
 - Imagem para baixar: `upaon-movel-pinephone.img.xz`, para cartão microSD.
 - **Marco:** o PinePhone liga no Upaon, abre apps pelo toque, mostra a bateria e acorda pelo botão depois de suspender.
 - Em partes, começadas em 31/12/2026, quando o Rayan ainda não tinha o PinePhone: primeiro o que o QEMU testa, depois os drivers do aparelho, que só poderão ser testados nele ([documento 25](25-edicao-movel.md)). A parte 1, de 31/12/2026, traz a interface do celular no `vitral`: a barra de status, a tela inicial com os apps abertos e a grade de apps, um app por vez na tela toda, a barra de gestos com a pílula e o teclado na tela. O teste liga o QEMU com a tela em pé do PinePhone (720x1440). A parte 2, também de 31/12/2026, traz o botão de energia para o celular (suspender e acordar, com a tela apagada), as teclas de volume, a bateria na barra de status (o QEMU não imita bateria) e girar a tela 90° pelas Configurações; girar sozinho pelo acelerômetro e a suspensão de verdade vêm com os drivers do PinePhone.
+- Em 31/12/2026, sem o PinePhone, o Rayan escolheu seguir para a Etapa 15; as partes 3 (os drivers do PinePhone) e 4 (a imagem e o marco) voltam quando houver o aparelho.
 
 ## Etapa 14 — Edição Upaon Tablet
 
@@ -325,6 +326,7 @@ Este é o caminho dos apps próprios do Upaon. O outro caminho, rodar programas 
   - o repositório publica `falhas.toml`, assinado, a partir do RustSec;
   - o `upa atualizar` cruza as duas listas e age pela gravidade: aviso, perda das permissões que a falha alcança, ou bloqueio só numa falha crítica já explorada;
   - o GitHub Actions recompila e publica os apps da ZinidTech quando uma biblioteca é corrigida.
+- Em partes, começadas em 31/12/2026. A parte 1 traz o SDK ([documento 26](26-sdk.md)): o `cargo xtask sdk` monta o kit com o programa `upaon-sdk` e as bibliotecas do Upaon compiladas, sem o código (decisão do Rayan em 31/12/2026); o `upaon-sdk novo`, `compilar` e `empacotar` criam um app pelo modelo, compilam para os dois processadores e geram os `.upa`, com a entrada do app no Início. O teste cria o `ola-sdk` com o SDK, publica no repositório local, instala pelo `upa` e abre pela tela inicial do celular. Depois vêm os emuladores, as permissões, a loja e as falhas nas bibliotecas.
 - **Marco:** um app feito fora do repositório principal roda no emulador da Edição Móvel no PC do desenvolvedor, é publicado, instalado pela loja no QEMU, pede permissão de rede e funciona só depois do sim. Quando o repositório marca uma biblioteca desse app como grave, o `upa atualizar` tira dele a internet e avisa; a versão recompilada devolve a internet.
 
 ## Etapa 16 — Edição Upaon TV
