@@ -176,7 +176,7 @@ Essencial no celular, no tablet e no relógio, importante no notebook e na TV (m
 
 ## 7.9 Desenvolver para um aparelho real
 
-O programa `ponte`, que roda no computador de desenvolvimento, conecta ao aparelho pela rede ou pelo USB e abre o shell `mare` remoto, copia arquivos e instala pacotes. É o equivalente ao `adb` do Android. Quando o Desktop do Upaon estiver pronto, o `ponte` vem com ele, junto com emuladores das outras edições.
+O programa `ponte`, que roda no computador de desenvolvimento, conecta ao aparelho pela rede ou pelo USB e abre o shell `mare` remoto, copia arquivos e instala pacotes. É o equivalente ao `adb` do Android. Os emuladores das edições chegam antes, no SDK da Etapa 15, rodando no computador do desenvolvedor (Linux, Windows e Mac). Quando o Desktop do Upaon puder compilar apps (Etapa 20), o `ponte` e os mesmos emuladores vêm com ele, ao lado do editor de código próprio.
 
 ## 7.10 Integração entre aparelhos: Arquipélago
 

@@ -312,7 +312,11 @@ O visual que o documento do Ilhas e Trilho descreve e que a Etapa 12b deixou de 
 
 Este é o caminho dos apps próprios do Upaon. O outro caminho, rodar programas abertos que já existem, entra na Etapa 21; os dois ficam (decisão do Rayan em 25/12/2026).
 
-- SDK para criar apps do Upaon, com modelo de app e manifesto de permissões.
+- SDK para criar apps do Upaon, com modelo de app e manifesto de permissões:
+  - roda no computador do desenvolvedor (Linux, Windows e Mac), porque o compilador Rust só chega dentro do Upaon na Etapa 20;
+  - cria o projeto pelo modelo, compila para aarch64 e x86_64 e gera o pacote `.upa` assinado com a chave do desenvolvedor;
+  - traz emuladores das edições, para testar o app antes de publicar: cada um liga a imagem da edição no QEMU com o app instalado, a tela no tamanho do aparelho e o toque pelo mouse, como o emulador do Android. Desktop e Móvel vêm primeiro; Tablet, TV e Relógio entram no SDK quando a edição existir (Etapas 14, 16 e 17). Pedido do Rayan em 31/12/2026;
+  - o `ponte` ([seção 7.9](07-plataformas.md#79-desenvolver-para-um-aparelho-real)) instala o app num aparelho de verdade.
 - Pedido e retirada de permissões pela interface.
 - Loja de apps como interface gráfica do `upa`.
 - Falhas nas bibliotecas dos apps ([seção 4.7](04-pacotes.md#47-falhas-de-segurança-nas-bibliotecas-dos-apps)):
@@ -320,7 +324,7 @@ Este é o caminho dos apps próprios do Upaon. O outro caminho, rodar programas 
   - o repositório publica `falhas.toml`, assinado, a partir do RustSec;
   - o `upa atualizar` cruza as duas listas e age pela gravidade: aviso, perda das permissões que a falha alcança, ou bloqueio só numa falha crítica já explorada;
   - o GitHub Actions recompila e publica os apps da ZinidTech quando uma biblioteca é corrigida.
-- **Marco:** um app feito fora do repositório principal é publicado, instalado pela loja no QEMU, pede permissão de rede e funciona só depois do sim. Quando o repositório marca uma biblioteca desse app como grave, o `upa atualizar` tira dele a internet e avisa; a versão recompilada devolve a internet.
+- **Marco:** um app feito fora do repositório principal roda no emulador da Edição Móvel no PC do desenvolvedor, é publicado, instalado pela loja no QEMU, pede permissão de rede e funciona só depois do sim. Quando o repositório marca uma biblioteca desse app como grave, o `upa atualizar` tira dele a internet e avisa; a versão recompilada devolve a internet.
 
 ## Etapa 16 — Edição Upaon TV
 
@@ -357,7 +361,8 @@ Este é o caminho dos apps próprios do Upaon. O outro caminho, rodar programas 
 
 - A biblioteca padrão do Rust (`std`) para o Upaon e uma libc, o mínimo para portar o compilador Rust e o LLVM.
 - Compilador Rust e o SDK do Upaon rodando dentro do próprio Upaon.
-- Editor de código, terminal, e emuladores das edições Móvel, TV e Relógio.
+- Editor de código próprio (o `editor-codigo` do catálogo de programas próprios da ZinidTech), no estilo do VS Code: abas, árvore de arquivos, realce, completar e erros pelo rust-analyzer, terminal embutido, Git, depurador e um botão que compila e abre o app no emulador. Pedido do Rayan em 31/12/2026.
+- Terminal, e os emuladores das edições Móvel, Tablet, TV e Relógio dentro do Upaon (os mesmos do SDK da Etapa 15).
 - Servidores básicos (web e arquivos) como serviços do `farol`.
 - **Marco:** no Desktop do Upaon, um app é escrito, compilado para aarch64 e x86_64 e instalado num celular Upaon pelo Arquipélago.
 
@@ -371,6 +376,10 @@ O Desktop é a edição mais completa (seção 7.1 das [plataformas](07-platafor
   - as bibliotecas que esses programas esperam (musl ou glibc, e a Mesa para os gráficos), reaproveitadas como são;
   - uma ponte do `vitral` para os programas desenhados com SDL, e depois com Qt e GTK.
 - Programas, nesta ordem: Git, FFmpeg (vídeo e áudio), Godot (jogos), Blender (3D e edição de vídeo), LibreOffice (office).
+- Programas próprios para jogos (pedido do Rayan em 31/12/2026), em cima da biblioteca `zinidtech-3d` e da GPU da Etapa 19:
+  - `motor-jogos`: motor gráfico próprio e editor de jogos, no estilo do Unreal e do Unity: cena, luz, física, som, scripts em Rust, e o jogo exportado como `.upa` para as edições;
+  - `modelagem-3d`: modelar, texturizar, animar e renderizar, salvando no formato que o motor lê e em glTF, que é aberto;
+  - começam depois do marco da Etapa 19, um de cada vez (fase 8 do catálogo de programas próprios); até lá, o Godot e o Blender pela camada fazem esse trabalho.
 - Áudio com pouco atraso e vários canais; impressão.
 - **Marco:** no Desktop do Upaon num PC com GPU Intel, um vídeo é cortado e exportado, um projeto do Godot roda e um `.docx` é aberto, editado e salvo.
 
