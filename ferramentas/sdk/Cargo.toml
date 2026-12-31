@@ -1,0 +1,9 @@
+[package]
+name = "upaon-sdk"
+description = "SDK do Upaon: cria, compila e empacota apps feitos fora do repositório do sistema"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+libupa = { path = "../../libs/libupa", features = ["criar"] }

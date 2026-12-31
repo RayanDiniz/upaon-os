@@ -1,0 +1,20 @@
+[package]
+name = "@nome@"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# O SDK do Upaon compila o app com as bibliotecas dele (libupaon e libtela),
+# já compiladas: elas não aparecem em [dependencies]. Use `upaon-sdk
+# compilar` e `upaon-sdk empacotar`, não o `cargo build` sozinho.
+
+[[bin]]
+name = "@nome@"
+test = false
+bench = false
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
