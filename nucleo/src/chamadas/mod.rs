@@ -145,6 +145,7 @@ pub fn tratar(numero: usize, argumentos: [u64; 6]) -> isize {
                 crate::tela::mudar(proc::atual(), a as usize, b as usize).map(|_| 0)
             }
         }
+        chamada::ENERGIA => energia(a as usize, b as usize),
         chamada::SAIDAS_TELA => saidas_tela(a, b as usize),
         chamada::ARRUMAR_TELA => {
             if !proc::credenciais().raiz() {
@@ -544,6 +545,23 @@ fn modos_tela(destino: u64, quantos: usize) -> Resposta {
     }
     let bit = if na_hora { upaon_abi::MODOS_NA_HORA } else { 0 };
     Ok((quantos | bit) as isize)
+}
+
+fn energia(pedido: usize, valor: usize) -> Resposta {
+    use upaon_abi::energia as pedidos;
+    match pedido {
+        pedidos::BATERIA => match crate::energia::bateria() {
+            Some((carga, carregando)) => {
+                let bit = if carregando { pedidos::CARREGANDO } else { 0 };
+                Ok((carga as usize | bit) as isize)
+            }
+            None => Err(erro::NAO_SUPORTADO),
+        },
+        _ if !proc::credenciais().raiz() => Err(erro::SEM_PERMISSAO),
+        pedidos::PEGAR_BOTAO => crate::energia::pegar_botao(proc::atual()).map(|_| 0),
+        pedidos::TELA => crate::energia::tela(proc::atual(), valor != 0).map(|_| 0),
+        _ => Err(erro::ARGUMENTO_INVALIDO),
+    }
 }
 
 fn saidas_tela(destino: u64, quantas: usize) -> Resposta {

@@ -81,7 +81,21 @@ pub fn iniciar_dispositivos() {
     if let Some(r) = ap.relogio {
         RELOGIO.store(mapear(r), Ordering::Relaxed);
     }
+    if let Some((r, pino)) = ap.botao_de_energia {
+        PINO_DE_ENERGIA.store(pino, Ordering::Relaxed);
+        PINOS.store(mapear(r), Ordering::Relaxed);
+    }
 }
+
+/// Os registros do PL061 do botão de energia, depois de mapeados (0 sem
+/// ele), o pino e se ele estava ligado na última olhada.
+static PINOS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+static PINO_DE_ENERGIA: AtomicU32 = AtomicU32::new(0);
+static ENERGIA_LIGADO: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// No PL061, o registro de dados com todos os bits da máscara de endereço
+/// (bits 9 a 2) ligados lê os 8 pinos de uma vez.
+const PL061_DADOS: usize = 0x3fc;
 
 /// Os registros do PL031, depois de mapeados (0 sem relógio).
 static RELOGIO: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
@@ -196,8 +210,20 @@ pub fn contador_ciclos() -> u64 {
 
 /// Espera a próxima interrupção.
 /// O botão de energia: no ARM, ainda não (vem com o PinePhone, Etapa 13).
+/// Diz se o botão de energia foi apertado desde a última vez (Etapa 13):
+/// o pino do PL061 subiu (o QEMU `virt` liga o pino por 100 ms a cada
+/// aperto; o núcleo olha a cada tique).
 pub fn botao_de_energia() -> bool {
-    false
+    let base = PINOS.load(Ordering::Relaxed);
+    if base == 0 {
+        return false;
+    }
+    // SEGURANÇA: o registro de dados do PL061 só é lido; a região foi
+    // mapeada como dispositivo em `iniciar_dispositivos`.
+    let dados = unsafe { core::ptr::read_volatile((base + PL061_DADOS) as *const u32) };
+    let ligado = dados & (1 << PINO_DE_ENERGIA.load(Ordering::Relaxed)) != 0;
+    let antes = ENERGIA_LIGADO.swap(ligado, Ordering::Relaxed);
+    ligado && !antes
 }
 
 pub fn esperar_interrupcao() {

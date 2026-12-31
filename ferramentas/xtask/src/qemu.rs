@@ -1977,6 +1977,78 @@ fn testar_movel(sessao: &mut Sessao) -> Result<(), String> {
         return Err("a calculadora continua na lista dos abertos depois de fechar".into());
     }
 
+    // Parte 2: o botão de energia suspende (a tela apaga) e acorda.
+    qmp.executar(r#"{"execute":"system_powerdown"}"#)?;
+    sessao.esperar_do_vitral("o celular suspenso", limite, |l| l == "vitral: suspenso")?;
+    std::thread::sleep(Duration::from_millis(500));
+    qmp.executar(r#"{"execute":"system_powerdown"}"#)?;
+    sessao.esperar_do_vitral("o celular acordado", limite, |l| l == "vitral: acordou")?;
+    std::thread::sleep(Duration::from_millis(300));
+
+    // Girar a tela pelas Configurações: a imagem fica deitada (1440x720),
+    // com a barra de status na borda direita da tela em pé.
+    let (x, y) = tela.lugar("configuracoes")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    sessao.esperar_do_vitral("as Configurações na tela", limite, |l| {
+        l == "vitral: móvel: configuracoes na tela"
+    })?;
+    let linha = sessao.esperar_linha("as Configurações no celular", limite, |l| {
+        l.starts_with("configuracoes: tela aparencia;")
+    })?;
+    let config = TelaDoInstalador {
+        linha,
+        origem: (0, 56),
+    };
+    let (x, y) = config.lugar("tela")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    let linha = sessao.esperar_linha("a seção Tela no celular", limite, |l| {
+        l.starts_with("configuracoes: tela tela;")
+    })?;
+    let config = TelaDoInstalador {
+        linha,
+        origem: (0, 56),
+    };
+    let (x, y) = config.lugar("girada")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    sessao.esperar_do_vitral("a tela girada", limite, |l| {
+        l == "vitral: tela girada (deitada)"
+    })?;
+    let janela = janela_do_vitral(sessao, "configuracoes", "em", limite)?;
+    if janela != (0, 56, 1440, 608) {
+        return Err(format!(
+            "com a tela girada, as Configurações deviam ocupar 0,56 1440x608 e estão em {janela:?}"
+        ));
+    }
+    std::thread::sleep(Duration::from_millis(800));
+    let c = qmp.captura(&caminhos::saida().join("movel-girada.ppm"))?;
+    if (c.largura, c.altura) != (720, 1440) {
+        return Err(format!("a captura girada tem {}x{}", c.largura, c.altura));
+    }
+    // A cor da barra no tema claro (`barra=f2f3f6` no registro do vitral).
+    c.confere(710, 700, 0xf2f3f6)?;
+    // Na tela girada, o ponto (x, y) da imagem fica em (719 - y, x) na tela.
+    // Um toque na seção Tela faz as Configurações dizerem os lugares novos.
+    let (x, y) = config.lugar("tela")?;
+    qmp.tocar_com_dedo(719 - y, x, largura, altura)?;
+    let linha = sessao.esperar_linha("a seção Tela girada", limite, |l| {
+        l.starts_with("configuracoes: tela tela;")
+    })?;
+    let config = TelaDoInstalador {
+        linha,
+        origem: (0, 56),
+    };
+    let (x, y) = config.lugar("normal")?;
+    qmp.tocar_com_dedo(719 - y, x, largura, altura)?;
+    sessao.esperar_do_vitral("a tela de volta em pé", limite, |l| {
+        l == "vitral: tela normal (em pé)"
+    })?;
+    let janela = janela_do_vitral(sessao, "configuracoes", "em", limite)?;
+    if janela != (0, 56, 720, 1328) {
+        return Err(format!(
+            "de volta em pé, as Configurações deviam ocupar 0,56 720x1328 e estão em {janela:?}"
+        ));
+    }
+
     // O shell do console desliga a Edição Móvel para as outras partidas.
     sessao.comando(USUARIO)?;
     sessao.comando(SENHA)?;

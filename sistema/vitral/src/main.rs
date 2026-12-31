@@ -511,6 +511,9 @@ struct Vitral {
     ponto: (i32, i32),
     /// A Edição Móvel (Etapa 13): um app por vez, na tela inteira.
     movel: Option<Movel>,
+    /// A tela girada 90° (Etapa 13): a imagem é montada deitada e vai para
+    /// a tela em pé (ou o contrário). Só com um monitor.
+    girada: bool,
 }
 
 /// `reduzir_movimento = true` em `/config/vitral/acessibilidade.toml`.
@@ -711,6 +714,33 @@ fn guardar_resolucao(largura: u32, altura: u32) -> Result<(), libupaon::Erro> {
     guardar_tela((largura, altura), None)
 }
 
+/// A tela girada fica em `/config/vitral/tela-girada.toml` (`girada =
+/// true`), à parte da resolução, que o gerenciador de boot também lê.
+const ARQUIVO_GIRADA: &str = "/config/vitral/tela-girada.toml";
+
+fn ler_girada() -> bool {
+    libupaon::arquivos::ler_arquivo(ARQUIVO_GIRADA)
+        .ok()
+        .map(|t| String::from_utf8_lossy(&t).into_owned())
+        .is_some_and(|t| {
+            t.lines().any(|l| {
+                l.split('#')
+                    .next()
+                    .and_then(|l| l.split_once('='))
+                    .is_some_and(|(c, v)| c.trim() == "girada" && v.trim() == "true")
+            })
+        })
+}
+
+fn guardar_girada(girada: bool) -> Result<(), libupaon::Erro> {
+    guardar_config(
+        ARQUIVO_GIRADA,
+        &format!(
+            "# A tela girada 90° (o celular deitado). Troque nas Configurações.\ngirada = {girada}\n"
+        ),
+    )
+}
+
 /// `vitral --relogio`: o relógio de quadros. Cada pedido que chega pela
 /// entrada vale umas batidas, uma a cada 16 ms, pelo tempo de uma
 /// animação; sem pedido, ele dorme no `ler`.
@@ -849,6 +879,7 @@ fn principal() -> i32 {
         arrastado: None,
         ponto: (0, 0),
         movel: edicao_movel.then(Movel::default),
+        girada: false,
     };
     // Pelo `elevar vitral`: os apps rodam com a conta de quem chamou.
     let eu = libupaon::usuario::quem_sou();
@@ -896,6 +927,17 @@ fn principal() -> i32 {
     }
     vitral.anunciar_tema();
     vitral.ler_modos();
+    if ler_girada() && vitral.monitores.len() == 1 {
+        vitral.girada = true;
+        vitral.retomar_tela();
+        eimprimirln!("vitral: tela girada (deitada)");
+    }
+    if vitral.movel.is_some() {
+        match libupaon::energia::pegar_botao() {
+            Ok(()) => eimprimirln!("vitral: o botão de energia suspende e acorda"),
+            Err(e) => eimprimirln!("vitral: sem o botão de energia: {e}"),
+        }
+    }
     if let Some(modo) = vitral.modo_imagem {
         vitral.comecar_modo_imagem(modo);
     } else if modo_sessao {
@@ -1354,6 +1396,16 @@ impl Vitral {
             return;
         };
         if let Some(r) = cruzar(r, self.tela_toda()) {
+            let r = if self.girada {
+                Retangulo::novo(
+                    self.info.largura as i32 - (r.y + r.altura),
+                    r.x,
+                    r.altura,
+                    r.largura,
+                )
+            } else {
+                r
+            };
             let _ = libupaon::tela::trocar_quadro(
                 r.x as u32,
                 r.y as u32,
@@ -1367,6 +1419,9 @@ impl Vitral {
 
     /// Monta de novo o pedaço `r` da imagem e copia para a tela.
     fn recompor(&mut self, r: Retangulo) {
+        if self.movel.as_ref().is_some_and(|m| m.suspenso) {
+            return;
+        }
         let Some(r) = cruzar(r, self.tela_toda()) else {
             return;
         };
@@ -1459,12 +1514,18 @@ impl Vitral {
         {
             self.desenhar_arrastado(&mut vista, q, ox, oy);
         }
-        // Para a tela, linha por linha.
+        // Para a tela, linha por linha (girada: a linha da imagem vira uma
+        // coluna da tela, da direita para a esquerda).
+        let lado = self.info.largura as i32;
         for y in r.y..r.y + r.altura {
             let inicio = (y * largura + r.x) as usize;
             for dx in 0..r.largura {
                 let ponto = self.quadro[inicio + dx as usize];
-                self.tela.pintar(r.x + dx, y, ponto);
+                if self.girada {
+                    self.tela.pintar(lado - 1 - y, r.x + dx, ponto);
+                } else {
+                    self.tela.pintar(r.x + dx, y, ponto);
+                }
             }
         }
         self.marcar(r);
@@ -2411,6 +2472,14 @@ impl Vitral {
         if monitores.is_empty() || monitores[0].x != 0 {
             monitores = vec![Retangulo::novo(0, 0, self.total.0, self.total.1)];
         }
+        if monitores.len() > 1 {
+            self.girada = false;
+        }
+        if self.girada {
+            // A imagem deitada: a largura e a altura trocam.
+            self.total = (self.total.1, self.total.0);
+            monitores = vec![Retangulo::novo(0, 0, self.total.0, self.total.1)];
+        }
         self.largura = monitores[0].largura;
         self.altura = monitores[0].altura;
         self.trilho.usar_monitores(monitores.len() - 1);
@@ -2521,6 +2590,10 @@ impl Vitral {
     /// (volta sozinha em 15 s). Sem a troca na hora (a tela do firmware),
     /// guarda para o gerenciador de boot usar no próximo boot.
     fn mudar_resolucao(&mut self, largura: u32, altura: u32, confirmar: bool) {
+        if self.movel.is_some() {
+            eimprimirln!("vitral: o celular fica na resolução da tela dele");
+            return;
+        }
         if !self.modos.contains(&(largura, altura)) {
             eimprimirln!("vitral: a tela não aceita {largura}x{altura}");
             return;
@@ -2755,6 +2828,9 @@ impl Vitral {
         let Some((sx, sy)) = self.seta else {
             return;
         };
+        if self.girada || self.movel.as_ref().is_some_and(|m| m.suspenso) {
+            return;
+        }
         let k = if tema::escala() >= 175 { 2 } else { 1 };
         let mut pontos = Vec::with_capacity((SETA_LARGURA * SETA_ALTURA * k * k) as usize);
         for y in sy..sy + SETA_ALTURA * k {
@@ -3123,6 +3199,56 @@ impl Vitral {
 
     // ---- A Edição Móvel (Etapa 13) ----
 
+    /// Suspende o celular: a tela apaga e o toque para até um botão.
+    fn suspender(&mut self) {
+        let Some(m) = &mut self.movel else { return };
+        m.suspenso = true;
+        if libupaon::energia::tela(false).is_err() {
+            // A tela do firmware não desliga: fica preta.
+            self.tela.preencher(
+                Retangulo::novo(0, 0, self.info.largura as i32, self.info.altura as i32),
+                0,
+            );
+            let _ = libupaon::tela::trocar_quadro(0, 0, self.info.largura, self.info.altura);
+        }
+        self.parar_relogio();
+        eimprimirln!("vitral: suspenso");
+    }
+
+    /// Acorda o celular: a tela acende como estava.
+    fn acordar(&mut self) {
+        let Some(m) = &mut self.movel else { return };
+        m.suspenso = false;
+        let _ = libupaon::energia::tela(true);
+        self.minuto = None;
+        eimprimirln!("vitral: acordou");
+        self.recompor(self.tela_toda());
+    }
+
+    /// Gira a tela 90° ou volta ao normal (só com um monitor).
+    fn girar(&mut self, girada: bool) {
+        if girada == self.girada {
+            return;
+        }
+        if girada && self.monitores.len() > 1 {
+            eimprimirln!("vitral: a tela só gira com um monitor");
+            return;
+        }
+        self.girada = girada;
+        if let Err(e) = guardar_girada(girada) {
+            eimprimirln!("vitral: não consegui guardar a tela girada: {e}");
+        }
+        self.retomar_tela();
+        eimprimirln!(
+            "vitral: tela {}",
+            if girada {
+                "girada (deitada)"
+            } else {
+                "normal (em pé)"
+            }
+        );
+    }
+
     /// A área do app no celular: entre a barra de status e a de gestos, e
     /// acima do teclado quando ele está aberto.
     fn area_movel(&self) -> Retangulo {
@@ -3213,7 +3339,8 @@ impl Vitral {
             let (_, _, _, hora, minuto, _) =
                 libupaon::data((segundos + self.fuso.unwrap_or(0) * 60).max(0) as u64);
             let hora = format!("{hora:02}:{minuto:02}");
-            movel::desenhar_status(vista, l, &hora, None, |c| self.nativa(c), ox, oy);
+            let bateria = libupaon::energia::bateria().map(|(carga, _)| carga as u32);
+            movel::desenhar_status(vista, l, &hora, bateria, |c| self.nativa(c), ox, oy);
         }
         if m.teclado && cruzar(movel::area_teclado(l, a), r).is_some() {
             movel::desenhar_teclado(vista, l, a, m.maiusculas, |c| self.nativa(c), ox, oy);
@@ -3664,16 +3791,30 @@ impl Vitral {
         // começou; depois de uma troca de resolução, o `vitral` converte.
         let (el, ea) = self.tamanho_da_entrada;
         let converter = |x: i32, y: i32| {
-            let (tl, ta) = self.total;
-            if (el, ea) == (tl, ta) || el <= 0 || ea <= 0 {
+            // O tamanho da imagem na tela (em pé, mesmo girada).
+            let (tl, ta) = if self.girada {
+                (self.total.1, self.total.0)
+            } else {
+                self.total
+            };
+            let (x, y) = if (el, ea) == (tl, ta) || el <= 0 || ea <= 0 {
                 (x, y)
             } else {
                 (
                     (x as i64 * tl as i64 / el as i64) as i32,
                     (y as i64 * ta as i64 / ea as i64) as i32,
                 )
-            }
+            };
+            if self.girada { (y, tl - 1 - x) } else { (x, y) }
         };
+        if self.movel.as_ref().is_some_and(|m| m.suspenso)
+            && matches!(
+                mensagem,
+                Mensagem::Toque { .. } | Mensagem::Ponteiro { .. } | Mensagem::Pinca { .. }
+            )
+        {
+            return;
+        }
         let mensagem = match mensagem {
             Mensagem::Toque { fase, x, y } => {
                 let (x, y) = converter(x, y);
@@ -3839,6 +3980,7 @@ impl Vitral {
                         self.mudar_reduzir_movimento(valor != 0)
                     }
                     libtela::protocolo::preferencia::ESCALA => self.mudar_escala(valor as u32 * 25),
+                    libtela::protocolo::preferencia::GIRAR => self.girar(valor != 0),
                     _ => {}
                 }
             }
@@ -4318,6 +4460,22 @@ impl Vitral {
     }
 
     fn tecla(&mut self, tecla: Tecla, apertada: bool, modificadores: u8) {
+        if let Some(m) = &self.movel {
+            // O botão de energia suspende e acorda; suspenso, qualquer
+            // botão acorda (como os de volume do celular).
+            if m.suspenso {
+                if apertada {
+                    self.acordar();
+                }
+                return;
+            }
+            if tecla == Tecla::Energia {
+                if apertada {
+                    self.suspender();
+                }
+                return;
+            }
+        }
         if self.confirmar.is_some() {
             // A pergunta da resolução nova: Enter mantém, Esc volta.
             match (tecla, apertada) {

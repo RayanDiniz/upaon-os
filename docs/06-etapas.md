@@ -300,7 +300,7 @@ O visual que o documento do Ilhas e Trilho descreve e que a Etapa 12b deixou de 
 - Serviço `energia` com suspender e acordar.
 - Imagem para baixar: `upaon-movel-pinephone.img.xz`, para cartão microSD.
 - **Marco:** o PinePhone liga no Upaon, abre apps pelo toque, mostra a bateria e acorda pelo botão depois de suspender.
-- Em partes, começadas em 31/12/2026, quando o Rayan ainda não tinha o PinePhone: primeiro o que o QEMU testa, depois os drivers do aparelho, que só poderão ser testados nele ([documento 25](25-edicao-movel.md)). A parte 1, de 31/12/2026, traz a interface do celular no `vitral`: a barra de status, a tela inicial com os apps abertos e a grade de apps, um app por vez na tela toda, a barra de gestos com a pílula e o teclado na tela. O teste liga o QEMU com a tela em pé do PinePhone (720x1440).
+- Em partes, começadas em 31/12/2026, quando o Rayan ainda não tinha o PinePhone: primeiro o que o QEMU testa, depois os drivers do aparelho, que só poderão ser testados nele ([documento 25](25-edicao-movel.md)). A parte 1, de 31/12/2026, traz a interface do celular no `vitral`: a barra de status, a tela inicial com os apps abertos e a grade de apps, um app por vez na tela toda, a barra de gestos com a pílula e o teclado na tela. O teste liga o QEMU com a tela em pé do PinePhone (720x1440). A parte 2, também de 31/12/2026, traz o botão de energia para o celular (suspender e acordar, com a tela apagada), as teclas de volume, a bateria na barra de status (o QEMU não imita bateria) e girar a tela 90° pelas Configurações; girar sozinho pelo acelerômetro e a suspensão de verdade vêm com os drivers do PinePhone.
 
 ## Etapa 14 — Edição Upaon Tablet
 

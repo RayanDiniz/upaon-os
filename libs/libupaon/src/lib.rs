@@ -31,6 +31,7 @@ extern crate alloc;
 
 pub mod arquivos;
 pub mod bruto;
+pub mod energia;
 mod heap;
 pub mod processo;
 pub mod rede;

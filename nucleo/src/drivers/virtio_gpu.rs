@@ -179,6 +179,48 @@ pub fn mudar(largura: usize, altura: usize) -> Result<(), &'static str> {
     arrumar(&tamanhos)
 }
 
+/// Apaga ou acende as saídas de vídeo (Etapa 13: o celular suspenso). Com
+/// a tela apagada, as saídas ficam sem imagem; ao acender, cada uma volta
+/// ao tamanho de antes.
+pub fn acender(acesa: bool) -> Result<(), &'static str> {
+    let mut guarda = GPU.pegar();
+    let gpu = guarda.as_mut().ok_or("sem placa de vídeo")?;
+    for saida in 0..gpu.saidas.len() {
+        let Some((l, a)) = gpu.saidas[saida].tamanho else {
+            continue;
+        };
+        let x: u32 = gpu.saidas[..saida]
+            .iter()
+            .filter_map(|s| s.tamanho)
+            .map(|(l, _)| l)
+            .sum();
+        let (retangulo, recurso) = if acesa {
+            ([x, 0, l, a], gpu.recurso)
+        } else {
+            ([0; 4], 0)
+        };
+        let mut ligar = cabecalho(LIGAR_SAIDA).to_vec();
+        for valor in retangulo {
+            ligar.extend_from_slice(&valor.to_le_bytes());
+        }
+        for valor in [saida as u32, recurso] {
+            ligar.extend_from_slice(&valor.to_le_bytes());
+        }
+        gpu.comando(&ligar, OK_SEM_DADOS)?;
+    }
+    if acesa {
+        let (largura, altura) = gpu
+            .saidas
+            .iter()
+            .filter_map(|s| s.tamanho)
+            .fold((0, 0), |(l, a), (sl, sa)| {
+                (l + sl as usize, a.max(sa as usize))
+            });
+        gpu.mostrar(0, 0, largura, altura);
+    }
+    Ok(())
+}
+
 /// As saídas de vídeo, ou nenhuma sem o virtio-gpu.
 pub fn saidas() -> alloc::vec::Vec<Saida> {
     GPU.pegar()

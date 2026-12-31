@@ -339,6 +339,9 @@ impl Estado {
             107 => Tecla::Fim,
             104 => Tecla::PaginaCima,
             109 => Tecla::PaginaBaixo,
+            116 => Tecla::Energia,
+            115 => Tecla::VolumeMais,
+            114 => Tecla::VolumeMenos,
             55 => Tecla::Caractere('*'), // o * do teclado numérico
             78 => Tecla::Caractere('+'),
             74 => Tecla::Caractere('-'),

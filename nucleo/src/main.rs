@@ -22,6 +22,7 @@ mod console;
 mod drivers;
 #[cfg(target_arch = "aarch64")]
 mod dt;
+mod energia;
 mod entrada;
 mod eventos;
 mod hal;
@@ -287,11 +288,16 @@ extern "C" fn inicio() -> ! {
             proc::nucleo_ocioso();
             loop {
                 // Etapa 12: o botão de energia desliga como o comando
-                // `desligar` (descarrega os discos e desliga pelo ACPI).
+                // `desligar` (descarrega os discos e desliga pelo ACPI). No
+                // celular (Etapa 13), vai para a interface, que suspende.
                 if drivers::botao_de_energia_apertado() {
-                    logln!("Botão de energia: desligando.");
-                    if let Err(erro) = proc::criar("desligar") {
-                        logln!("Não consegui rodar o desligar ({erro}).");
+                    if energia::botao_apertado() {
+                        logln!("Botão de energia: para a interface.");
+                    } else {
+                        logln!("Botão de energia: desligando.");
+                        if let Err(erro) = proc::criar("desligar") {
+                            logln!("Não consegui rodar o desligar ({erro}).");
+                        }
                     }
                 }
                 // Etapa 12c: os aparelhos USB ligados e tirados.
