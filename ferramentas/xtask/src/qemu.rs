@@ -667,6 +667,11 @@ pub fn testar_boot(
     testar_movel(&mut sessao)?;
     drop(sessao);
 
+    println!("==> [{arq}] Partida 2q: a resolução do boot sem confirmação volta sozinha");
+    let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
+    testar_resolucao_do_boot(&mut sessao)?;
+    drop(sessao);
+
     println!("==> [{arq}] Partida 2i: a tela de toque de vários dedos (a pinça)");
     let mut sessao = Sessao::abrir_com(arq, iso, disco, porta, Hardware::VariosDedos)?;
     testar_pinca(&mut sessao)?;
@@ -2207,6 +2212,21 @@ fn testar_movel(sessao: &mut Sessao) -> Result<(), String> {
     elevar(sessao, "apaga /config/edicao.toml", true)?;
     std::thread::sleep(Duration::from_millis(500));
     sessao.comando("apaga /usuarios/upaon/edicao.toml")?;
+    // Para a partida 2q: uma resolução escolhida para o próximo boot que
+    // ainda espera confirmação, como o vitral grava onde a troca só vale
+    // depois de reiniciar (o VirtualBox, os PCs).
+    std::thread::sleep(Duration::from_millis(300));
+    sessao.comando("diz resolucao = 1024x768 > /usuarios/upaon/tela.toml")?;
+    std::thread::sleep(Duration::from_millis(300));
+    sessao.comando("diz confirmar_antes = 1280x800 >> /usuarios/upaon/tela.toml")?;
+    std::thread::sleep(Duration::from_millis(300));
+    elevar(
+        sessao,
+        "copia /usuarios/upaon/tela.toml /config/tela.toml",
+        false,
+    )?;
+    std::thread::sleep(Duration::from_millis(500));
+    sessao.comando("apaga /usuarios/upaon/tela.toml")?;
     // Só depois de o shell responder a um comando seguinte os dois acima
     // terminaram (numa máquina lenta, o QEMU fechava antes).
     sessao.comando("diz movel-desligado")?;
@@ -2214,6 +2234,36 @@ fn testar_movel(sessao: &mut Sessao) -> Result<(), String> {
         l.trim() == "movel-desligado"
     })?;
     Ok(())
+}
+
+/// A partida 2q: a resolução 1024x768, escolhida para este boot e ainda sem
+/// confirmação (a partida 2p gravou), liga com a pergunta "Manter esta
+/// resolução?"; sem resposta em 15 s, o vitral guarda a de antes
+/// (1280x800) e reinicia, e o QEMU fecha (`-no-reboot`).
+fn testar_resolucao_do_boot(sessao: &mut Sessao) -> Result<(), String> {
+    let limite = Duration::from_secs(30);
+    sessao.esperar_inicio()?;
+    sessao.esperar_do_vitral(
+        "a pergunta da resolução do boot",
+        Duration::from_secs(120),
+        |l| l == "vitral: confirmar a resolução 1024x768 do boot (volta para 1280x800 em 15 s)",
+    )?;
+    let mut qmp = sessao.qmp()?;
+    std::thread::sleep(Duration::from_millis(500));
+    let captura = qmp.captura(&caminhos::saida().join("resolucao-do-boot.ppm"))?;
+    if (captura.largura, captura.altura) != (1024, 768) {
+        return Err(format!(
+            "a tela do boot devia ter 1024x768 e tem {}x{}",
+            captura.largura, captura.altura
+        ));
+    }
+    sessao.esperar_do_vitral("a volta sozinha", limite, |l| {
+        l == "vitral: ninguém confirmou a resolução"
+    })?;
+    sessao.esperar_do_vitral("a resolução de antes guardada", limite, |l| {
+        l == "vitral: voltando para 1280x800; reiniciando"
+    })?;
+    sessao.esperar_fim_do_qemu(limite)
 }
 
 /// A partida 2i (Etapa 12): uma tela de toque de vários dedos. Um dedo faz
