@@ -103,9 +103,10 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use libtela::desenho::{largura_texto, misturar};
+use libtela::permissoes::{self, Respostas};
 use libtela::protocolo::Leitor;
 use libtela::tema::px;
-use libtela::{Fase, Mensagem, Retangulo, Superficie, Tecla, cor, modificador, tema};
+use libtela::{Fase, Mensagem, Permissao, Retangulo, Superficie, Tecla, cor, modificador, tema};
 use libupaon::abi::InfoTela;
 use libupaon::arquivos::{Arquivo, criar_canal};
 use libupaon::eimprimirln;
@@ -187,6 +188,22 @@ const SETA_LARGURA: i32 = 12;
 const SETA_ALTURA: i32 = 19;
 
 /// Uma janela aberta: o app e onde ele aparece.
+/// Um botão da caixa de aviso: o principal (OK, ou Permitir numa pergunta)
+/// e o Não permitir.
+#[derive(Clone, Copy)]
+enum Botao {
+    Sim(Retangulo),
+    Nao(Retangulo),
+}
+
+impl Botao {
+    fn lugar(self) -> Retangulo {
+        match self {
+            Botao::Sim(q) | Botao::Nao(q) => q,
+        }
+    }
+}
+
 struct App {
     nome: String,
     programa: String,
@@ -205,6 +222,11 @@ struct App {
     /// O aviso aberto, preso à janela, e o texto que ainda está chegando.
     aviso: Option<String>,
     aviso_chegando: Vec<u8>,
+    /// A pergunta aberta, presa à janela como um aviso: o app pediu uma
+    /// permissão que a pessoa ainda não respondeu (Etapa 15).
+    pergunta: Option<Permissao>,
+    /// O texto de `MudarPermissao` (das Configurações) enquanto chega.
+    permissao_chegando: Vec<u8>,
     /// Os textos de uma notificação e de uma cópia, enquanto chegam.
     notificacao_chegando: Vec<u8>,
     copia_chegando: Vec<u8>,
@@ -1734,12 +1756,27 @@ impl Vitral {
         self.desenhar_aviso(vista, i, ox, oy);
     }
 
-    /// A caixa do aviso de uma janela: o lugar dela, o do botão OK e as
-    /// linhas do texto, já quebradas.
-    fn caixa_do_aviso(&self, app: &App) -> Option<(Retangulo, Retangulo, Vec<String>)> {
-        let texto = app.aviso.as_ref()?;
+    /// A caixa do aviso (ou da pergunta de permissão) de uma janela: o
+    /// lugar dela, os botões (o último é o principal: OK, ou Permitir) e
+    /// as linhas do texto, já quebradas.
+    fn caixa_do_aviso(&self, app: &App) -> Option<(Retangulo, Vec<Botao>, Vec<String>)> {
+        let texto = match (app.pergunta, &app.aviso) {
+            (Some(p), _) => format!(
+                "{} ({}) quer {}. Permitir?",
+                app.nome,
+                app.programa,
+                p.pedido()
+            ),
+            (None, Some(texto)) => texto.clone(),
+            (None, None) => return None,
+        };
         let a = app.area;
-        let largura = (a.largura - px(32)).clamp(px(160), px(440));
+        let menor = if app.pergunta.is_some() {
+            px(340)
+        } else {
+            px(160)
+        };
+        let largura = (a.largura - px(32)).clamp(menor.min(a.largura), px(440).max(menor));
         let por_linha = ((largura - px(32)) / px(16)).max(8) as usize;
         let mut linhas: Vec<String> = Vec::new();
         let mut linha = String::new();
@@ -1764,19 +1801,29 @@ impl Vitral {
             largura,
             altura,
         );
-        let ok = Retangulo::novo(
-            caixa.x + caixa.largura - px(16) - px(96),
-            caixa.y + caixa.altura - px(16) - px(40),
-            px(96),
-            px(40),
-        );
-        Some((caixa, ok, linhas))
+        let y = caixa.y + caixa.altura - px(16) - px(40);
+        let direita = caixa.x + caixa.largura - px(16);
+        let botoes = if app.pergunta.is_some() {
+            let l = px(146);
+            alloc::vec![
+                Botao::Nao(Retangulo::novo(direita - 2 * l - px(8), y, l, px(40))),
+                Botao::Sim(Retangulo::novo(direita - l, y, l, px(40))),
+            ]
+        } else {
+            alloc::vec![Botao::Sim(Retangulo::novo(
+                direita - px(96),
+                y,
+                px(96),
+                px(40)
+            ))]
+        };
+        Some((caixa, botoes, linhas))
     }
 
     fn desenhar_aviso(&self, vista: &mut Superficie, i: usize, ox: i32, oy: i32) {
         let t = tema::atual();
         let app = &self.apps[i];
-        let Some((caixa, ok, linhas)) = self.caixa_do_aviso(app) else {
+        let Some((caixa, botoes, linhas)) = self.caixa_do_aviso(app) else {
             return;
         };
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
@@ -1801,9 +1848,153 @@ impl Vitral {
                 self.nativa(t.texto),
             );
         }
-        vista.arredondado(desloca(ok), px(6), self.nativa(t.controle_forte), false);
-        let x = ok.x + (ok.largura - largura_texto("OK", 2)) / 2;
-        vista.texto("OK", x + ox, ok.y + px(12) + oy, 2, self.nativa(t.texto));
+        for botao in botoes {
+            let q = botao.lugar();
+            let (fundo, frente) = match (botao, app.pergunta.is_some()) {
+                (Botao::Sim(_), true) => (t.destaque, t.sobre_destaque),
+                (Botao::Sim(_), false) => (t.controle_forte, t.texto),
+                (Botao::Nao(_), _) => (t.controle, t.texto),
+            };
+            let rotulo = match (botao, app.pergunta.is_some()) {
+                (Botao::Sim(_), true) => "Permitir",
+                (Botao::Sim(_), false) => "OK",
+                (Botao::Nao(_), _) => "Não permitir",
+            };
+            vista.arredondado(desloca(q), px(6), self.nativa(fundo), false);
+            let x = q.x + (q.largura - largura_texto(rotulo, 2)) / 2;
+            vista.texto(rotulo, x + ox, q.y + px(12) + oy, 2, self.nativa(frente));
+        }
+    }
+
+    /// Um toque em (x, y) com o aviso ou a pergunta aberta: só os botões
+    /// respondem.
+    fn tocar_aviso(&mut self, id: u32, x: i32, y: i32) {
+        let Some(app) = self.app(id) else { return };
+        let Some((_, botoes, _)) = self.caixa_do_aviso(app) else {
+            return;
+        };
+        let pergunta = app.pergunta.is_some();
+        match botoes.into_iter().find(|b| b.lugar().contem(x, y)) {
+            Some(Botao::Sim(_)) if pergunta => self.responder_pergunta(id, true),
+            Some(Botao::Nao(_)) => self.responder_pergunta(id, false),
+            Some(Botao::Sim(_)) => self.fechar_aviso(id),
+            None => {}
+        }
+    }
+
+    // ---- Permissões (Etapa 15) ----
+
+    /// O app `id` pediu uma permissão: se ela não está no manifesto dele, a
+    /// resposta é não; se a pessoa já respondeu, vale a resposta; senão, a
+    /// pergunta aparece presa à janela.
+    fn pedir_permissao(&mut self, id: u32, codigo: u8) {
+        let Some(app) = self.app(id) else { return };
+        let Some(permissao) = Permissao::de_codigo(codigo) else {
+            return;
+        };
+        let programa = app.programa.clone();
+        let no_manifesto = self
+            .catalogo
+            .iter()
+            .any(|e| e.programa == programa && e.permissoes.contains(&permissao));
+        if !no_manifesto {
+            eimprimirln!(
+                "vitral: {programa} pediu {}, que não está no manifesto dele",
+                permissao.nome()
+            );
+            self.enviar_permissao(id, permissao, false);
+            return;
+        }
+        if let Some(sim) = Respostas::ler().resposta(&programa, permissao) {
+            self.aplicar_permissoes(&programa);
+            self.enviar_permissao(id, permissao, sim);
+            return;
+        }
+        if app.aviso.is_some() || app.pergunta.is_some() {
+            // Uma caixa de cada vez: o app pede de novo depois.
+            self.enviar_permissao(id, permissao, false);
+            return;
+        }
+        if let Some(app) = self.app_mut(id) {
+            app.pergunta = Some(permissao);
+        }
+        self.focar(id);
+        let Some(app) = self.app(id) else { return };
+        if let Some((_, botoes, _)) = self.caixa_do_aviso(app) {
+            let mut texto = format!("vitral: pergunta de {programa}: {};", permissao.nome());
+            for b in botoes {
+                let (x, y) = b.lugar().centro();
+                let nome = match b {
+                    Botao::Sim(_) => "permitir",
+                    Botao::Nao(_) => "nao",
+                };
+                texto += &format!(" {nome}={x},{y}");
+            }
+            eimprimirln!("{texto}");
+        }
+        let m = app.moldura();
+        self.recompor(m);
+    }
+
+    /// A pessoa respondeu à pergunta do app `id`: guarda, dá o acesso pelo
+    /// núcleo e conta ao app.
+    fn responder_pergunta(&mut self, id: u32, sim: bool) {
+        let Some(app) = self.app_mut(id) else { return };
+        let Some(permissao) = app.pergunta.take() else {
+            return;
+        };
+        let programa = app.programa.clone();
+        let m = app.moldura();
+        self.recompor(m);
+        self.guardar_permissao(&programa, permissao, sim);
+        self.enviar_permissao(id, permissao, sim);
+    }
+
+    /// Guarda a resposta em `/config/permissoes.toml` e ajusta os acessos
+    /// das janelas abertas do app.
+    fn guardar_permissao(&mut self, programa: &str, permissao: Permissao, sim: bool) {
+        let mut respostas = Respostas::ler();
+        respostas.mudar(programa, permissao, sim);
+        let texto = respostas.texto();
+        let resultado = Arquivo::criar(permissoes::ARQUIVO)
+            .and_then(|a| a.escrever(texto.as_bytes()))
+            .and_then(|_| libupaon::arquivos::mudar_permissoes(permissoes::ARQUIVO, 0o644));
+        if let Err(e) = resultado {
+            eimprimirln!("vitral: não consegui guardar as permissões: {e}");
+        }
+        eimprimirln!(
+            "vitral: {programa} {} usar {}",
+            if sim { "pode" } else { "não pode" },
+            permissao.nome()
+        );
+        self.aplicar_permissoes(programa);
+    }
+
+    /// Dá às janelas abertas do app `programa` os acessos que a pessoa deu.
+    fn aplicar_permissoes(&self, programa: &str) {
+        let pedidas = self
+            .catalogo
+            .iter()
+            .find(|e| e.programa == programa)
+            .map(|e| e.permissoes.clone())
+            .unwrap_or_default();
+        let acessos = Respostas::ler().acessos(programa, &pedidas);
+        for app in self.apps.iter().filter(|a| a.programa == programa) {
+            if let Err(e) = processo::dar_acessos(app.pid, acessos) {
+                eimprimirln!("vitral: não consegui mudar os acessos de {programa}: {e}");
+            }
+        }
+    }
+
+    fn enviar_permissao(&self, id: u32, permissao: Permissao, dada: bool) {
+        if let Some(app) = self.app(id) {
+            let _ = Mensagem::Permissao {
+                id,
+                permissao: permissao.codigo(),
+                dada,
+            }
+            .enviar(app.eventos.descritor());
+        }
     }
 
     /// Fecha o aviso da janela e avisa o app.
@@ -2191,7 +2382,7 @@ impl Vitral {
             .janela_em(x, y)
             .filter(|&id| id != a.de)
             .and_then(|id| self.app(id))
-            .filter(|app| app.area.contem(x, y) && app.aviso.is_none());
+            .filter(|app| app.area.contem(x, y) && app.aviso.is_none() && app.pergunta.is_none());
         let Some(app) = alvo else {
             eimprimirln!("vitral: arraste de texto cancelado");
             return;
@@ -3001,6 +3192,7 @@ impl Vitral {
                 largura: 480,
                 altura: 360,
                 flutuante: false,
+                permissoes: Vec::new(),
             });
         // O tamanho fixo mais perto da largura que o app pede.
         let tamanho = Tamanho::mais_perto(entrada.largura + 2, self.largura_do_trilho());
@@ -3013,12 +3205,21 @@ impl Vitral {
         ];
         // O instalador roda como a raiz, só na imagem de instalação.
         let como_raiz = programa == "instalador" && self.modo_imagem.is_some();
+        // Um app de fora (Etapa 15) só usa o que a pessoa deu; o núcleo
+        // ignora os acessos nos outros programas, que herdam os do vitral.
+        let acessos = Respostas::ler().acessos(programa, &entrada.permissoes);
         let pid = match &self.sessao {
             Some(_) if como_raiz => processo::criar(&caminho, &[programa], descritores)?,
-            Some(s) => {
-                processo::criar_como(&caminho, &[programa], descritores, s.uid, s.gid, &s.grupos)?
-            }
-            None => processo::criar(&caminho, &[programa], descritores)?,
+            Some(s) => processo::criar_como(
+                &caminho,
+                &[programa],
+                descritores,
+                s.uid,
+                s.gid,
+                &s.grupos,
+                acessos,
+            )?,
+            None => processo::criar_como(&caminho, &[programa], descritores, 0, 0, &[], acessos)?,
         };
         drop(leitura);
         let id = self.proximo_id;
@@ -3037,6 +3238,8 @@ impl Vitral {
             fora: false,
             aviso: None,
             aviso_chegando: Vec::new(),
+            pergunta: None,
+            permissao_chegando: Vec::new(),
             notificacao_chegando: Vec::new(),
             copia_chegando: Vec::new(),
             arraste_chegando: Vec::new(),
@@ -3505,7 +3708,12 @@ impl Vitral {
         }
         match m.app {
             Some(id) => {
-                if self.app(id).is_some_and(|a| a.area.contem(x, y)) {
+                let Some(app) = self.app(id).filter(|a| a.area.contem(x, y)) else {
+                    return true;
+                };
+                if app.aviso.is_some() || app.pergunta.is_some() {
+                    self.tocar_aviso(id, x, y);
+                } else {
                     self.toque = Toque::App(id);
                     self.repassar_toque(id, Fase::Comeco, x, y);
                 }
@@ -3647,6 +3855,7 @@ impl Vitral {
             largura: 760,
             altura: 600,
             flutuante: false,
+            permissoes: Vec::new(),
         });
         let Some(sessao) = entrar::sessao_de_teste() else {
             eimprimirln!("vitral: sem a conta de teste; mostrando a tela de entrada");
@@ -4081,6 +4290,30 @@ impl Vitral {
                     self.mudar_monitor(saida as usize, tamanho);
                 }
             }
+            Mensagem::PedirPermissao { id, permissao } => self.pedir_permissao(id, permissao),
+            Mensagem::MudarPermissao {
+                id,
+                fim,
+                tamanho,
+                bytes,
+            } => {
+                let Some((programa, texto)) =
+                    self.juntar_texto(id, |a| &mut a.permissao_chegando, fim, tamanho, &bytes)
+                else {
+                    return;
+                };
+                // Só as Configurações do sistema dão e tiram permissões.
+                if programa != "configuracoes" {
+                    eimprimirln!("vitral: {programa} tentou mudar uma permissão");
+                    return;
+                }
+                let partes: Vec<&str> = texto.split_whitespace().collect();
+                if let [app, nome, resposta] = partes[..]
+                    && let Some(p) = Permissao::de_nome(nome)
+                {
+                    self.guardar_permissao(app, p, resposta == "sim");
+                }
+            }
             Mensagem::PedirColar { id } => {
                 let Some(app) = self.app(id) else { return };
                 eimprimirln!("vitral: colado em {}", app.programa);
@@ -4269,13 +4502,10 @@ impl Vitral {
                 dy: area.y + area.altura - y,
                 livre: self.trilho.flutuante(id),
             });
-        } else if area.contem(x, y) && app.aviso.is_some() {
-            // Com o aviso aberto, a janela não recebe toques: só o OK fecha.
-            if let Some((_, ok, _)) = self.caixa_do_aviso(app)
-                && ok.contem(x, y)
-            {
-                self.fechar_aviso(id);
-            }
+        } else if area.contem(x, y) && (app.aviso.is_some() || app.pergunta.is_some()) {
+            // Com o aviso (ou a pergunta) aberto, a janela não recebe
+            // toques: só os botões respondem.
+            self.tocar_aviso(id, x, y);
         } else if area.contem(x, y) {
             self.toque = Toque::App(id);
             self.repassar_toque(id, Fase::Comeco, x, y);
@@ -4650,13 +4880,16 @@ impl Vitral {
             return;
         }
         if let Some(app) = self.foco.and_then(|id| self.app(id))
-            && app.aviso.is_some()
+            && (app.aviso.is_some() || app.pergunta.is_some())
         {
             // Com o aviso aberto, Enter e Esc fecham, e as outras teclas
-            // não vão para a janela.
-            if apertada && matches!(tecla, Tecla::Ok | Tecla::Voltar) {
-                let id = app.id;
-                self.fechar_aviso(id);
+            // não vão para a janela. Numa pergunta de permissão, Esc diz
+            // não, e o sim só vem pelo botão.
+            let id = app.id;
+            match (app.pergunta.is_some(), apertada, tecla) {
+                (true, true, Tecla::Voltar) => self.responder_pergunta(id, false),
+                (false, true, Tecla::Ok | Tecla::Voltar) => self.fechar_aviso(id),
+                _ => {}
             }
             return;
         }

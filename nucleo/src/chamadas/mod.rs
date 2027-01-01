@@ -105,6 +105,12 @@ pub fn tratar(numero: usize, argumentos: [u64; 6]) -> isize {
             .map(|_| 0),
         chamada::MODO_CONSOLE => modo_console(a, b as usize),
         chamada::CONFIGURAR_REDE => configurar_rede(a, b as usize, c, d, e),
+        // Etapa 15: um app de fora só usa a internet com o sim da pessoa.
+        chamada::CONECTAR | chamada::ESCUTAR | chamada::PING | chamada::RESOLVER
+            if !proc::credenciais().pode(upaon_abi::acesso::REDE) =>
+        {
+            Err(erro::SEM_PERMISSAO)
+        }
         chamada::CONECTAR => conectar(a, b),
         chamada::ESCUTAR => escutar(a),
         chamada::ACEITAR => aceitar(a as usize, b),
@@ -146,6 +152,7 @@ pub fn tratar(numero: usize, argumentos: [u64; 6]) -> isize {
             }
         }
         chamada::ENERGIA => energia(a as usize, b as usize),
+        chamada::DAR_ACESSOS => dar_acessos(a as proc::Pid, b),
         chamada::SAIDAS_TELA => saidas_tela(a, b as usize),
         chamada::ARRUMAR_TELA => {
             if !proc::credenciais().raiz() {
@@ -349,6 +356,7 @@ fn criar_como(
         gid: pedido.gid,
         grupos: pedido.grupos,
         quantos_grupos: quantos,
+        acessos: proc::credenciais().acessos,
     };
     criar_processo(
         endereco,
@@ -356,8 +364,21 @@ fn criar_como(
         argumentos,
         tamanho_argumentos,
         pedido.descritores,
-        Some(credenciais),
+        Some((credenciais, pedido.acessos)),
     )
+}
+
+/// `dar_acessos`: só a raiz, e só para os próprios filhos.
+fn dar_acessos(pid: proc::Pid, acessos: u64) -> Resposta {
+    if !proc::credenciais().raiz() {
+        return Err(erro::SEM_PERMISSAO);
+    }
+    let acessos = u32::try_from(acessos).map_err(|_| erro::ARGUMENTO_INVALIDO)?;
+    if proc::dar_acessos(pid, acessos) {
+        Ok(0)
+    } else {
+        Err(erro::PROCESSO_INVALIDO)
+    }
 }
 
 fn criar_processo(
@@ -366,7 +387,7 @@ fn criar_processo(
     argumentos: u64,
     tamanho_argumentos: usize,
     numeros: [i64; 3],
-    como: Option<proc::Credenciais>,
+    como: Option<(proc::Credenciais, u32)>,
 ) -> Resposta {
     let caminho = caminho_do_programa(endereco, tamanho)?;
     if tamanho_argumentos > MAXIMO_ARGUMENTOS {
@@ -389,7 +410,14 @@ fn criar_processo(
         };
     }
     let (programa, meta) = arquivos::ler_programa(&caminho)?;
-    let mut credenciais = como.unwrap_or_else(proc::credenciais);
+    let (mut credenciais, acessos_do_app) = como.unwrap_or_else(|| (proc::credenciais(), 0));
+    // Um app de fora (Etapa 15) só tem os acessos que quem o cria pede
+    // (pelo `criar_como`, o `vitral` pede os que a pessoa deu); pelo
+    // `criar_processo`, nenhum. Os outros programas herdam os de quem os
+    // cria, e nenhum processo passa dos acessos de quem o criou.
+    if meta.modo & upaon_abi::permissao::APP != 0 {
+        credenciais.acessos &= acessos_do_app;
+    }
     // Um programa da raiz marcado com `COMO_DONO` (o `elevar`) roda com o
     // usuário efetivo raiz; o `uid` continua o de quem chamou.
     if meta.modo & upaon_abi::permissao::COMO_DONO != 0 && meta.dono == 0 {
@@ -884,6 +912,8 @@ fn trocar_usuario(uid: u64, gid: u64, grupos: u64, quantos: usize) -> Resposta {
         gid: numero(gid)?,
         grupos: lista,
         quantos_grupos: quantos,
+        // Trocar de usuário não devolve acessos.
+        acessos: proc::credenciais().acessos,
     });
     Ok(0)
 }

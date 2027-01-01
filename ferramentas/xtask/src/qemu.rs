@@ -2051,6 +2051,29 @@ fn testar_movel(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar(&format!("{app}: toques = 1"), limite)?;
     std::thread::sleep(Duration::from_millis(300));
     let _ = qmp.captura(&caminhos::saida().join("movel-app-do-sdk.ppm"))?;
+
+    // Etapa 15, parte 3: sem a permissão, o núcleo recusa a internet ao
+    // app de fora; ele pede, a pergunta aparece, e com o sim o ping
+    // responde.
+    let (x, y) = janela_app.lugar("internet")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    sessao.esperar(&format!("{app}: internet = sem permissão"), limite)?;
+    let linha = sessao.esperar_do_vitral("a pergunta da permissão", limite, |l| {
+        l.starts_with(&format!("vitral: pergunta de {app}: rede;"))
+    })?;
+    let pergunta = TelaDoInstalador {
+        linha,
+        origem: (0, 0),
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    let _ = qmp.captura(&caminhos::saida().join("movel-permissao.ppm"))?;
+    let (x, y) = pergunta.lugar("permitir")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    sessao.esperar(&format!("{app}: permissão rede = sim"), limite)?;
+    sessao.esperar(&format!("{app}: internet = resposta em"), limite)?;
+    sessao.esperar_do_vitral("a permissão guardada", limite, |l| {
+        l == format!("vitral: {app} pode usar rede")
+    })?;
     let (x, y) = tela.lugar("pilula")?;
     qmp.tocar_com_dedo(x, y, largura, altura)?;
     let tela_app = inicio(sessao)?;
@@ -2081,6 +2104,26 @@ fn testar_movel(sessao: &mut Sessao) -> Result<(), String> {
         linha,
         origem: (0, 56),
     };
+    // Etapa 15: a seção Apps mostra a permissão que a pessoa deu, e o
+    // interruptor a tira.
+    let (x, y) = config.lugar("apps")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    let linha = sessao.esperar_linha("a seção Apps", limite, |l| {
+        l.starts_with(&format!("configuracoes: tela apps ({app} rede sim);"))
+    })?;
+    let apps = TelaDoInstalador {
+        linha,
+        origem: (0, 56),
+    };
+    let (x, y) = apps.lugar(&format!("{app}-rede"))?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    sessao.esperar_linha("a permissão tirada", limite, |l| {
+        l.starts_with(&format!("configuracoes: tela apps ({app} rede não);"))
+    })?;
+    sessao.esperar_do_vitral("a permissão tirada no vitral", limite, |l| {
+        l == format!("vitral: {app} não pode usar rede")
+    })?;
+
     // Etapa 15: a seção Desenvolvedor mostra o modo ligado (pelo shell, na
     // partida 2b); o interruptor desliga e liga de novo.
     let (x, y) = config.lugar("desenvolvedor")?;

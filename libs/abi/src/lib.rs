@@ -218,6 +218,22 @@ pub mod chamada {
     /// `energia(pedido, valor)`: o botão de energia, a tela e a bateria
     /// (Etapa 13). Os pedidos estão em [`crate::energia`].
     pub const ENERGIA: usize = 52;
+    /// `dar_acessos(pid, acessos)`: troca os acessos (os bits de
+    /// [`crate::acesso`]) de um filho deste processo e dos processos que ele
+    /// criou. Só a raiz, só para os próprios filhos, e nunca mais do que
+    /// este processo tem. O `vitral` dá e tira a internet de um app quando
+    /// a pessoa responde ao pedido ou muda nas Configurações (Etapa 15).
+    pub const DAR_ACESSOS: usize = 53;
+}
+
+/// Os acessos de um processo (Etapa 15): o que um app de fora (um programa
+/// com a marca [`permissao::APP`]) só usa com o sim da pessoa. Os outros
+/// programas herdam os acessos de quem os criou, e o sistema começa com
+/// todos.
+pub mod acesso {
+    /// A internet: `conectar`, `escutar`, `ping` e `resolver`.
+    pub const REDE: u32 = 1;
+    pub const TODOS: u32 = u32::MAX;
 }
 
 /// Os pedidos da chamada `energia`.
@@ -254,8 +270,9 @@ pub struct SaidaTela {
 /// O bit da resposta de `modos_tela` que diz que a troca vale na hora.
 pub const MODOS_NA_HORA: usize = 1 << 31;
 
-/// O que `criar_como` lê: os descritores (como em `criar_processo`) e o
-/// usuário do processo novo.
+/// O que `criar_como` lê: os descritores (como em `criar_processo`), o
+/// usuário do processo novo e, num app de fora ([`permissao::APP`]), os
+/// acessos que ele recebe ([`acesso`], sem passar dos de quem cria).
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug)]
 pub struct PedidoCriar {
@@ -264,6 +281,7 @@ pub struct PedidoCriar {
     pub gid: u32,
     pub quantos_grupos: u32,
     pub grupos: [u32; usuario::MAXIMO_GRUPOS],
+    pub acessos: u32,
 }
 
 /// O que `abrir_tela` escreve.
@@ -336,8 +354,12 @@ pub mod permissao {
     pub const OUTROS_EXECUTAR: u32 = 0o001;
     /// Num programa da raiz, roda com o usuário efetivo raiz (o `elevar`).
     pub const COMO_DONO: u32 = 0o4000;
+    /// Um app de fora (Etapa 15): roda só com os acessos que a pessoa deu
+    /// (os bits de [`crate::acesso`] que `criar_como` pede; nenhum pelo
+    /// `criar_processo`). Os apps de desenvolvedor sempre têm esta marca.
+    pub const APP: u32 = 0o2000;
     /// Os bits que `mudar_permissoes` aceita.
-    pub const TODAS: u32 = 0o4777;
+    pub const TODAS: u32 = 0o6777;
 }
 
 /// Usuários e grupos que o núcleo conhece pelo número.

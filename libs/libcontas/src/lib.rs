@@ -217,7 +217,8 @@ pub fn pode_elevar(texto: &str, conta: &str, grupos: &[String], comando: &str) -
 }
 
 /// As permissões em texto, como o `ls -l`: `rwxr-xr-x`, com `s` no lugar
-/// do `x` do dono num programa `COMO_DONO`.
+/// do `x` do dono num programa `COMO_DONO` e `a` no lugar do `x` do grupo
+/// num app de fora (a marca `APP`, Etapa 15).
 pub fn texto_permissoes(modo: u32) -> String {
     let mut texto = String::new();
     for (i, letra) in "rwxrwxrwx".chars().enumerate() {
@@ -226,6 +227,9 @@ pub fn texto_permissoes(modo: u32) -> String {
     }
     if modo & 0o4000 != 0 {
         texto.replace_range(2..3, if modo & 0o100 != 0 { "s" } else { "S" });
+    }
+    if modo & 0o2000 != 0 {
+        texto.replace_range(5..6, if modo & 0o010 != 0 { "a" } else { "A" });
     }
     texto
 }

@@ -26,6 +26,9 @@
 //! | `Arrastar` | app para o `vitral`: começa a arrastar um texto (em pedaços) |
 //! | `SoltoEm` | `vitral` para o app: um texto vai ser solto aqui (x, y) |
 //! | `Soltar` | `vitral` para o app: o texto solto (em pedaços) |
+//! | `PedirPermissao` | app para o `vitral`: o app precisa de uma permissão (a pessoa responde, Etapa 15) |
+//! | `Permissao` | `vitral` para o app: a resposta |
+//! | `MudarPermissao` | as Configurações para o `vitral`: a pessoa deu ou tirou uma permissão de um app (em pedaços) |
 //! | `Batida` | do relógio de quadros do `vitral` para ele mesmo: hora de desenhar o próximo quadro de uma animação |
 
 pub const TAMANHO: usize = 32;
@@ -210,6 +213,27 @@ pub enum Mensagem {
         saida: u8,
         largura: u32,
         altura: u32,
+    },
+    /// O app precisa de uma permissão (o código de
+    /// [`crate::Permissao::codigo`]); a resposta volta em `Permissao`.
+    PedirPermissao {
+        id: u32,
+        permissao: u8,
+    },
+    /// A resposta a `PedirPermissao`: com `dada`, o núcleo já deixa o app
+    /// usar.
+    Permissao {
+        id: u32,
+        permissao: u8,
+        dada: bool,
+    },
+    /// Um pedaço do texto `<app> <permissão> <sim|nao>`: as Configurações
+    /// dão ou tiram uma permissão (só elas podem).
+    MudarPermissao {
+        id: u32,
+        fim: bool,
+        tamanho: u8,
+        bytes: [u8; AVISO_MAXIMO],
     },
     /// Um pedaço do texto da área de transferência, para o app que pediu.
     Colado {
@@ -440,12 +464,19 @@ impl Mensagem {
                 fim,
                 tamanho,
                 bytes,
+            }
+            | Mensagem::MudarPermissao {
+                id,
+                fim,
+                tamanho,
+                bytes,
             } => {
                 b[0] = match self {
                     Mensagem::Notificar { .. } => 24,
                     Mensagem::Copiar { .. } => 25,
                     Mensagem::Colado { .. } => 27,
                     Mensagem::Arrastar { .. } => 28,
+                    Mensagem::MudarPermissao { .. } => 36,
                     _ => 30,
                 };
                 b[8] = fim as u8;
@@ -480,6 +511,21 @@ impl Mensagem {
                 b[0] = 32;
                 b[1] = chave;
                 b[2] = valor;
+                b[4..8].copy_from_slice(&id.to_le_bytes());
+            }
+            Mensagem::PedirPermissao { id, permissao } => {
+                b[0] = 34;
+                b[1] = permissao;
+                b[4..8].copy_from_slice(&id.to_le_bytes());
+            }
+            Mensagem::Permissao {
+                id,
+                permissao,
+                dada,
+            } => {
+                b[0] = 35;
+                b[1] = permissao;
+                b[2] = dada as u8;
                 b[4..8].copy_from_slice(&id.to_le_bytes());
             }
             Mensagem::PedirColar { id } => {
@@ -558,7 +604,7 @@ impl Mensagem {
                 bytes: b[12..12 + AVISO_MAXIMO].try_into().ok()?,
             },
             23 => Mensagem::AvisoFechado { id: palavra(b, 4) },
-            24 | 25 | 27 | 28 | 30 => {
+            24 | 25 | 27 | 28 | 30 | 36 => {
                 let (id, fim, tamanho) = (palavra(b, 4), b[8] != 0, b[9].min(AVISO_MAXIMO as u8));
                 let bytes: [u8; AVISO_MAXIMO] = b[12..12 + AVISO_MAXIMO].try_into().ok()?;
                 match b[0] {
@@ -586,6 +632,12 @@ impl Mensagem {
                         tamanho,
                         bytes,
                     },
+                    36 => Mensagem::MudarPermissao {
+                        id,
+                        fim,
+                        tamanho,
+                        bytes,
+                    },
                     _ => Mensagem::Soltar {
                         id,
                         fim,
@@ -600,6 +652,15 @@ impl Mensagem {
                 y: palavra(b, 12) as i32,
             },
             26 => Mensagem::PedirColar { id: palavra(b, 4) },
+            34 => Mensagem::PedirPermissao {
+                id: palavra(b, 4),
+                permissao: b[1],
+            },
+            35 => Mensagem::Permissao {
+                id: palavra(b, 4),
+                permissao: b[1],
+                dada: b[2] != 0,
+            },
             31 => Mensagem::Tema {
                 escuro: b[1] != 0,
                 escala: match u16::from_le_bytes([b[2], b[3]]) {

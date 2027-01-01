@@ -16,10 +16,16 @@
 //! Os apps instalados pelo `upa` trazem a sua entrada, no mesmo formato, em
 //! `/sistema/atual/dados/apps/<pacote>.toml` (Etapa 15). Elas entram depois
 //! das do arquivo, em ordem alfabética, e um programa que já está no menu
-//! não entra duas vezes.
+//! não entra duas vezes. A entrada de um pacote só vale para o programa do
+//! próprio pacote (`<pacote>.toml` com `programa = "<pacote>"`).
+//!
+//! `permissoes = ["rede"]` diz o que o app pode pedir à pessoa (Etapa 15;
+//! veja `libtela::permissoes`).
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+
+use libtela::Permissao;
 
 pub const ARQUIVO: &str = "/config/vitral/apps.toml";
 
@@ -33,6 +39,8 @@ pub struct Entrada {
     pub largura: i32,
     pub altura: i32,
     pub flutuante: bool,
+    /// O que o app pode pedir à pessoa.
+    pub permissoes: Vec<Permissao>,
 }
 
 impl Entrada {
@@ -43,6 +51,7 @@ impl Entrada {
             largura,
             altura,
             flutuante: false,
+            permissoes: Vec::new(),
         }
     }
 }
@@ -78,11 +87,16 @@ fn dos_pacotes() -> Vec<Entrada> {
         .filter(|e| !e.e_pasta() && e.nome.ends_with(".toml"))
     {
         let caminho = alloc::format!("{PASTA_DOS_PACOTES}/{}", e.nome);
+        let pacote = e.nome.trim_end_matches(".toml");
         if let Some(texto) = libupaon::arquivos::ler_arquivo(&caminho)
             .ok()
             .and_then(|b| String::from_utf8(b).ok())
         {
-            apps.extend(interpretar(&texto));
+            apps.extend(
+                interpretar(&texto)
+                    .into_iter()
+                    .filter(|a| a.programa == pacote),
+            );
         }
     }
     apps
@@ -136,6 +150,7 @@ pub fn interpretar(texto: &str) -> Vec<Entrada> {
             "largura" => e.largura = valor.parse().unwrap_or(e.largura),
             "altura" => e.altura = valor.parse().unwrap_or(e.altura),
             "flutuante" => e.flutuante = valor == "true",
+            "permissoes" => e.permissoes = libtela::permissoes::ler_lista(valor),
             _ => {}
         }
     }

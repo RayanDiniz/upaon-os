@@ -145,7 +145,12 @@ pub struct App {
     pub titulo: String,
     pub largura: u64,
     pub altura: u64,
+    /// O que o app pode pedir à pessoa (Etapa 15), como `rede`.
+    pub permissoes: Vec<String>,
 }
+
+/// As permissões que o Upaon conhece (veja `libtela::permissoes`).
+pub const PERMISSOES: &[&str] = &["rede"];
 
 impl App {
     pub fn ler(texto_app: &str) -> Result<App, String> {
@@ -177,7 +182,26 @@ impl App {
                     .ok_or(format!("[app] {nome}: um número de 120 a 4096")),
             }
         };
+        let mut permissoes = Vec::new();
+        if let Some(valor) = app.valor("permissoes") {
+            let lista = valor
+                .lista()
+                .ok_or("[app] permissoes: uma lista, como [\"rede\"]")?;
+            for item in lista {
+                let p = item
+                    .texto()
+                    .filter(|p| PERMISSOES.contains(p))
+                    .ok_or(format!(
+                        "[app] permissoes: o Upaon conhece {}",
+                        PERMISSOES.join(", ")
+                    ))?;
+                if !permissoes.iter().any(|q| q == p) {
+                    permissoes.push(p.to_string());
+                }
+            }
+        }
         Ok(App {
+            permissoes,
             titulo: app.texto("titulo").unwrap_or(&nome).to_string(),
             largura: numero("largura", 480)?,
             altura: numero("altura", 360)?,
@@ -201,13 +225,18 @@ impl App {
     /// A entrada do app no Início, como o `vitral` lê em
     /// `/sistema/atual/dados/apps/<nome>.toml`.
     pub fn entrada_do_inicio(&self) -> String {
-        format!(
+        let mut entrada = format!(
             "[[app]]\nnome = {}\nprograma = {}\nlargura = {}\naltura = {}\n",
             texto::aspas(&self.titulo),
             texto::aspas(&self.nome),
             self.largura,
             self.altura
-        )
+        );
+        if !self.permissoes.is_empty() {
+            let lista: Vec<String> = self.permissoes.iter().map(|p| texto::aspas(p)).collect();
+            entrada += &format!("permissoes = [{}]\n", lista.join(", "));
+        }
+        entrada
     }
 }
 
@@ -504,7 +533,9 @@ pub fn montar(app: &App, arq: Arq, programa: Vec<u8>) -> Result<Vec<u8>, String>
         descricao: app.descricao.clone(),
         essencial: false,
         dependencias: Vec::new(),
-        arquivos: vec![dados(&bin, 0o755), dados(&inicio, 0o644)],
+        // O programa leva a marca de app de fora (`APP`, 0o2000): o Upaon
+        // só o deixa usar o que a pessoa deu.
+        arquivos: vec![dados(&bin, 0o2755), dados(&inicio, 0o644)],
     };
     libupa::pacote::montar(
         &manifesto,
@@ -551,6 +582,25 @@ mod testes {
         assert_eq!(pacote.manifesto.arquitetura, "x86_64");
         let inicio = app.entrada_do_inicio();
         assert!(inicio.contains("nome = \"Meu App\"") && inicio.contains("programa = \"meu-app\""));
+        assert!(!inicio.contains("permissoes"));
+        let bin = &pacote.manifesto.arquivos[0];
+        assert!(matches!(bin.conteudo, Conteudo::Dados { modo: 0o2755, .. }));
+    }
+
+    #[test]
+    fn as_permissoes_vao_para_a_entrada_do_inicio() {
+        let com = UPAON.replace(
+            "largura = 640",
+            "largura = 640\npermissoes = [\"rede\", \"rede\"]",
+        );
+        let app = App::ler(&com).unwrap();
+        assert_eq!(app.permissoes, ["rede"]);
+        assert!(
+            app.entrada_do_inicio()
+                .contains("permissoes = [\"rede\"]\n")
+        );
+        let errada = UPAON.replace("largura = 640", "largura = 640\npermissoes = [\"camera\"]");
+        assert!(App::ler(&errada).unwrap_err().contains("rede"));
     }
 
     #[test]

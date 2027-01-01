@@ -8,6 +8,8 @@
 //!   toque e as teclas.
 //! - `botao`: um botão com rótulo, foco e toque.
 //! - `tema`: as cores dos temas claro e escuro.
+//! - `permissoes`: o que um app de fora pede (a internet) e as respostas
+//!   da pessoa (Etapa 15).
 //! - `letras`: as fontes do pacote `fontes` (Inter, Noto Sans, JetBrains
 //!   Mono), desenhadas pela `zinidtech-desenho`.
 //!
@@ -24,11 +26,13 @@ pub mod botao;
 pub mod desenho;
 pub mod janela;
 pub mod letras;
+pub mod permissoes;
 pub mod protocolo;
 pub mod tema;
 
 pub use botao::Botao;
 pub use desenho::{Retangulo, Superficie, cor};
 pub use janela::{Evento, Janela};
+pub use permissoes::Permissao;
 pub use protocolo::{Fase, Mensagem, Tecla, modificador};
 pub use tema::Tema;

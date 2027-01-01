@@ -61,6 +61,10 @@ pub struct Credenciais {
     pub gid: u32,
     pub grupos: [u32; MAXIMO_GRUPOS],
     pub quantos_grupos: usize,
+    /// O que o processo pode usar além dos arquivos (os bits de
+    /// `upaon_abi::acesso`, Etapa 15): um app de fora só tem o que a
+    /// pessoa deu.
+    pub acessos: u32,
 }
 
 impl Credenciais {
@@ -70,10 +74,15 @@ impl Credenciais {
         gid: 0,
         grupos: [0; MAXIMO_GRUPOS],
         quantos_grupos: 0,
+        acessos: upaon_abi::acesso::TODOS,
     };
 
     pub fn raiz(&self) -> bool {
         self.efetivo == 0
+    }
+
+    pub fn pode(&self, acesso: u32) -> bool {
+        self.acessos & acesso == acesso
     }
 
     pub fn no_grupo(&self, grupo: u32) -> bool {
@@ -482,6 +491,41 @@ pub fn trocar_credenciais(credenciais: Credenciais) {
     if let Some(p) = ag.processos.get_mut(&atual) {
         p.credenciais = credenciais;
     }
+}
+
+/// Troca os acessos do filho `pid` do processo atual e dos processos que
+/// ele criou, sem passar dos do processo atual. `false` quando `pid` não é
+/// um filho deste processo.
+pub fn dar_acessos(pid: Pid, acessos: u32) -> bool {
+    let mut ag = AGENDADOR.pegar();
+    let atual = ag.aqui();
+    let limite = ag
+        .processos
+        .get(&atual)
+        .map(|p| p.credenciais.acessos)
+        .unwrap_or(0);
+    if pid == atual || ag.processos.get(&pid).is_none_or(|p| p.pai != atual) {
+        return false;
+    }
+    let acessos = acessos & limite;
+    // O filho e, de geração em geração, os processos que ele criou.
+    let mut alcancados = alloc::vec![pid];
+    let mut i = 0;
+    while i < alcancados.len() {
+        let pai = alcancados[i];
+        for p in ag.processos.values() {
+            if p.pai == pai && p.pid != pai && !alcancados.contains(&p.pid) {
+                alcancados.push(p.pid);
+            }
+        }
+        i += 1;
+    }
+    for pid in alcancados {
+        if let Some(p) = ag.processos.get_mut(&pid) {
+            p.credenciais.acessos = acessos;
+        }
+    }
+    true
 }
 
 /// O usuário (o que abriu a sessão) de um processo, se ele existe.

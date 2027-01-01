@@ -53,6 +53,12 @@ pub enum Evento {
         x: i32,
         y: i32,
     },
+    /// A resposta a [`Janela::pedir_permissao`] (Etapa 15): com `dada`, o
+    /// app já pode usar.
+    Permissao {
+        permissao: crate::Permissao,
+        dada: bool,
+    },
 }
 
 pub struct Janela {
@@ -318,6 +324,37 @@ impl Janela {
     }
 
     /// Avisa que o primeiro desenho está pronto.
+    /// Pede uma permissão (Etapa 15), como a internet. O app precisa tê-la
+    /// no manifesto (`permissoes` no `upaon.toml`). Na primeira vez, o
+    /// `vitral` pergunta à pessoa; depois, responde com o que ela decidiu
+    /// (ela muda nas Configurações). A resposta chega como
+    /// [`Evento::Permissao`].
+    pub fn pedir_permissao(&self, permissao: crate::Permissao) {
+        let _ = Mensagem::PedirPermissao {
+            id: self.id,
+            permissao: permissao.codigo(),
+        }
+        .enviar(descritor::SAIDA);
+    }
+
+    /// Dá ou tira uma permissão de um app (só as Configurações podem).
+    pub fn mudar_permissao(&self, app: &str, permissao: crate::Permissao, sim: bool) {
+        let texto = alloc::format!(
+            "{app} {} {}",
+            permissao.nome(),
+            if sim { "sim" } else { "nao" }
+        );
+        for (fim, tamanho, bytes) in crate::protocolo::pedacos_de_texto(&texto) {
+            let _ = Mensagem::MudarPermissao {
+                id: self.id,
+                fim,
+                tamanho,
+                bytes,
+            }
+            .enviar(descritor::SAIDA);
+        }
+    }
+
     pub fn pronto(&self) {
         let _ = Mensagem::Pronto { id: self.id }.enviar(descritor::SAIDA);
     }
@@ -352,6 +389,15 @@ impl Janela {
                 }
                 Mensagem::AvisoFechado { id } if id == self.id => {
                     return Some(Evento::AvisoFechado);
+                }
+                Mensagem::Permissao {
+                    id,
+                    permissao,
+                    dada,
+                } if id == self.id => {
+                    if let Some(permissao) = crate::Permissao::de_codigo(permissao) {
+                        return Some(Evento::Permissao { permissao, dada });
+                    }
                 }
                 Mensagem::SoltoEm { id, x, y } if id == self.id => {
                     self.soltando.clear();
