@@ -117,6 +117,9 @@ struct LinhaPermissao {
     titulo: String,
     permissao: Permissao,
     resposta: Option<bool>,
+    /// Uma falha conhecida numa biblioteca do app tirou a permissão até ele
+    /// ser atualizado (Etapa 15).
+    falha: Option<String>,
 }
 
 struct Configuracoes {
@@ -246,7 +249,9 @@ impl Configuracoes {
                 janela.pedir_desenvolvedor(self.desenvolvedor);
             }
             Alvo::Permissao(n) => {
-                if let Some(linha) = self.permissoes.get_mut(n) {
+                if let Some(linha) = self.permissoes.get_mut(n)
+                    && linha.falha.is_none()
+                {
                     let sim = linha.resposta != Some(true);
                     linha.resposta = Some(sim);
                     janela.mudar_permissao(&linha.programa, linha.permissao, sim);
@@ -609,12 +614,17 @@ impl Configuracoes {
             }
             let linha = &self.permissoes[n];
             let titulo = format!("{}: {}", linha.titulo, linha.permissao.titulo());
-            let explicacao = match linha.resposta {
-                Some(true) => "Permitida.",
-                Some(false) => "Negada. O app pede de novo só se você ligar aqui.",
-                None => "O app ainda não pediu.",
+            let sem_acesso;
+            let explicacao = match (&linha.falha, linha.resposta) {
+                (Some(motivo), _) => {
+                    sem_acesso = format!("Sem acesso até o app ser atualizado: {motivo}.");
+                    sem_acesso.as_str()
+                }
+                (None, Some(true)) => "Permitida.",
+                (None, Some(false)) => "Negada. O app pede de novo só se você ligar aqui.",
+                (None, None) => "O app ainda não pediu.",
             };
-            let ligado = linha.resposta == Some(true);
+            let ligado = linha.resposta == Some(true) && linha.falha.is_none();
             let q = Retangulo::novo(x, y, largura, px(68));
             self.interruptor(janela.superficie(), q, &titulo, explicacao, ligado);
             self.alvos.push((Alvo::Permissao(n), q));
@@ -833,7 +843,8 @@ impl Configuracoes {
                             Some(false) => "não",
                             None => "sem resposta",
                         };
-                        format!("{} {} {resposta}", l.programa, l.permissao.nome())
+                        let falha = if l.falha.is_some() { " (falha)" } else { "" };
+                        format!("{} {} {resposta}{falha}", l.programa, l.permissao.nome())
                     })
                     .collect();
                 apps = format!(" ({})", lista.join(", "));
@@ -987,6 +998,7 @@ fn ler_girada() -> bool {
 fn ler_permissoes() -> Vec<LinhaPermissao> {
     const PASTA: &str = "/sistema/atual/dados/apps";
     let respostas = Respostas::ler();
+    let restricoes = permissoes::Restricoes::ler();
     let mut nomes: Vec<String> = libupaon::arquivos::listar(PASTA)
         .map(|l| {
             l.into_iter()
@@ -1023,8 +1035,12 @@ fn ler_permissoes() -> Vec<LinhaPermissao> {
         if programa != pacote {
             continue;
         }
+        let restricao = restricoes.do_app(&programa);
         for permissao in pedidas {
             linhas.push(LinhaPermissao {
+                falha: restricao
+                    .filter(|r| r.bloqueado || r.tira.contains(&permissao))
+                    .map(|r| r.motivo.clone()),
                 resposta: respostas.resposta(&programa, permissao),
                 titulo: if titulo.is_empty() {
                     programa.clone()

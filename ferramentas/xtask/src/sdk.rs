@@ -120,6 +120,7 @@ pub fn gerar(imagens: bool) -> Result<PathBuf, String> {
     if imagens {
         // A loja do teste não vai para as imagens do emulador.
         let _ = fs::remove_dir_all(crate::pacotes::pasta_da_loja());
+        let _ = fs::remove_dir_all(crate::pacotes::pasta_da_loja_corrigida());
         for arq in Arq::TODAS {
             println!("==> [{arq}] Imagens do emulador");
             let iso = crate::imagem::gerar(arq, false)?;
@@ -274,14 +275,52 @@ fn criar_app_de_teste(
     }
     fs::write(&upaon_toml, texto)
         .map_err(|e| format!("escrevendo {}: {e}", upaon_toml.display()))?;
+    empacotar_app(sdk, &app, chave, nome_da_chave)?;
+    Ok(app)
+}
+
+fn empacotar_app(sdk: &Path, app: &Path, chave: &Path, nome_da_chave: &str) -> Result<(), String> {
     executar(
         Command::new(upaon_sdk(sdk))
             .arg("empacotar")
             .env("UPAON_SDK_CHAVE", chave)
             .env("UPAON_SDK_NOME", nome_da_chave)
-            .current_dir(&app),
+            .current_dir(app),
+    )
+}
+
+/// A biblioteca que o `ola-loja` usa, para o teste das falhas conhecidas:
+/// um crate vazio ao lado do app, na versão `versao`, e a dependência no
+/// `Cargo.toml` do app (que vai para o `Cargo.lock` e para o manifesto).
+fn usar_biblioteca_de_teste(app: &Path, versao: &str) -> Result<(), String> {
+    let nome = crate::pacotes::BIBLIOTECA_DE_TESTE;
+    let pasta = app
+        .parent()
+        .ok_or("o app não tem pasta de cima")?
+        .join(nome);
+    fs::create_dir_all(pasta.join("src"))
+        .map_err(|e| format!("criando {}: {e}", pasta.display()))?;
+    gravar(
+        &pasta.join("Cargo.toml"),
+        format!(
+            "[package]\nname = \"{nome}\"\nversion = \"{versao}\"\nedition = \"2024\"\npublish = false\n\n[lib]\ntest = false\nbench = false\n"
+        )
+        .as_bytes(),
     )?;
-    Ok(app)
+    gravar(
+        &pasta.join("src").join("lib.rs"),
+        b"//! Uma biblioteca vazia, para o teste das falhas conhecidas.\n#![no_std]\n",
+    )?;
+    let cargo_toml = app.join("Cargo.toml");
+    let texto = fs::read_to_string(&cargo_toml)
+        .map_err(|e| format!("lendo {}: {e}", cargo_toml.display()))?;
+    if !texto.contains(&format!("\n{nome} = ")) {
+        gravar(
+            &cargo_toml,
+            format!("{texto}\n[dependencies]\n{nome} = {{ path = \"../{nome}\" }}\n").as_bytes(),
+        )?;
+    }
+    Ok(())
 }
 
 /// Cria o `ola-sdk` com o SDK e monta o disco do desenvolvedor com o
@@ -355,6 +394,9 @@ pub fn loja_de_teste(sdk: &Path) -> Result<(), String> {
     let chave = caminhos::saida().join("chaves").join("conta-da-loja.chave");
     let semente = upa_assinar::ler_ou_criar(&chave)?;
     let app = criar_app_de_teste(sdk, APP_DA_LOJA, "Olá Loja", &chave, CONTA_DA_LOJA)?;
+    // Com a biblioteca do teste das falhas, na versão que vai ter falha.
+    usar_biblioteca_de_teste(&app, "0.1.0")?;
+    empacotar_app(sdk, &app, &chave, CONTA_DA_LOJA)?;
     println!("==> A loja do teste: a conta {CONTA_DA_LOJA} publica o {APP_DA_LOJA}");
     let pasta = crate::pacotes::pasta_da_loja();
     let _ = fs::remove_dir_all(&pasta);
@@ -367,6 +409,45 @@ pub fn loja_de_teste(sdk: &Path) -> Result<(), String> {
     )?;
     for linha in publicados {
         println!("  publicado: {linha}");
+    }
+    // A loja do repositório atualizado (partida 3): já conhece a falha na
+    // biblioteca do teste, recusa o ola-loja 0.1.0 e aceita o 0.2.0,
+    // recompilado com a biblioteca corrigida.
+    let corrigida = crate::pacotes::pasta_da_loja_corrigida();
+    let _ = fs::remove_dir_all(&corrigida);
+    fs::create_dir_all(&corrigida).map_err(|e| format!("criando {}: {e}", corrigida.display()))?;
+    gravar(
+        &corrigida.join("falhas.toml"),
+        crate::pacotes::falhas_de_teste().as_bytes(),
+    )?;
+    let mut loja = upaon_loja::Loja::abrir(&corrigida)?;
+    loja.criar_conta(CONTA_DA_LOJA, &upa_assinar::publica(&semente))?;
+    let envio = app.join("target").join("upaon").join("repositorio");
+    let sistema = crate::pacotes::nomes_do_sistema()?;
+    let assinatura = crate::pacotes::assinatura_da_loja()?;
+    match loja.publicar(&envio, &sistema, &assinatura) {
+        Err(e) if e.contains(crate::pacotes::BIBLIOTECA_DE_TESTE) => {
+            println!("  recusado pela falha conhecida: {e}");
+        }
+        outro => {
+            return Err(format!(
+                "a curadoria devia recusar o {APP_DA_LOJA} com a biblioteca com falha: {outro:?}"
+            ));
+        }
+    }
+    let upaon_toml = app.join("upaon.toml");
+    let texto = fs::read_to_string(&upaon_toml)
+        .map_err(|e| format!("lendo {}: {e}", upaon_toml.display()))?;
+    gravar(
+        &upaon_toml,
+        texto
+            .replace("versao = \"0.1.0\"", "versao = \"0.2.0\"")
+            .as_bytes(),
+    )?;
+    usar_biblioteca_de_teste(&app, "0.1.1")?;
+    empacotar_app(sdk, &app, &chave, CONTA_DA_LOJA)?;
+    for linha in loja.publicar(&envio, &sistema, &assinatura)?.1 {
+        println!("  publicado na loja corrigida: {linha}");
     }
     if let Some(fora) = app.parent() {
         let _ = fs::remove_dir_all(fora);

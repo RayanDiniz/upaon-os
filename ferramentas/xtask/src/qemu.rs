@@ -3146,9 +3146,16 @@ fn testar_atualizar(sessao: &mut Sessao, arq: Arq, limite: Duration) -> Result<(
     let nova = crate::pacotes::VERSAO_ATUALIZADA;
     sessao.esperar(&format!("ola 0.1.0 → {nova}"), limite)?;
     sessao.esperar(
-        &format!("Pronto: geração {GERACAO_ATUALIZADA} em uso."),
+        &format!("Pronto: geração {GERACAO_DO_UPA_ATUALIZAR} em uso."),
         Duration::from_secs(300),
     )?;
+    // O repositório atualizado traz a lista de falhas conhecidas, que marca
+    // a biblioteca do ola-loja (instalado pela Loja na partida 2p) como
+    // grave: o upa avisa e tira a internet dele.
+    let app = crate::sdk::APP_DA_LOJA;
+    let biblioteca = crate::pacotes::BIBLIOTECA_DE_TESTE;
+    let aviso = format!("Aviso: {app}: sem internet até ser atualizado ({biblioteca} 0.1.0");
+    sessao.esperar(&aviso, limite)?;
     sessao.comando("upa lista")?;
     sessao.esperar_linha("o ola atualizado", limite, |l| {
         l.trim_start().starts_with("ola ") && l.contains(&nova.to_string())
@@ -3157,6 +3164,27 @@ fn testar_atualizar(sessao: &mut Sessao, arq: Arq, limite: Duration) -> Result<(
     sessao.esperar("Olá do modo usuário!", limite)?;
     elevar(sessao, "upa atualizar", false)?;
     sessao.esperar("Tudo em dia: nenhum pacote tem versão nova.", limite)?;
+    sessao.esperar(&aviso, limite)?;
+    sessao.comando("upa falhas")?;
+    sessao.esperar("Lista de falhas 1: 1 falha(s) conhecida(s).", limite)?;
+    sessao.esperar(&aviso, limite)?;
+    sessao.comando("mostra /sistema/atual/restricoes.toml")?;
+    sessao.esperar("tira = [\"rede\"]", limite)?;
+    // A versão recompilada, com a biblioteca corrigida, vem da loja ao lado
+    // do repositório atualizado e devolve a internet.
+    elevar(sessao, &format!("upa loja instalar {app} --sim"), false)?;
+    sessao.esperar(&format!("{app} 0.1.0 → 0.2.0"), limite)?;
+    sessao.esperar(
+        &format!("Pronto: geração {GERACAO_ATUALIZADA} em uso."),
+        Duration::from_secs(300),
+    )?;
+    sessao.esperar(
+        &format!("{app}: a falha foi corrigida; o app voltou ao normal."),
+        limite,
+    )?;
+    sessao.esperar(&format!("upa: loja: instalei {app}"), limite)?;
+    sessao.comando("upa falhas")?;
+    sessao.esperar("Nenhum app instalado tem falha conhecida.", limite)?;
     drop(repo);
     // Para o teste da volta sozinha (partidas 3b e 3c): uma geração com um
     // núcleo que trava na entrada, assinado direitinho.
@@ -3181,11 +3209,13 @@ fn testar_atualizar(sessao: &mut Sessao, arq: Arq, limite: Duration) -> Result<(
     Ok(())
 }
 
-/// As gerações da partida 3: a do `upa atualizar` e a do núcleo que trava.
-/// (A 4 é a do app do SDK, instalada no boot da partida 2p, e a 5 a do app
-/// que a Loja instala na 2p.)
-const GERACAO_ATUALIZADA: u32 = 6;
-const GERACAO_QUEBRADA: u32 = 7;
+/// As gerações da partida 3: a do `upa atualizar`, a do app da loja
+/// recompilado (a que fica em uso) e a do núcleo que trava. (A 4 é a do app
+/// do SDK, instalada no boot da partida 2p, e a 5 a do app que a Loja
+/// instala na 2p.)
+const GERACAO_DO_UPA_ATUALIZAR: u32 = 6;
+const GERACAO_ATUALIZADA: u32 = 7;
+const GERACAO_QUEBRADA: u32 = 8;
 
 /// As partidas 3b e 3c: a geração [`GERACAO_QUEBRADA`] (instalada na
 /// partida 3) tem um núcleo que trava na entrada. O gerenciador de boot

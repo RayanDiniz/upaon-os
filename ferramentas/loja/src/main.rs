@@ -6,6 +6,7 @@
 //!                     --chaves <chaves.toml> --chaves-sig <chaves.sig>
 //! upaon-loja tirar <loja> <app> [motivo] --chave ... --chaves ... --chaves-sig ...
 //! upaon-loja lista-de-chaves <loja.chave>
+//! upaon-loja falhas-do-rustsec <advisory-db> <falhas.toml>
 //! ```
 //!
 //! `<loja>` é a pasta da loja; `<envio>` é o repositório que o
@@ -24,6 +25,8 @@ Uso:
   upaon-loja publicar <loja> <envio> OPÇÕES        confere o envio e publica os apps dele
   upaon-loja tirar <loja> <app> [motivo] OPÇÕES    tira um app do ar
   upaon-loja lista-de-chaves <loja.chave>          a lista de chaves da loja, para a raiz assinar
+  upaon-loja falhas-do-rustsec <banco> <saida>     a lista de falhas conhecidas a partir de uma
+                                                   cópia do banco do RustSec (advisory-db)
 
 Opções de publicar e tirar:
   --chave <arquivo>        a chave secreta da loja
@@ -109,6 +112,22 @@ fn executar() -> Result<(), String> {
                 "{}",
                 upaon_loja::lista_de_chaves(&upa_assinar::publica(&semente))
             );
+            Ok(())
+        }
+        ["falhas-do-rustsec", banco, saida] => {
+            let versao = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|e| e.to_string())?
+                .as_secs();
+            let (falhas, ruins) = upaon_loja::rustsec::ler_banco(banco.as_ref(), versao)?;
+            std::fs::write(saida, falhas.texto()).map_err(|e| format!("gravando {saida}: {e}"))?;
+            println!(
+                "Lista de falhas {versao}: {} falha(s) em {saida}.",
+                falhas.lista.len()
+            );
+            if ruins > 0 {
+                println!("Aviso: {ruins} aviso(s) do banco não deu para ler.");
+            }
             Ok(())
         }
         _ => {

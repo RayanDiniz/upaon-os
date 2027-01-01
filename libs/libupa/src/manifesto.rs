@@ -10,13 +10,18 @@
 //! [dependencias]
 //! base = ">=0.1, <0.2"
 //!
+//! [bibliotecas]
+//! rustls = "0.23.31"
+//!
 //! [arquivos]
 //! "bin/editar" = { sha256 = "9f2c...", modo = "0755" }
 //! "bin/ls" = { ligado_a = "bin/base" }
 //! ```
 //!
 //! Um arquivo `ligado_a` é o mesmo arquivo com outro nome (os comandos do
-//! `base`). Não há scripts de instalação.
+//! `base`). Não há scripts de instalação. As `bibliotecas` são as que foram
+//! compiladas dentro do programa, com a versão (Etapa 15, seção 4.7 do
+//! plano): o `upa` as cruza com a lista de falhas conhecidas.
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -48,7 +53,45 @@ pub struct Manifesto {
     /// Parte do sistema: o `upa` instala na primeira vez e não deixa remover.
     pub essencial: bool,
     pub dependencias: Vec<(String, Requisito)>,
+    /// As bibliotecas compiladas dentro dos programas, com a versão.
+    pub bibliotecas: Vec<(String, String)>,
     pub arquivos: Vec<Arquivo>,
+}
+
+/// O nome de uma biblioteca do Rust (um crate): letras, números, `-` e `_`.
+pub fn nome_de_biblioteca_valido(nome: &str) -> bool {
+    !nome.is_empty()
+        && nome.len() <= 64
+        && nome
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// A versão de uma biblioteca, como no `Cargo.lock` (`1.0.3`,
+/// `0.2.0-beta.1`).
+pub fn versao_de_biblioteca_valida(versao: &str) -> bool {
+    !versao.is_empty()
+        && versao.len() <= 64
+        && versao
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
+}
+
+/// Lê a tabela `[bibliotecas]`.
+fn ler_bibliotecas(pares: &[(String, Valor)]) -> Result<Vec<(String, String)>, String> {
+    pares
+        .iter()
+        .map(|(nome, valor)| {
+            let versao = valor
+                .texto()
+                .filter(|v| versao_de_biblioteca_valida(v))
+                .ok_or_else(|| format!("versão inválida para a biblioteca {nome}"))?;
+            if !nome_de_biblioteca_valido(nome) {
+                return Err(format!("nome de biblioteca inválido: {nome}"));
+            }
+            Ok((nome.clone(), versao.into()))
+        })
+        .collect()
 }
 
 /// Lê as dependências de uma tabela `nome = "requisito"`.
@@ -97,11 +140,13 @@ impl Manifesto {
                 .and_then(Valor::logico)
                 .unwrap_or(false),
             dependencias: Vec::new(),
+            bibliotecas: Vec::new(),
             arquivos: Vec::new(),
         };
         for bloco in &blocos[1..] {
             match bloco.nome.as_str() {
                 "dependencias" => m.dependencias = ler_dependencias(&bloco.pares)?,
+                "bibliotecas" => m.bibliotecas = ler_bibliotecas(&bloco.pares)?,
                 "arquivos" => {
                     for (caminho, valor) in &bloco.pares {
                         if !crate::caminho_seguro(caminho) {
@@ -166,6 +211,12 @@ impl Manifesto {
         for (nome, req) in &self.dependencias {
             t.push_str(&format!("{} = {}\n", chave(nome), aspas(&req.to_string())));
         }
+        if !self.bibliotecas.is_empty() {
+            t.push_str("\n[bibliotecas]\n");
+            for (nome, versao) in &self.bibliotecas {
+                t.push_str(&format!("{} = {}\n", chave(nome), aspas(versao)));
+            }
+        }
         t.push_str("\n[arquivos]\n");
         for a in &self.arquivos {
             let valor = match &a.conteudo {
@@ -192,6 +243,10 @@ mod testes {
             descricao: "Editor".into(),
             essencial: false,
             dependencias: alloc::vec![("base".into(), Requisito::ler(">=0.1").unwrap())],
+            bibliotecas: alloc::vec![
+                ("rustls".into(), "0.23.31".into()),
+                ("serde_json".into(), "1.0.0-beta.2".into()),
+            ],
             arquivos: alloc::vec![
                 Arquivo {
                     caminho: "bin/editar".into(),

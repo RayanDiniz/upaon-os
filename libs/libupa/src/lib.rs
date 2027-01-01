@@ -20,6 +20,7 @@ extern crate std;
 
 pub mod apps;
 pub mod assinatura;
+pub mod falhas;
 pub mod indice;
 pub mod manifesto;
 pub mod pacote;

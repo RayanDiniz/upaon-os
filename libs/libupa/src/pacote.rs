@@ -134,6 +134,7 @@ mod testes {
             descricao: String::new(),
             essencial: false,
             dependencias: Vec::new(),
+            bibliotecas: Vec::new(),
             arquivos: alloc::vec![
                 Arquivo {
                     caminho: "bin/ola".into(),

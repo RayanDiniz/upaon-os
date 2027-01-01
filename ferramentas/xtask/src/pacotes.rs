@@ -283,6 +283,7 @@ fn montar(receita: &Receita, arq: Arq, programas_compilados: &Path) -> Result<Ve
         descricao: receita.descricao.clone(),
         essencial: receita.essencial,
         dependencias: receita.dependencias.clone(),
+        bibliotecas: Vec::new(),
         arquivos,
     };
     // Uma receita só de dados leva os arquivos da pasta.
@@ -365,6 +366,7 @@ pub fn empacotar_compilados(arq: Arq, compilados: &Path) -> Result<PathBuf, Stri
         compilados,
         &saida.join(arq.to_string()),
         versao,
+        None,
         |_| {},
     )?;
     let disco = repositorio(arq);
@@ -390,26 +392,75 @@ pub fn empacotar_compilados(arq: Arq, compilados: &Path) -> Result<PathBuf, Stri
     let mib = (no_disco_total * 2 / (1024 * 1024) + 4).clamp(8, 128);
     fs::write(&disco, ext2::criar_com(mib, ROTULO, &no_disco)?)
         .map_err(|e| format!("gravando {}: {e}", disco.display()))?;
-    publicar(arq, compilados, &pasta_atualizada(arq), versao + 1, |r| {
-        if r.nome == "ola" {
-            r.versao = VERSAO_ATUALIZADA;
+    let falhas = falhas_de_teste();
+    publicar(
+        arq,
+        compilados,
+        &pasta_atualizada(arq),
+        versao + 1,
+        Some(&falhas),
+        |r| {
+            if r.nome == "ola" {
+                r.versao = VERSAO_ATUALIZADA;
+            }
+        },
+    )?;
+    // A loja ao lado do repositório atualizado, com o ola-loja recompilado
+    // com a biblioteca corrigida (ver `sdk::loja_de_teste`).
+    let corrigida = pasta_da_loja_corrigida().join(arq.to_string());
+    if let Ok(entradas) = fs::read_dir(&corrigida) {
+        let destino = pasta_atualizada(arq).join("loja");
+        fs::create_dir_all(&destino).map_err(|e| format!("criando {}: {e}", destino.display()))?;
+        for e in entradas.filter_map(Result::ok) {
+            fs::copy(e.path(), destino.join(e.file_name()))
+                .map_err(|err| format!("copiando {}: {err}", e.path().display()))?;
         }
-    })?;
-    publicar(arq, compilados, &pasta_quebrada(arq), versao + 2, |r| {
-        if r.nome == "ola" {
-            r.versao = VERSAO_ATUALIZADA;
-        }
-        if r.nome == "nucleo" {
-            r.versao = VERSAO_QUEBRADA;
-            r.quebrado = true;
-        }
-    })?;
+    }
+    publicar(
+        arq,
+        compilados,
+        &pasta_quebrada(arq),
+        versao + 2,
+        Some(&falhas),
+        |r| {
+            if r.nome == "ola" {
+                r.versao = VERSAO_ATUALIZADA;
+            }
+            if r.nome == "nucleo" {
+                r.versao = VERSAO_QUEBRADA;
+                r.quebrado = true;
+            }
+        },
+    )?;
     println!(
         "Pacotes de {arq}: {quantos} pacotes, {} KiB, em {}",
         total.div_ceil(1024),
         saida.join(arq.to_string()).display()
     );
     Ok(disco)
+}
+
+/// A biblioteca que o `ola-loja` do teste usa: a 0.1.0 tem uma falha grave
+/// na lista do repositório atualizado, e a 0.1.1 é a corrigida.
+pub const BIBLIOTECA_DE_TESTE: &str = "biblioteca-de-teste";
+
+/// A lista de falhas conhecidas dos repositórios atualizado e quebrado do
+/// teste (Etapa 15).
+pub fn falhas_de_teste() -> String {
+    libupa::falhas::Falhas {
+        versao: 1,
+        lista: vec![libupa::falhas::Falha {
+            id: "TESTE-2027-0001".into(),
+            biblioteca: BIBLIOTECA_DE_TESTE.into(),
+            titulo: "falha de teste".into(),
+            gravidade: libupa::falhas::Gravidade::Grave,
+            explorada: false,
+            corrigidas: vec![libupa::versao::Requisito::ler(">=0.1.1").expect("requisito")],
+            sem_falha: Vec::new(),
+            alcanca: vec!["rede".into()],
+        }],
+    }
+    .texto()
 }
 
 /// A versão do `ola` no repositório atualizado do teste.
@@ -453,6 +504,7 @@ fn publicar(
     compilados: &Path,
     pasta: &Path,
     versao: u64,
+    falhas: Option<&str>,
     ajustar: impl Fn(&mut Receita),
 ) -> Result<Publicado, String> {
     let c = chaves()?;
@@ -465,6 +517,7 @@ fn publicar(
         &c.publicacao,
         &c.lista,
         &c.lista_sig,
+        falhas,
     )
 }
 
@@ -480,6 +533,13 @@ pub fn publicar_com_chaves(
     chaves: &str,
     chaves_sig: &str,
 ) -> Result<(), String> {
+    // A lista de falhas conhecidas de verdade (`pacotes/falhas.toml`, feita
+    // com `upaon-loja falhas-do-rustsec`), se existe.
+    let caminho = caminhos::raiz().join("pacotes").join("falhas.toml");
+    let falhas = fs::read_to_string(&caminho).ok();
+    if let Some(f) = &falhas {
+        libupa::falhas::Falhas::ler(f).map_err(|e| format!("{}: {e}", caminho.display()))?;
+    }
     montar_repositorio(
         arq,
         compilados,
@@ -489,6 +549,7 @@ pub fn publicar_com_chaves(
         publicacao,
         chaves,
         chaves_sig,
+        falhas.as_deref(),
     )?;
     Ok(())
 }
@@ -503,6 +564,7 @@ fn montar_repositorio(
     publicacao: &[u8; 32],
     chaves: &str,
     chaves_sig: &str,
+    falhas: Option<&str>,
 ) -> Result<Publicado, String> {
     let de_verdade = crate::publicar::publicando();
     if pasta.exists() {
@@ -550,6 +612,13 @@ fn montar_repositorio(
         upa_assinar::assinar(publicacao, indice_texto.as_bytes()).into_bytes(),
     ));
     arquivos.push(("indice.toml".into(), indice_texto.into_bytes()));
+    if let Some(falhas) = falhas {
+        arquivos.push((
+            "falhas.sig".into(),
+            upa_assinar::assinar(publicacao, falhas.as_bytes()).into_bytes(),
+        ));
+        arquivos.push(("falhas.toml".into(), falhas.as_bytes().to_vec()));
+    }
     let mut total = 0;
     for (nome, dados) in &arquivos {
         let caminho = pasta.join(nome);
@@ -562,6 +631,11 @@ fn montar_repositorio(
 /// A pasta da loja do teste (Etapa 15).
 pub fn pasta_da_loja() -> PathBuf {
     caminhos::saida().join("loja")
+}
+
+/// A loja do repositório atualizado do teste, com o app recompilado.
+pub fn pasta_da_loja_corrigida() -> PathBuf {
+    caminhos::saida().join("loja-corrigida")
 }
 
 /// Os nomes dos pacotes do sistema (as receitas): nenhum app da loja pode

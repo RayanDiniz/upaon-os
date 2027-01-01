@@ -350,9 +350,11 @@ pub fn compilar(sdk: &Sdk, app: &Path, arq: Arq, release: bool) -> Result<PathBu
         .args(["build", "--target", arq.alvo()])
         .env("CARGO_ENCODED_RUSTFLAGS", opcoes_do_compilador(sdk, arq)?)
         .env_remove("RUSTFLAGS")
-        // O rustup escolhe o Rust pelo rust-toolchain.toml do app, não pelo
-        // de quem chamou o upaon-sdk.
-        .env_remove("RUSTUP_TOOLCHAIN")
+        // O Rust das bibliotecas do SDK (o mesmo do rust-toolchain.toml do
+        // app, conferido acima), também nas dependências do app: o cargo
+        // roda o rustc delas em outras pastas, onde o rustup escolheria
+        // outro Rust.
+        .env("RUSTUP_TOOLCHAIN", &sdk.rust)
         .env_remove("RUSTC");
     if release {
         cmd.arg("--release");
@@ -386,7 +388,8 @@ pub fn empacotar(sdk: &Sdk, app: &Path, arq: Arq) -> Result<PathBuf, String> {
     let chave = Chave::do_desenvolvedor()?;
     let programa = compilar(sdk, app, arq, true)?;
     let bytes = fs::read(&programa).map_err(|e| format!("lendo {}: {e}", programa.display()))?;
-    let upa = montar(&dados, arq, bytes)?;
+    let bibliotecas = bibliotecas_do_app(sdk, app, &dados.nome)?;
+    let upa = montar(&dados, arq, bytes, bibliotecas)?;
     let pasta = app.join("target").join("upaon");
     fs::create_dir_all(&pasta).map_err(|e| format!("criando {}: {e}", pasta.display()))?;
     let arquivo = format!("{}-{}-{}.upa", dados.nome, dados.versao, arq.nome());
@@ -518,8 +521,73 @@ pub fn repositorio_assinado(
     ])
 }
 
-/// O `.upa` do app: o programa em `bin/` e a entrada do Início.
-pub fn montar(app: &App, arq: Arq, programa: Vec<u8>) -> Result<Vec<u8>, String> {
+/// As bibliotecas compiladas dentro do app, com a versão (Etapa 15, seção
+/// 4.7 do plano): as do `Cargo.lock` do app (menos o próprio app) e as do
+/// SDK (`libupaon` e `libtela`, com a versão do SDK). Vão para o
+/// `MANIFESTO.toml`, e o `upa` as cruza com a lista de falhas conhecidas.
+pub fn bibliotecas_do_app(
+    sdk: &Sdk,
+    app: &Path,
+    nome: &str,
+) -> Result<Vec<(String, String)>, String> {
+    let lock = app.join("Cargo.lock");
+    let texto = match fs::read_to_string(&lock) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("lendo {}: {e}", lock.display())),
+    };
+    let mut lista = bibliotecas_do_cargo_lock(&texto, nome);
+    for sua in ["libupaon", "libtela"] {
+        if !lista.iter().any(|(n, _)| n == sua) {
+            lista.push((sua.into(), sdk.versao.clone()));
+        }
+    }
+    lista.sort();
+    Ok(lista)
+}
+
+/// Os pacotes de um `Cargo.lock` (nome e versão), menos o do app.
+pub fn bibliotecas_do_cargo_lock(texto: &str, app: &str) -> Vec<(String, String)> {
+    let mut lista: Vec<(String, String)> = Vec::new();
+    let mut atual: (Option<String>, Option<String>) = (None, None);
+    let mut guardar = |atual: &mut (Option<String>, Option<String>)| {
+        if let (Some(nome), Some(versao)) = (atual.0.take(), atual.1.take())
+            && nome != app
+            && libupa::manifesto::nome_de_biblioteca_valido(&nome)
+            && libupa::manifesto::versao_de_biblioteca_valida(&versao)
+            && !lista.contains(&(nome.clone(), versao.clone()))
+        {
+            lista.push((nome, versao));
+        }
+    };
+    for linha in texto.lines() {
+        let linha = linha.trim();
+        if linha == "[[package]]" {
+            guardar(&mut atual);
+            continue;
+        }
+        let Some((chave, valor)) = linha.split_once('=') else {
+            continue;
+        };
+        let valor = valor.trim().trim_matches('"').to_string();
+        match chave.trim() {
+            "name" => atual.0 = Some(valor),
+            "version" => atual.1 = Some(valor),
+            _ => {}
+        }
+    }
+    guardar(&mut atual);
+    lista
+}
+
+/// O `.upa` do app: o programa em `bin/`, a entrada do Início e, no
+/// manifesto, as bibliotecas compiladas dentro.
+pub fn montar(
+    app: &App,
+    arq: Arq,
+    programa: Vec<u8>,
+    bibliotecas: Vec<(String, String)>,
+) -> Result<Vec<u8>, String> {
     let bin = format!("bin/{}", app.nome);
     let inicio = format!("dados/apps/{}.toml", app.nome);
     let dados = |caminho: &str, modo| Arquivo {
@@ -536,6 +604,7 @@ pub fn montar(app: &App, arq: Arq, programa: Vec<u8>) -> Result<Vec<u8>, String>
         descricao: app.descricao.clone(),
         essencial: false,
         dependencias: Vec::new(),
+        bibliotecas,
         // O programa leva a marca de app de fora (`APP`, 0o2000): o Upaon
         // só o deixa usar o que a pessoa deu.
         arquivos: vec![dados(&bin, 0o2755), dados(&inicio, 0o644)],
@@ -579,9 +648,11 @@ mod testes {
     #[test]
     fn o_pacote_tem_o_programa_e_a_entrada_do_inicio() {
         let app = App::ler(UPAON).unwrap();
-        let upa = montar(&app, Arq::X86_64, b"\x7fELF".to_vec()).unwrap();
+        let bibliotecas = vec![("libtela".to_string(), "0.15.0".to_string())];
+        let upa = montar(&app, Arq::X86_64, b"\x7fELF".to_vec(), bibliotecas.clone()).unwrap();
         let pacote = libupa::pacote::abrir(&upa).unwrap();
         assert_eq!(pacote.manifesto.nome, "meu-app");
+        assert_eq!(pacote.manifesto.bibliotecas, bibliotecas);
         assert_eq!(pacote.manifesto.arquitetura, "x86_64");
         let inicio = app.entrada_do_inicio();
         assert!(inicio.contains("nome = \"Meu App\"") && inicio.contains("programa = \"meu-app\""));
@@ -614,7 +685,7 @@ mod testes {
             semente: [7; 32],
             caminho: PathBuf::new(),
         };
-        let upa = montar(&app, Arq::Aarch64, b"\x7fELF".to_vec()).unwrap();
+        let upa = montar(&app, Arq::Aarch64, b"\x7fELF".to_vec(), Vec::new()).unwrap();
         let arquivos =
             repositorio_assinado(&app, Arq::Aarch64, &chave, "meu-app.upa", upa).unwrap();
         let texto = |nome: &str| {
@@ -634,6 +705,18 @@ mod testes {
         assert_eq!(indice.arquitetura, "aarch64");
         // Outra chave não confere.
         assert!(conferir(&[8; 32]).is_err());
+    }
+
+    #[test]
+    fn as_bibliotecas_do_cargo_lock() {
+        let lock = "version = 4\n\n[[package]]\nname = \"meu-app\"\nversion = \"0.1.0\"\ndependencies = [\n \"exemplo\",\n]\n\n[[package]]\nname = \"exemplo\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n\n[[package]]\nname = \"serde_json\"\nversion = \"1.0.1-beta.1\"\n";
+        assert_eq!(
+            bibliotecas_do_cargo_lock(lock, "meu-app"),
+            [
+                ("exemplo".to_string(), "0.1.0".to_string()),
+                ("serde_json".to_string(), "1.0.1-beta.1".to_string())
+            ]
+        );
     }
 
     #[test]

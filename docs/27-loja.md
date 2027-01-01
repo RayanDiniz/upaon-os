@@ -91,10 +91,12 @@ passa, nada entra, e o erro diz o motivo.
   dependência.
 - **Entrada do Início:** abre o próprio programa e só pede permissões que o
   Upaon conhece (hoje, `rede`).
+- **Bibliotecas:** as do manifesto (seção 26.4) contra a lista de falhas
+  conhecidas da loja (`falhas.toml`, a mesma do repositório do sistema,
+  seção 4.7). Uma falha grave ou crítica recusa o app, com o nome da
+  biblioteca, a versão e a falha; a correção é recompilar com a versão
+  corrigida. Uma falha leve passa.
 - **Versão:** maior que a publicada.
-
-As falhas conhecidas nas bibliotecas dos apps (seção 4.7) entram na
-curadoria na parte seguinte da Etapa 15.
 
 ## 27.4 No aparelho: `upa loja` e o app Loja
 
@@ -125,3 +127,9 @@ Na partida 2p, no celular, a Loja abre pela tela inicial e mostra o
 `ola-loja` ainda não instalado. Um toque em Instalar roda o `upa`
 (`upa: loja: instalei ola-loja`), a Loja mostra o app instalado, e ele
 aparece na tela inicial, abre e responde ao toque.
+
+O `ola-loja` usa a `biblioteca-de-teste` 0.1.0. Uma segunda loja
+(`target/upaon/loja-corrigida/`) já tem a lista de falhas que marca essa
+versão como grave: a curadoria recusa o `ola-loja` 0.1.0 e aceita o 0.2.0,
+recompilado com a 0.1.1. Essa loja vai ao lado do repositório atualizado
+da partida 3 (seção 4.7).
