@@ -39,7 +39,7 @@ O `vitral` escreve no registro o tema e as cores principais (`vitral: tema escur
 
 O app Configurações (`configuracoes`) fica no menu Início e na busca ("configurações", "ajustes", "settings"). Por enquanto tem três seções:
 
-- **Aparência:** o tema claro ou o escuro, com uma miniatura da área de trabalho em cada um, e o tamanho da interface (a escala, de 100% a 200%).
+- **Aparência:** o tema claro ou o escuro, com uma miniatura da área de trabalho em cada um, e o tamanho da interface (a escala, de 100% a 200%), e a área de trabalho: Ilhas e Trilho ou o modo clássico, e no clássico a barra ou a dock ([documento 21](21-ilhas-e-trilho.md#o-modo-clássico)).
 - **Acessibilidade:** o "Reduzir movimento", que troca as animações das janelas por cortes diretos, guardado em `/config/vitral/acessibilidade.toml`.
 - **Sobre:** as fontes do sistema e as licenças delas.
 
