@@ -18,6 +18,7 @@
 //! O SDK é a pasta onde está o `bin/upaon-sdk`, ou a da variável
 //! `UPAON_SDK`.
 
+mod emulador;
 mod sdk;
 
 use std::path::{Path, PathBuf};
@@ -38,6 +39,12 @@ Comandos:
   empacotar [--arq aarch64|x86_64]
               Compila em modo release e gera os pacotes .upa em
               target/upaon/, prontos para o upa instalar.
+  emular [--edicao desktop|movel] [--arq aarch64|x86_64] [--novo]
+              Empacota e liga o Upaon no QEMU com o app instalado (o modo
+              desenvolvedor vem ligado). Padrão: celular, x86_64. --novo
+              começa com o disco de dados vazio.
+  chave       Mostra a chave do desenvolvedor, que assina os pacotes (para o
+              elevar upa desenvolvedor confiar num aparelho de verdade).
   versao      Mostra a versão do SDK e a do Rust que ele pede.
   ajuda       Mostra esta mensagem.
 ";
@@ -59,6 +66,10 @@ struct Opcoes {
     arq: Option<Arq>,
     release: bool,
     titulo: Option<String>,
+    edicao: Option<emulador::Edicao>,
+    novo: bool,
+    serial: Option<String>,
+    porta: Option<u16>,
     livres: Vec<String>,
 }
 
@@ -82,6 +93,27 @@ fn ler_opcoes(args: &[String]) -> Result<Opcoes, String> {
             }
             "--titulo" => {
                 o.titulo = Some(valor(i)?);
+                i += 1;
+            }
+            "--edicao" => {
+                let nome = valor(i)?;
+                o.edicao = Some(emulador::Edicao::de_nome(&nome).ok_or(format!(
+                    "edição desconhecida: {nome} (use desktop ou movel)"
+                ))?);
+                i += 1;
+            }
+            "--novo" => o.novo = true,
+            "--serial" => {
+                o.serial = Some(valor(i)?);
+                i += 1;
+            }
+            "--porta" => {
+                let texto = valor(i)?;
+                o.porta = Some(
+                    texto
+                        .parse()
+                        .map_err(|_| format!("porta inválida: {texto}"))?,
+                );
                 i += 1;
             }
             outro if outro.starts_with("--") => return Err(format!("opção desconhecida: {outro}")),
@@ -127,6 +159,33 @@ fn executar(args: &[String]) -> Result<(), String> {
                 let upa = sdk::empacotar(&sdk, app, arq)?;
                 println!("Pacote pronto: {}", upa.display());
             }
+            Ok(())
+        }
+        Some("emular") => {
+            let sdk = Sdk::achar()?;
+            let opcoes = emulador::Opcoes {
+                edicao: o.edicao.unwrap_or(emulador::Edicao::Movel),
+                arq: o.arq.unwrap_or(Arq::X86_64),
+                novo: o.novo,
+                serial: o.serial.map(PathBuf::from),
+                porta: o.porta.unwrap_or(5555),
+            };
+            emulador::emular(&sdk, Path::new("."), &opcoes)
+        }
+        Some("chave") => {
+            let chave = sdk::Chave::do_desenvolvedor()?;
+            println!("Chave do desenvolvedor \"{}\":", chave.nome);
+            println!("  {}", chave.publica_hex());
+            println!(
+                "Guardada em {} (não compartilhe esse arquivo).",
+                chave.caminho.display()
+            );
+            println!("Para um aparelho aceitar os seus apps de teste:");
+            println!(
+                "  elevar upa desenvolvedor confiar {} {}",
+                chave.nome,
+                chave.publica_hex()
+            );
             Ok(())
         }
         Some("versao") | Some("--versao") | Some("-V") => {

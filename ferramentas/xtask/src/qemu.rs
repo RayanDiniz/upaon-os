@@ -224,6 +224,17 @@ fn comando(
             ))
             .args(["-device", "virtio-blk-pci,drive=pacotes"]);
     }
+    // O disco do desenvolvedor (Etapa 15), com o app que o teste criou com
+    // o SDK, como o emulador do SDK liga.
+    let desenvolvedor = crate::sdk::disco_do_desenvolvedor();
+    if desenvolvedor.exists() {
+        cmd.arg("-drive")
+            .arg(format!(
+                "if=none,id=dev,format=raw,readonly=on,file={}",
+                desenvolvedor.display()
+            ))
+            .args(["-device", "virtio-blk-pci,drive=dev"]);
+    }
     cmd
         // Só a placa virtio: sem as placas que a máquina põe sozinha, e sem
         // a ROM de boot pela rede (o boot é pelo disco).
@@ -1316,10 +1327,14 @@ fn testar_configuracoes(
         if cores.escuro != escuro {
             return Err(format!("as Configurações não trocaram para o tema {opcao}"));
         }
-        std::thread::sleep(Duration::from_millis(500));
-        qmp.captura(&caminhos::saida().join("captura.ppm"))?
-            .confere(4, altura as usize - 2, cores.barra)
-            .map_err(|e| format!("a barra não ficou com o tema {opcao}: {e}"))?;
+        qmp.esperar_cor(
+            &caminhos::saida().join("captura.ppm"),
+            4,
+            altura as usize - 2,
+            cores.barra,
+            Duration::from_secs(5),
+        )
+        .map_err(|e| format!("a barra não ficou com o tema {opcao}: {e}"))?;
     }
     // A escala de 150%: a barra fica mais alta, a janela desce (a barra de
     // título cresce) e os apps refazem as medidas; depois volta a 100%.
@@ -1487,10 +1502,13 @@ fn testar_configuracoes(
             c.largura, c.altura, tela_atual.0, tela_atual.1
         ));
     }
-    c.confere(
+    qmp.esperar_cor_da_saida(
+        &caminhos::saida().join("captura.ppm"),
+        Some(1),
         (nx - tela_atual.0 + 300) as usize,
         (ny - 15) as usize,
         0xe6e9ed,
+        Duration::from_secs(5),
     )?;
     let _ = (nl, na);
     qmp.atalho(&["meta_l", "shift", "left"])?;
@@ -1519,12 +1537,13 @@ fn testar_configuracoes(
             "a calculadora devia estar no monitor 2, e está em {cx},{cy}"
         ));
     }
-    std::thread::sleep(Duration::from_millis(800));
-    let c = qmp.captura_da_saida(&caminhos::saida().join("captura.ppm"), 1)?;
-    c.confere(
+    qmp.esperar_cor_da_saida(
+        &caminhos::saida().join("captura.ppm"),
+        Some(1),
         (cx - tela_atual.0 + 200) as usize,
         (cy - 15) as usize,
         0xe6e9ed,
+        Duration::from_secs(5),
     )?;
     qmp.atalho(&["meta_l", "shift", "left"])?;
     sessao.esperar_do_vitral("a calculadora de volta no monitor 1", limite, |l| {
@@ -1808,10 +1827,14 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
         if cores.escuro != apps_escuro {
             return Err(format!("\"{achado}\" não trocou o tema"));
         }
-        std::thread::sleep(Duration::from_millis(500));
-        captura(&mut qmp)?
-            .confere(4, altura as usize - 2, cores.barra)
-            .map_err(|e| format!("a barra não ficou com o tema {nome}: {e}"))?;
+        qmp.esperar_cor(
+            &caminhos::saida().join("captura.ppm"),
+            4,
+            altura as usize - 2,
+            cores.barra,
+            Duration::from_secs(5),
+        )
+        .map_err(|e| format!("a barra não ficou com o tema {nome}: {e}"))?;
     }
     std::thread::sleep(Duration::from_millis(500));
     qmp.digitar("diz ola-do-terminal")?;
@@ -1877,10 +1900,27 @@ fn preparar_edicao_movel(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar_linha("a Edição Móvel ligada no disco", limite, |l| {
         l.trim() == "edicao = movel"
     })?;
-    // O app feito com o SDK (Etapa 15), que está no repositório local do
-    // teste: a partida 2p o abre pela tela inicial.
-    elevar(sessao, &format!("upa instalar {APP_DO_SDK} --sim"), false)?;
-    sessao.esperar("Pronto: geração 4 em uso.", Duration::from_secs(120))?;
+    // Etapa 15: o modo desenvolvedor, ligado e com a chave do app que o
+    // teste criou com o SDK. Na partida 2p, o farol instala o app do disco
+    // do desenvolvedor, e a tela inicial o abre.
+    sessao.comando("upa desenvolvedor ligar")?;
+    sessao.esperar("upa: só a raiz muda o sistema", limite)?;
+    elevar(sessao, "upa desenvolvedor ligar", false)?;
+    sessao.esperar("Modo desenvolvedor ligado.", limite)?;
+    let (nome, chave) = crate::sdk::chave_do_teste()?;
+    elevar(
+        sessao,
+        &format!("upa desenvolvedor confiar {nome} {chave}"),
+        false,
+    )?;
+    sessao.esperar(
+        &format!("Passei a aceitar os apps da chave {nome}."),
+        limite,
+    )?;
+    sessao.comando("upa desenvolvedor")?;
+    sessao.esperar_linha("a chave confiável", limite, |l| {
+        l.trim_start().starts_with(&nome) && l.contains(&chave)
+    })?;
     Ok(())
 }
 
@@ -1895,6 +1935,12 @@ pub const APP_DO_SDK: &str = "ola-sdk";
 fn testar_movel(sessao: &mut Sessao) -> Result<(), String> {
     let limite = Duration::from_secs(30);
     sessao.esperar_inicio()?;
+    // O farol instala o app do disco do desenvolvedor antes da área de
+    // trabalho abrir.
+    sessao.esperar(
+        &format!("upa: modo desenvolvedor: instalei {APP_DO_SDK}"),
+        Duration::from_secs(120),
+    )?;
     let mut qmp = sessao.qmp()?;
     let (largura, altura) = entrar_na_area_de_trabalho(sessao, &mut qmp, limite)?;
     if (largura, altura) != (720, 1440) {
@@ -2035,6 +2081,30 @@ fn testar_movel(sessao: &mut Sessao) -> Result<(), String> {
         linha,
         origem: (0, 56),
     };
+    // Etapa 15: a seção Desenvolvedor mostra o modo ligado (pelo shell, na
+    // partida 2b); o interruptor desliga e liga de novo.
+    let (x, y) = config.lugar("desenvolvedor")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    let linha = sessao.esperar_linha("a seção Desenvolvedor", limite, |l| {
+        l.starts_with("configuracoes: tela desenvolvedor (desenvolvedor ligado);")
+    })?;
+    let dev = TelaDoInstalador {
+        linha,
+        origem: (0, 56),
+    };
+    let (x, y) = dev.lugar("desenvolvedor-chave")?;
+    for estado in ["desligado", "ligado"] {
+        qmp.tocar_com_dedo(x, y, largura, altura)?;
+        sessao.esperar_linha("o interruptor do modo desenvolvedor", limite, |l| {
+            l.starts_with(&format!(
+                "configuracoes: tela desenvolvedor (desenvolvedor {estado});"
+            ))
+        })?;
+        sessao.esperar_do_vitral("o modo desenvolvedor guardado", limite, |l| {
+            l == format!("vitral: modo desenvolvedor {estado}")
+        })?;
+        std::thread::sleep(Duration::from_millis(300));
+    }
     let (x, y) = config.lugar("tela")?;
     qmp.tocar_com_dedo(x, y, largura, altura)?;
     let linha = sessao.esperar_linha("a seção Tela no celular", limite, |l| {
@@ -2094,7 +2164,12 @@ fn testar_movel(sessao: &mut Sessao) -> Result<(), String> {
     elevar(sessao, "apaga /config/edicao.toml", true)?;
     std::thread::sleep(Duration::from_millis(500));
     sessao.comando("apaga /usuarios/upaon/edicao.toml")?;
-    std::thread::sleep(Duration::from_millis(500));
+    // Só depois de o shell responder a um comando seguinte os dois acima
+    // terminaram (numa máquina lenta, o QEMU fechava antes).
+    sessao.comando("diz movel-desligado")?;
+    sessao.esperar_linha("o shell depois de apagar a Edição Móvel", limite, |l| {
+        l.trim() == "movel-desligado"
+    })?;
     Ok(())
 }
 
@@ -2676,8 +2751,13 @@ fn testar_pacotes(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar_linha("a geração 2 ainda em uso", limite, |l| {
         l.starts_with("*   2  ") && l.contains("+ola")
     })?;
+    // O SHA-256 de todos os arquivos da geração, no processador do QEMU
+    // sem aceleração, passa de um minuto.
     sessao.comando("upa verificar")?;
-    sessao.esperar("Tudo certo: os arquivos da geração 2", limite)?;
+    sessao.esperar(
+        "Tudo certo: os arquivos da geração 2",
+        Duration::from_secs(180),
+    )?;
     Ok(())
 }
 
@@ -2877,7 +2957,7 @@ fn testar_atualizar(sessao: &mut Sessao, arq: Arq, limite: Duration) -> Result<(
     elevar(sessao, "upa atualizar --sim", false)?;
     let nova = crate::pacotes::VERSAO_ATUALIZADA;
     sessao.esperar(&format!("ola 0.1.0 → {nova}"), limite)?;
-    sessao.esperar("Pronto: geração 5 em uso.", Duration::from_secs(120))?;
+    sessao.esperar("Pronto: geração 5 em uso.", Duration::from_secs(300))?;
     sessao.comando("upa lista")?;
     sessao.esperar_linha("o ola atualizado", limite, |l| {
         l.trim_start().starts_with("ola ") && l.contains(&nova.to_string())
@@ -2899,7 +2979,7 @@ fn testar_atualizar(sessao: &mut Sessao, arq: Arq, limite: Duration) -> Result<(
     elevar(sessao, "upa atualizar --sim", false)?;
     let quebrada = crate::pacotes::VERSAO_QUEBRADA;
     sessao.esperar(&format!("nucleo 0.1.0 → {quebrada}"), limite)?;
-    sessao.esperar("Pronto: geração 6 em uso.", Duration::from_secs(120))?;
+    sessao.esperar("Pronto: geração 6 em uso.", Duration::from_secs(300))?;
     drop(quebrado);
     // De volta ao repositório local, para as próximas partidas.
     elevar(sessao, "upa repositorio /repositorio/{arquitetura}", false)?;

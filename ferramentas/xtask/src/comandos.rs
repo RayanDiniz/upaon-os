@@ -41,7 +41,7 @@ pub fn testar(arqs: &[Arq]) -> Result<(), String> {
         "upaon-sdk",
     ]))?;
     // O SDK e um app feito com ele, que o repositório local publica.
-    let sdk = crate::sdk::gerar()?;
+    let sdk = crate::sdk::gerar(false)?;
     crate::sdk::app_de_exemplo(&sdk)?;
     // O ponte de verdade, que a partida da rede usa para abrir o shell.
     executar(cargo().args(["build", "--quiet", "--package", "ponte"]))?;

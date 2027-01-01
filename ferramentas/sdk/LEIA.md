@@ -27,6 +27,31 @@ O `novo` cria a pasta com um app que abre uma janela com um botão. O
 `target/upaon/meu-app-0.1.0-x86_64.upa`, com o programa e a entrada do app
 no Início (e na tela inicial do celular).
 
+## O emulador
+
+```sh
+upaon-sdk emular                    # o celular
+upaon-sdk emular --edicao desktop   # o Desktop
+```
+
+O emulador é o QEMU, que você instala à parte (o `upaon-sdk` diz como, se
+não achar). Ele liga o Upaon com o modo desenvolvedor ligado e o seu app
+instalado: o app aparece na tela inicial do celular ou no Início do
+Desktop. Entre com o usuário `upaon` e a senha `upaon`.
+
+## Testar num aparelho de verdade
+
+Ligue o modo desenvolvedor nas Configurações do aparelho, na seção
+Desenvolvedor, e confie na sua chave, que o `upaon-sdk chave` mostra:
+
+```sh
+elevar upa desenvolvedor confiar <nome> <chave>
+elevar upa desenvolvedor instalar <pasta com o repositorio/<arquitetura>>
+```
+
+O `empacotar` monta esse repositório em `target/upaon/repositorio/`, assinado
+pela sua chave (`~/.upaon-sdk/desenvolvedor.chave`; guarde e não compartilhe).
+
 ## O `upaon.toml`
 
 ```toml

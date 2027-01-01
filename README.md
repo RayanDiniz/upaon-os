@@ -95,7 +95,7 @@ O número sai na abertura do sistema e do gerenciador de boot. Cada versão ganh
 23. [Drivers para PCs de verdade](docs/23-drivers-para-pcs.md): os drivers, por prioridade, que fazem o Upaon funcionar na maioria dos PCs e notebooks, com a documentação, os firmwares e as licenças.
 24. [Temas, escala, resolução, monitores e o app Configurações](docs/24-temas.md): as cores dos dois temas, a escala da interface de 100% a 200%, a troca de resolução, os vários monitores, como os apps trocam na hora, a transparência simples da barra e dos menus e o app Configurações.
 25. [A Edição Móvel](docs/25-edicao-movel.md): o Upaon do celular, com a barra de status, a tela inicial, um app por vez e o teclado na tela, e o plano do PinePhone.
-26. [O SDK](docs/26-sdk.md): o kit para criar apps do Upaon fora do repositório, com as bibliotecas compiladas, o modelo de app, o `upaon.toml` e os pacotes `.upa`.
+26. [O SDK](docs/26-sdk.md): o kit para criar apps do Upaon fora do repositório, com as bibliotecas compiladas, o modelo de app, o `upaon.toml`, os pacotes `.upa` assinados pelo desenvolvedor, o modo desenvolvedor e o emulador do celular e do Desktop.
 
 ## Como compilar e rodar
 

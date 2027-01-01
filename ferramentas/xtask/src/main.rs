@@ -4,7 +4,7 @@ mod arq;
 mod caminhos;
 mod certificados;
 mod comandos;
-mod ext2;
+use upaon_ext2 as ext2;
 mod fat;
 mod imagem;
 mod limine;
@@ -36,8 +36,9 @@ Comandos:
               (target/upaon/repositorio-<arq>.img); o compilar já faz isso
   disco-novo  Apaga o disco de dados do rodar (target/upaon/dados-<arq>.img)
               e cria outro, vazio (o Upaon instala o sistema de novo)
-  sdk         Monta o SDK do Upaon em target/upaon/sdk/ (o upaon-sdk e as
-              bibliotecas compiladas), para criar apps fora do repositório
+  sdk         Monta o SDK do Upaon em target/upaon/sdk/ (o upaon-sdk, as
+              bibliotecas compiladas e as imagens do emulador), para criar
+              apps fora do repositório
   publicar    Monta o repositório de verdade e as imagens de teste em
               target/upaon/publicado/, com as chaves de pacotes/chaves/ e a
               variável UPAON_CHAVE_PUBLICACAO (o GitHub Actions faz isso)
@@ -108,7 +109,7 @@ fn executar(args: &[String]) -> Result<(), String> {
             }
             Ok(())
         }
-        Some("sdk") => sdk::gerar().map(|_| ()),
+        Some("sdk") => sdk::gerar(true).map(|_| ()),
         Some("verificar") => comandos::verificar(),
         Some("publicar") => publicar::publicar(),
         Some("ajuda") | Some("--ajuda") | Some("-h") | Some("--help") | None => {

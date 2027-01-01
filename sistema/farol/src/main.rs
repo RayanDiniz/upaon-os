@@ -106,6 +106,7 @@ fn vigiar() -> ! {
         sistema::seguir_o_boot();
         sistema::ligar_geracao();
         sistema::confirmar_boot();
+        sistema::apps_do_desenvolvedor();
     }
     configurar_rede();
     let mut vigiados: Vec<Vigiado> = config::ler_todos(PASTA_CONFIG, |aviso| anotar(&aviso))
@@ -146,8 +147,16 @@ fn modo_da_imagem() -> Option<String> {
 /// o sistema continua, com a pasta na memória.
 fn montar_discos() {
     for (rotulo, pasta) in config::ler_montagens(ARQUIVO_MONTAGENS, |aviso| anotar(&aviso)) {
+        // A pasta do disco do desenvolvedor não vem no initrd.
+        if rotulo == "upaon-dev" && arquivos::info(&pasta).is_err() {
+            let _ = arquivos::criar_pasta(&pasta);
+        }
         match arquivos::montar(&format!("rotulo={rotulo}"), &pasta) {
             Ok(()) => anotar(&format!("disco {rotulo} montado em {pasta}")),
+            // O disco do desenvolvedor só existe no emulador do SDK.
+            Err(e) if rotulo == "upaon-dev" => {
+                anotar(&format!("disco {rotulo} não montou em {pasta}: {e}"))
+            }
             Err(e) => {
                 anotar(&format!("disco {rotulo} não montou em {pasta}: {e}"));
                 eimprimirln!(

@@ -1,0 +1,6 @@
+[package]
+name = "upaon-ext2"
+description = "Monta imagens de disco ext2 para o Upaon (o disco de dados, o repositório local e o disco do desenvolvedor)"
+version.workspace = true
+edition.workspace = true
+publish = false

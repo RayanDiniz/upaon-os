@@ -11,6 +11,9 @@ upaon-sdk-0.12.0/
 ├── sdk.toml                 a versão do SDK e a do Rust
 ├── LEIA.md                  o guia rápido para quem baixa o kit
 ├── bin/upaon-sdk
+├── imagens/
+│   ├── aarch64/             a imagem do Upaon (upaon.iso) e o repositório do
+│   └── x86_64/              sistema (repositorio.img), para o emulador
 └── bibliotecas/
     ├── aarch64/             as bibliotecas compiladas (.rlib) e o
     └── x86_64/              roteiro do ligador dos programas (programa.ld)
@@ -98,26 +101,100 @@ lê, além do `/config/vitral/apps.toml`, cada arquivo de
 do Desktop e na tela inicial do celular, e some quando é removido, sem o
 `upa` mexer no catálogo.
 
-## 26.5 O que falta
+## 26.5 A chave do desenvolvedor
 
-Nesta parte, o pacote do SDK ainda não é assinado pelo desenvolvedor, e o
-Upaon só instala do repositório dele mesmo. O teste publica o app de
-exemplo no repositório local do QEMU, assinado com as chaves de
-desenvolvimento do sistema. As próximas partes da Etapa 15 trazem:
+O `empacotar` também monta um repositório pequeno em
+`target/upaon/repositorio/<arq>/`, no formato do repositório do sistema
+([seção 4.4](04-pacotes.md#44-assinatura-e-confiança)): o `.upa`, o
+`indice.toml` e a lista de chaves, assinados pela chave do desenvolvedor.
+A chave fica em `~/.upaon-sdk/desenvolvedor.chave`, criada na primeira vez
+(ou no arquivo da variável `UPAON_SDK_CHAVE`), e o nome que vai junto é o
+do usuário do computador (ou o da variável `UPAON_SDK_NOME`). O
+`upaon-sdk chave` mostra a chave pública.
 
-- os emuladores das edições, que ligam o Upaon no QEMU com o app instalado
-  (o Desktop e o celular primeiro);
+## 26.6 O modo desenvolvedor
+
+O Rayan decidiu em 31/12/2026: um app de teste entra no Upaon pelo modo
+desenvolvedor, que vem desligado. Ligado, o Upaon aceita apps assinados
+pelas chaves de desenvolvedor em que ele confia, no emulador e num aparelho
+de verdade. A loja vem depois.
+
+- **Ligar:** em Configurações, na seção Desenvolvedor, ou com
+  `elevar upa desenvolvedor ligar`. Só o app Configurações do sistema pode
+  pedir ao `vitral` para ligar; o `vitral` grava a linha `ligado` de
+  `/config/desenvolvedor.toml`.
+- **Confiar numa chave:** `elevar upa desenvolvedor confiar <nome> <chave>`,
+  com a chave que o `upaon-sdk chave` mostra. O `upa desenvolvedor
+  instalar <pasta>` também pergunta, mostrando a chave, se ela ainda não é
+  confiável.
+- **Instalar:** `elevar upa desenvolvedor instalar <pasta>` confere a
+  assinatura e instala os apps numa geração nova, como qualquer pacote (e
+  o `upa voltar` desfaz). No boot, se o disco do desenvolvedor
+  (`upaon-dev`) estiver ligado e o modo, ligado, o `farol` faz o mesmo
+  sozinho, antes da área de trabalho abrir.
+
+Um app de desenvolvedor tem limites que um pacote do sistema não tem: só
+traz `bin/<nome>`, `dados/apps/<nome>.toml` e arquivos em `dados/<nome>/`,
+sem ligações e sem a marca de rodar como dono; não tem dependências, não é
+essencial e não pode ter o nome de um pacote do sistema. Assim, ele não
+troca um programa do sistema, nem com o modo ligado.
+
+```toml
+# /config/desenvolvedor.toml
+ligado = true
+
+[[chave]]
+nome = "maria"
+publica = "3b6a27bc..."
+```
+
+## 26.7 O emulador
+
+```sh
+upaon-sdk emular                       # o celular, em x86_64
+upaon-sdk emular --edicao desktop      # o Desktop
+upaon-sdk emular --arq aarch64         # o ARM (mais lento num PC)
+upaon-sdk emular --novo                # começa com o disco de dados vazio
+```
+
+O emulador é o QEMU (instalado à parte), com a imagem do Upaon e o
+repositório do sistema que o SDK traz em `imagens/<arq>/`. Ele empacota o
+app e junta dois discos, na pasta `target/upaon/emulador/<edição>-<arq>/`
+do app: o de dados, criado na primeira vez com o modo desenvolvedor ligado,
+a chave do desenvolvedor confiável e, no celular, a Edição Móvel; e o do
+desenvolvedor (`upaon-dev`), refeito a cada vez com o repositório do app. No
+boot, o `farol` instala o app, e ele aparece no Início do Desktop ou na tela
+inicial do celular. A conta é a da imagem de desenvolvimento: `upaon`, senha
+`upaon`.
+
+O celular tem a tela em pé do PinePhone (720x1440) e o toque de vários
+dedos; o Desktop, 1280x800 e o tablet do QEMU como mouse. A porta 5555 do
+computador leva ao `cais` do Upaon, para o `ponte shell`. O tablet, a TV e
+o relógio entram no emulador quando as edições existirem (Etapas 14, 16 e
+17).
+
+## 26.8 O que falta
+
+As próximas partes da Etapa 15 trazem:
+
 - o manifesto de permissões e o pedido de permissão na tela;
-- a loja, com os apps de outros desenvolvedores e as chaves deles;
+- a loja, com os apps de outros desenvolvedores;
 - a documentação das funções da `libtela` e da `libupaon` no kit;
+- o `ponte instalar`, para mandar um app ao aparelho pela rede;
 - as falhas nas bibliotecas dos apps ([seção 4.7](04-pacotes.md#47-falhas-de-segurança-nas-bibliotecas-dos-apps)).
 
-## 26.6 O teste
+## 26.9 O teste
 
-O `cargo xtask testar` monta o SDK, cria o `ola-sdk` com o `upaon-sdk novo`
-numa pasta fora do repositório (como um desenvolvedor faria) e empacota.
-Os `.upa` vão para `target/upaon/externos/<arq>/`, e o repositório local do
-teste publica esses pacotes junto com os do sistema. Antes da partida 2p, o
-shell instala o `ola-sdk` (`upa instalar ola-sdk`); na partida 2p, o app
-aparece na tela inicial do celular, abre na tela toda, responde ao toque
-no botão (`ola-sdk: toques = 1`) e fecha.
+O `cargo xtask testar` monta o SDK (sem as imagens), cria o `ola-sdk` com o
+`upaon-sdk novo` numa pasta fora do repositório, como um desenvolvedor faria,
+e empacota com uma chave de desenvolvedor do teste. O repositório do app vai
+para o disco do desenvolvedor (`target/upaon/desenvolvedor.img`), que o
+QEMU liga como o emulador do SDK liga.
+
+- Na partida 2b, o shell liga o modo desenvolvedor e confia na chave do
+  teste (`upa desenvolvedor ligar` e `confiar`).
+- Na partida 2p, o `farol` instala o app no boot
+  (`upa: modo desenvolvedor: instalei ola-sdk`), o app aparece na tela
+  inicial do celular, abre na tela toda e responde ao toque no botão
+  (`ola-sdk: toques = 1`). Depois, a seção Desenvolvedor das Configurações
+  mostra o modo ligado, e o interruptor desliga e liga de novo.

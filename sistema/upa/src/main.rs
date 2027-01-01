@@ -16,6 +16,7 @@
 
 extern crate alloc;
 
+mod desenvolvedor;
 mod geracao;
 mod instalar;
 mod repositorio;
@@ -42,6 +43,8 @@ Uso: upa <comando>
   voltar [geração]         volta para a geração anterior (ou a escolhida)
   verificar                confere os arquivos instalados
   repositorio [origem]     mostra ou troca o repositório (https://... ou /pasta)
+  desenvolvedor [...]      o modo desenvolvedor: apps de teste assinados pela
+                           chave de um desenvolvedor (upa desenvolvedor ajuda)
 
 Instalar, atualizar, remover, voltar e trocar o repositório precisam da
 raiz: elevar upa instalar editar.
@@ -79,6 +82,22 @@ fn principal() -> i32 {
             Err(_) => Err(alloc::format!("geração inválida: {n}")),
         },
         ["verificar"] => verificar(),
+        ["desenvolvedor", "ajuda"] => {
+            imprimirln!("{}", desenvolvedor::AJUDA);
+            Ok(())
+        }
+        // O farol chama no boot: instala os apps do disco do desenvolvedor,
+        // sem perguntar nada.
+        ["desenvolvedor", "boot", pasta] => {
+            match desenvolvedor::instalar_da_pasta(pasta, true, true) {
+                Ok(apps) if !apps.is_empty() => {
+                    imprimirln!("upa: modo desenvolvedor: instalei {}", apps.join(", "));
+                    Ok(())
+                }
+                outro => outro.map(|_| ()),
+            }
+        }
+        ["desenvolvedor", resto @ ..] => desenvolvedor::comando(resto, sim),
         [] | ["ajuda"] => {
             imprimirln!("{AJUDA}");
             Ok(())
