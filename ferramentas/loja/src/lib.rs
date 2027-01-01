@@ -11,6 +11,8 @@
 //!   contas.toml            as contas: [[conta]] nome, chave
 //!   donos.toml             de quem é cada app: [[app]] nome, conta
 //!   tirados.toml           os apps tirados do ar: [[app]] nome, motivo
+//!   falhas.toml            a lista de falhas conhecidas nas bibliotecas
+//!                          (a mesma do repositório do sistema)
 //!   chaves.toml, chaves.sig   a lista de chaves da loja (uso = "loja"),
 //!                             assinada pela chave raiz do Upaon
 //!   aarch64/, x86_64/      o que os aparelhos baixam: chaves.toml,
@@ -29,12 +31,15 @@
 //!   marca de app de fora, a entrada do Início e os dados, sem ligações,
 //!   sem rodar como o dono e sem dependências;
 //! - as permissões, que o Upaon precisa conhecer;
+//! - as bibliotecas do manifesto contra a lista de falhas conhecidas: uma
+//!   falha grave ou crítica recusa o app (a correção é recompilar com a
+//!   versão corrigida); uma leve passa com um aviso;
 //! - que a versão é maior que a publicada.
 //!
 //! Só se tudo passar nas duas arquiteturas o app entra, e o índice de cada
-//! arquitetura é assinado de novo pela chave da loja. As falhas conhecidas
-//! nas bibliotecas dos apps (RustSec) entram na curadoria numa parte
-//! seguinte da Etapa 15.
+//! arquitetura é assinado de novo pela chave da loja.
+
+pub mod rustsec;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -79,6 +84,8 @@ pub struct Loja {
     pub donos: BTreeMap<String, String>,
     /// App e motivo.
     pub tirados: BTreeMap<String, String>,
+    /// As falhas conhecidas nas bibliotecas (`falhas.toml`).
+    pub falhas: libupa::falhas::Falhas,
 }
 
 /// O que a curadoria aprovou num envio, pronto para publicar.
@@ -123,6 +130,12 @@ impl Loja {
             contas,
             donos: pares("donos.toml", "conta")?,
             tirados: pares("tirados.toml", "motivo")?,
+            falhas: match fs::read_to_string(pasta.join("falhas.toml")) {
+                Ok(t) => {
+                    libupa::falhas::Falhas::ler(&t).map_err(|e| format!("falhas.toml: {e}"))?
+                }
+                Err(_) => libupa::falhas::Falhas::default(),
+            },
         })
     }
 
@@ -326,6 +339,18 @@ impl Loja {
                 ));
             }
             libupa::apps::conferir_arquivos(nome, m)?;
+            if let Some((f, versao)) = self
+                .falhas
+                .do_pacote(&m.bibliotecas)
+                .find(|(f, _)| f.gravidade >= libupa::falhas::Gravidade::Grave)
+            {
+                return Err(format!(
+                    "recusei {nome}: a biblioteca {} {versao} tem a falha {} {} (recompile com a versão corrigida)",
+                    f.biblioteca,
+                    f.gravidade.titulo(),
+                    f.id
+                ));
+            }
             let caminho = format!("dados/apps/{nome}.toml");
             let inicio = pacote
                 .arquivos
@@ -474,6 +499,18 @@ mod testes {
 
     /// Um envio como o do `upaon-sdk empacotar`.
     fn envio(pasta: &Path, chave: &[u8; 32], nome: &str, versao: &str, modo: u32, inicio: &str) {
+        envio_com(pasta, chave, nome, versao, modo, inicio, &[]);
+    }
+
+    fn envio_com(
+        pasta: &Path,
+        chave: &[u8; 32],
+        nome: &str,
+        versao: &str,
+        modo: u32,
+        inicio: &str,
+        bibliotecas: &[(&str, &str)],
+    ) {
         for arq in ARQUITETURAS {
             let p = pasta.join(arq);
             fs::create_dir_all(&p).unwrap();
@@ -494,6 +531,10 @@ mod testes {
                 descricao: "Um app".into(),
                 essencial: false,
                 dependencias: Vec::new(),
+                bibliotecas: bibliotecas
+                    .iter()
+                    .map(|(n, v)| (n.to_string(), v.to_string()))
+                    .collect(),
                 arquivos: vec![dados(&bin, modo), dados(&entrada, 0o644)],
             };
             let upa = libupa::pacote::montar(
@@ -649,6 +690,49 @@ mod testes {
                 .unwrap_err()
                 .contains("tirado do ar")
         );
+        let _ = fs::remove_dir_all(&raiz);
+    }
+
+    #[test]
+    fn recusa_app_com_biblioteca_de_falha_grave() {
+        let raiz = pasta("falhas");
+        let loja_pasta = raiz.join("loja");
+        fs::create_dir_all(&loja_pasta).unwrap();
+        fs::write(
+            loja_pasta.join("falhas.toml"),
+            "versao = 1\n[[falha]]\nid = \"RUSTSEC-2099-0001\"\nbiblioteca = \"exemplo\"\ngravidade = \"grave\"\ncorrigidas = [\">=0.1.1\"]\n\n[[falha]]\nid = \"RUSTSEC-2099-0002\"\nbiblioteca = \"pequena\"\ngravidade = \"leve\"\n",
+        )
+        .unwrap();
+        let mut loja = Loja::abrir(&loja_pasta).unwrap();
+        let a = assinatura();
+        loja.criar_conta("maria", &upa_assinar::publica(&MARIA))
+            .unwrap();
+        let e = raiz.join("envio");
+        envio_com(
+            &e,
+            &MARIA,
+            "ola",
+            "0.1.0",
+            0o2755,
+            INICIO,
+            &[("exemplo", "0.1.0")],
+        );
+        let erro = loja.publicar(&e, &[], &a).unwrap_err();
+        assert!(
+            erro.contains("exemplo 0.1.0") && erro.contains("RUSTSEC-2099-0001"),
+            "{erro}"
+        );
+        let e2 = raiz.join("envio-2");
+        envio_com(
+            &e2,
+            &MARIA,
+            "ola",
+            "0.1.0",
+            0o2755,
+            INICIO,
+            &[("exemplo", "0.1.1"), ("pequena", "1.0.0")],
+        );
+        assert!(loja.publicar(&e2, &[], &a).is_ok());
         let _ = fs::remove_dir_all(&raiz);
     }
 }

@@ -65,7 +65,7 @@ impl Origem {
         }
     }
 
-    fn ler_texto(&self, nome: &str) -> Result<String, String> {
+    pub fn ler_texto(&self, nome: &str) -> Result<String, String> {
         String::from_utf8(self.ler(nome)?).map_err(|_| format!("{nome} não é texto"))
     }
 }
@@ -117,6 +117,13 @@ pub fn configurar(origem: &Origem) -> Result<(), String> {
 
 /// Abre o repositório e confere a cadeia de assinaturas e o número do
 /// índice. Um repositório que não passa não é usado.
+/// A chave raiz gravada no `upa`.
+pub fn chave_raiz() -> Result<assinatura::ChavePublica, String> {
+    CHAVE_RAIZ.and_then(assinatura::ler_chave).ok_or_else(|| {
+        String::from("este upa foi compilado sem a chave raiz; não confio em nenhum repositório")
+    })
+}
+
 pub fn abrir() -> Result<Repositorio, String> {
     let origem = origem();
     let raiz = CHAVE_RAIZ

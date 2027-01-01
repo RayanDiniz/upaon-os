@@ -18,6 +18,7 @@ extern crate alloc;
 
 mod apps_de_fora;
 mod desenvolvedor;
+mod falhas;
 mod geracao;
 mod instalar;
 mod loja;
@@ -44,6 +45,7 @@ Uso: upa <comando>
   geracoes                 as gerações do sistema
   voltar [geração]         volta para a geração anterior (ou a escolhida)
   verificar                confere os arquivos instalados
+  falhas                   os apps com falha conhecida numa biblioteca
   repositorio [origem]     mostra ou troca o repositório (https://... ou /pasta)
   desenvolvedor [...]      o modo desenvolvedor: apps de teste assinados pela
                            chave de um desenvolvedor (upa desenvolvedor ajuda)
@@ -85,6 +87,7 @@ fn principal() -> i32 {
             Err(_) => Err(alloc::format!("geração inválida: {n}")),
         },
         ["verificar"] => verificar(),
+        ["falhas"] => falhas::mostrar(),
         ["desenvolvedor", "ajuda"] => {
             imprimirln!("{}", desenvolvedor::AJUDA);
             Ok(())
@@ -199,6 +202,11 @@ fn atualizar(sim: bool) -> R {
         repo.origem,
         repo.indice.versao
     );
+    // A lista de falhas conhecidas vem junto; uma lista recusada não para a
+    // atualização, mas avisa.
+    if let Err(e) = falhas::baixar(&repo.origem) {
+        eimprimirln!("Aviso: {e}");
+    }
     let atual = geracao::atual().ok_or("nenhuma geração instalada")?;
     let instalados = geracao::pacotes(atual)?;
     // Só os que têm versão maior no repositório (um repositório com versões
@@ -216,6 +224,7 @@ fn atualizar(sim: bool) -> R {
     if nomes.is_empty() {
         repo.lembrar_versao();
         imprimirln!("Tudo em dia: nenhum pacote tem versão nova.");
+        falhas::conferir(Some(atual), true);
         return Ok(());
     }
     let novo = libupa::resolver::instalar(&repo.indice, &instalados, &nomes)?;
@@ -342,6 +351,7 @@ fn mudar(
     );
     anotar(&resumo);
     imprimirln!("Pronto: geração {n} em uso.");
+    falhas::conferir(atual, acao == "atualizar");
     Ok(())
 }
 
@@ -408,6 +418,7 @@ fn voltar(escolhida: Option<u32>) -> R {
     geracao::usar(alvo)?;
     anotar(&alloc::format!("voltar: geração {alvo} (antes: {atual})"));
     imprimirln!("Pronto: voltei para a geração {alvo} (antes: {atual}).");
+    falhas::conferir(Some(atual), false);
     Ok(())
 }
 

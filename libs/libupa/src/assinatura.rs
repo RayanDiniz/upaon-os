@@ -126,6 +126,8 @@ pub enum Desconfianca {
     ListaDeChaves,
     /// `indice.sig` não é de nenhuma chave de publicação da lista.
     Indice,
+    /// `falhas.sig` não é de nenhuma chave de publicação da lista.
+    Falhas,
     /// A lista de chaves é de outro uso (a da loja no lugar da do sistema,
     /// ou o contrário).
     Uso,
@@ -142,6 +144,9 @@ impl core::fmt::Display for Desconfianca {
             Desconfianca::Indice => {
                 f.write_str("o índice não foi assinado por uma chave de publicação confiável")
             }
+            Desconfianca::Falhas => f.write_str(
+                "a lista de falhas não foi assinada por uma chave de publicação confiável",
+            ),
             Desconfianca::Uso => f.write_str("a lista de chaves é de outro uso (sistema ou loja)"),
             Desconfianca::Formato(e) => write!(f, "arquivo malformado: {e}"),
         }
@@ -170,6 +175,32 @@ pub fn conferir_loja(
     indice_sig: &str,
 ) -> Result<Indice, Desconfianca> {
     conferir_com_uso(raiz, chaves, chaves_sig, indice, indice_sig, Some("loja"))
+}
+
+/// Confere a lista de falhas conhecidas (`falhas.toml`): a mesma cadeia do
+/// índice do sistema (a lista de chaves sem uso, assinada pela raiz, e a
+/// lista de falhas assinada por uma chave de publicação dela).
+pub fn conferir_falhas(
+    raiz: &ChavePublica,
+    chaves: &str,
+    chaves_sig: &str,
+    falhas: &str,
+    falhas_sig: &str,
+) -> Result<crate::falhas::Falhas, Desconfianca> {
+    if !confere(raiz, chaves.as_bytes(), chaves_sig) {
+        return Err(Desconfianca::ListaDeChaves);
+    }
+    if uso(chaves).is_some() {
+        return Err(Desconfianca::Uso);
+    }
+    let lista = ler_chaves(chaves).map_err(Desconfianca::Formato)?;
+    if !lista
+        .iter()
+        .any(|c| confere(&c.publica, falhas.as_bytes(), falhas_sig))
+    {
+        return Err(Desconfianca::Falhas);
+    }
+    crate::falhas::Falhas::ler(falhas).map_err(Desconfianca::Formato)
 }
 
 fn conferir_com_uso(
@@ -298,6 +329,20 @@ mod testes {
         assert_eq!(
             conferir_loja(&raiz, &c, &cs, &i, &is),
             Err(Desconfianca::Uso)
+        );
+    }
+
+    #[test]
+    fn a_lista_de_falhas_confere_pela_cadeia_do_sistema() {
+        let (c, cs, _, _) = repositorio();
+        let raiz = publica(&RAIZ);
+        let f = String::from("versao = 3\n");
+        let fs = assinar(&PUBLICACAO, f.as_bytes());
+        assert_eq!(conferir_falhas(&raiz, &c, &cs, &f, &fs).unwrap().versao, 3);
+        let outra = assinar(&RAIZ, f.as_bytes());
+        assert_eq!(
+            conferir_falhas(&raiz, &c, &cs, &f, &outra),
+            Err(Desconfianca::Falhas)
         );
     }
 }

@@ -102,6 +102,14 @@ lê, além do `/config/vitral/apps.toml`, cada arquivo de
 do Desktop e na tela inicial do celular, e some quando é removido, sem o
 `upa` mexer no catálogo.
 
+O `MANIFESTO.toml` leva também a seção `[bibliotecas]`: as do `Cargo.lock`
+do app (menos o próprio app) e as do SDK (`libupaon` e `libtela`, com a
+versão do SDK), cada uma com a versão compilada dentro do programa. O
+`upa` e a loja as cruzam com a lista de falhas conhecidas ([seção
+4.7](04-pacotes.md#47-falhas-de-segurança-nas-bibliotecas-dos-apps)): um app
+com uma biblioteca de falha grave perde a internet até ser recompilado com
+a versão corrigida.
+
 ## 26.5 A chave do desenvolvedor
 
 O `empacotar` também monta um repositório pequeno em
@@ -220,8 +228,7 @@ As próximas partes da Etapa 15 trazem:
 
 - o cadastro e o envio para a loja pela internet (a loja já existe: [documento 27](27-loja.md));
 - a documentação das funções da `libtela` e da `libupaon` no kit;
-- o `ponte instalar`, para mandar um app ao aparelho pela rede;
-- as falhas nas bibliotecas dos apps ([seção 4.7](04-pacotes.md#47-falhas-de-segurança-nas-bibliotecas-dos-apps)).
+- o `ponte instalar`, para mandar um app ao aparelho pela rede.
 
 ## 26.10 O teste
 

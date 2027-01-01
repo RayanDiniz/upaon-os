@@ -138,6 +138,7 @@ mod testes {
             descricao: String::new(),
             essencial: false,
             dependencias: Vec::new(),
+            bibliotecas: Vec::new(),
             arquivos: arquivos
                 .into_iter()
                 .map(|(c, modo)| Arquivo {

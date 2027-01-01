@@ -2003,6 +2003,14 @@ impl Vitral {
                 .cloned();
             self.catalogo = catalogo::ler();
             self.catalogo.extend(instalador);
+            // A geração nova pode ter tirado (ou devolvido) permissões por
+            // uma falha conhecida numa biblioteca: vale já nos apps abertos.
+            let mut abertos: Vec<String> = self.apps.iter().map(|a| a.programa.clone()).collect();
+            abertos.sort_unstable();
+            abertos.dedup();
+            for programa in abertos {
+                self.aplicar_permissoes(&programa);
+            }
             if self.movel.as_ref().is_some_and(|m| m.app.is_none()) {
                 self.anunciar_inicio();
             }
@@ -2040,6 +2048,27 @@ impl Vitral {
             self.enviar_permissao(id, permissao, false);
             return;
         }
+        // Uma falha conhecida numa biblioteca do app tirou a permissão até
+        // ele ser atualizado: a resposta é não, sem perguntar.
+        if let Some(r) = permissoes::Restricoes::ler()
+            .do_app(&programa)
+            .filter(|r| r.tira.contains(&permissao))
+        {
+            eimprimirln!(
+                "vitral: {programa} está sem {} por uma falha: {}",
+                permissao.nome(),
+                r.motivo
+            );
+            let texto = format!(
+                "{} está sem {} até ser atualizado: {}.",
+                self.nome_do_app(&programa),
+                permissao.titulo().to_lowercase(),
+                r.motivo
+            );
+            self.avisar_de("Segurança", &texto);
+            self.enviar_permissao(id, permissao, false);
+            return;
+        }
         if let Some(sim) = Respostas::ler().resposta(&programa, permissao) {
             self.aplicar_permissoes(&programa);
             self.enviar_permissao(id, permissao, sim);
@@ -2069,6 +2098,14 @@ impl Vitral {
         }
         let m = app.moldura();
         self.recompor(m);
+    }
+
+    /// O nome do app para a pessoa (do catálogo), ou o do programa.
+    fn nome_do_app(&self, programa: &str) -> String {
+        self.catalogo
+            .iter()
+            .find(|e| e.programa == programa)
+            .map_or_else(|| programa.into(), |e| e.nome.clone())
     }
 
     /// A pessoa respondeu à pergunta do app `id`: guarda, dá o acesso pelo
@@ -2113,7 +2150,7 @@ impl Vitral {
             .find(|e| e.programa == programa)
             .map(|e| e.permissoes.clone())
             .unwrap_or_default();
-        let acessos = Respostas::ler().acessos(programa, &pedidas);
+        let acessos = permissoes::acessos_do_app(programa, &pedidas);
         for app in self.apps.iter().filter(|a| a.programa == programa) {
             if let Err(e) = processo::dar_acessos(app.pid, acessos) {
                 eimprimirln!("vitral: não consegui mudar os acessos de {programa}: {e}");
@@ -3021,11 +3058,16 @@ impl Vitral {
 
     /// Uma notificação do próprio sistema.
     fn avisar_sistema(&mut self, texto: &str) {
+        self.avisar_de("Configurações", texto);
+    }
+
+    /// Uma notificação do sistema, com quem avisa.
+    fn avisar_de(&mut self, de: &str, texto: &str) {
         self.notificacoes.insert(
             0,
             Notificacao {
                 id: 0,
-                de: "Configurações".into(),
+                de: de.into(),
                 texto: texto.into(),
                 ate: libupaon::tempo() + 2 * DURACAO_NOTIFICACAO,
             },
@@ -3363,6 +3405,23 @@ impl Vitral {
     /// Abre o app `programa` numa janela nova (o nome e o tamanho vêm do
     /// catálogo).
     fn abrir_app(&mut self, programa: &str) {
+        // Um app com falha crítica já explorada numa biblioteca fica
+        // bloqueado até ser atualizado (Etapa 15).
+        if let Some(r) = permissoes::Restricoes::ler()
+            .do_app(programa)
+            .filter(|r| r.bloqueado)
+        {
+            eimprimirln!(
+                "vitral: {programa} está bloqueado por uma falha: {}",
+                r.motivo
+            );
+            let nome = self.nome_do_app(programa);
+            self.avisar_de(
+                "Segurança",
+                &format!("{nome} está bloqueado até ser atualizado: {}.", r.motivo),
+            );
+            return;
+        }
         if let Err(e) = self.tentar_abrir(programa) {
             eimprimirln!("vitral: não consegui abrir {programa}: {e}");
         }
@@ -3395,7 +3454,7 @@ impl Vitral {
         let como_raiz = programa == "instalador" && self.modo_imagem.is_some();
         // Um app de fora (Etapa 15) só usa o que a pessoa deu; o núcleo
         // ignora os acessos nos outros programas, que herdam os do vitral.
-        let acessos = Respostas::ler().acessos(programa, &entrada.permissoes);
+        let acessos = permissoes::acessos_do_app(programa, &entrada.permissoes);
         let pid = match &self.sessao {
             Some(_) if como_raiz => processo::criar(&caminho, &[programa], descritores)?,
             Some(s) => processo::criar_como(

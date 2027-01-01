@@ -19,6 +19,11 @@ const PASTA: &str = "/sistema/geracoes";
 const EM_USO: &str = "/sistema/geracao";
 const ATUAL: &str = "/sistema/atual";
 
+/// A pasta da geração `n`.
+pub fn pasta(n: u32) -> String {
+    format!("{PASTA}/{n}")
+}
+
 /// A geração em uso, se a pasta dela existe.
 pub fn atual() -> Option<u32> {
     let bytes = arquivos::ler_arquivo(EM_USO).ok()?;

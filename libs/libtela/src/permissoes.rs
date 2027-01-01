@@ -176,6 +176,94 @@ impl Respostas {
     }
 }
 
+/// Onde o `upa` escreve o que cada app perde por uma falha conhecida numa
+/// biblioteca (Etapa 15, seção 4.7 do plano): fica na pasta da geração em
+/// uso.
+pub const RESTRICOES: &str = "/sistema/atual/restricoes.toml";
+
+/// O que um app perdeu por uma falha numa biblioteca, até ser atualizado.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Restricao {
+    pub tira: Vec<Permissao>,
+    pub bloqueado: bool,
+    /// A biblioteca, a versão e a falha, para a pessoa.
+    pub motivo: String,
+}
+
+/// As restrições da geração em uso.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Restricoes {
+    lista: Vec<(String, Restricao)>,
+}
+
+impl Restricoes {
+    pub fn ler() -> Restricoes {
+        libupaon::arquivos::ler_arquivo(RESTRICOES)
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok())
+            .map(|t| Restricoes::interpretar(&t))
+            .unwrap_or_default()
+    }
+
+    pub fn interpretar(texto: &str) -> Restricoes {
+        let mut r = Restricoes::default();
+        for linha in texto.lines() {
+            let linha = linha.trim();
+            if linha.starts_with('#') {
+                continue;
+            }
+            if let Some(nome) = linha.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                let nome = nome.trim();
+                if libupaon_nome_valido(nome) {
+                    r.lista.push((nome.to_string(), Restricao::default()));
+                }
+                continue;
+            }
+            let (Some((_, atual)), Some((chave, valor))) =
+                (r.lista.last_mut(), linha.split_once('='))
+            else {
+                continue;
+            };
+            let valor = valor.trim();
+            match chave.trim() {
+                "tira" => atual.tira = ler_lista(valor),
+                "bloqueado" => atual.bloqueado = valor == "true",
+                "motivo" => {
+                    atual.motivo = valor
+                        .strip_prefix('"')
+                        .and_then(|v| v.strip_suffix('"'))
+                        .unwrap_or(valor)
+                        .replace("\\\"", "\"")
+                        .replace("\\\\", "\\")
+                }
+                _ => {}
+            }
+        }
+        r
+    }
+
+    pub fn do_app(&self, app: &str) -> Option<&Restricao> {
+        self.lista.iter().find(|(a, _)| a == app).map(|(_, r)| r)
+    }
+
+    /// Os acessos do núcleo que a falha tira do app.
+    pub fn acessos_tirados(&self, app: &str) -> u32 {
+        self.do_app(app).map_or(0, |r| {
+            if r.bloqueado {
+                !0
+            } else {
+                r.tira.iter().fold(0, |a, p| a | p.acesso())
+            }
+        })
+    }
+}
+
+/// Os acessos que um app recebe: o que a pessoa deu, menos o que uma falha
+/// conhecida numa biblioteca dele tirou.
+pub fn acessos_do_app(app: &str, pedidas: &[Permissao]) -> u32 {
+    Respostas::ler().acessos(app, pedidas) & !Restricoes::ler().acessos_tirados(app)
+}
+
 /// O nome de um pacote: letras minúsculas, números e hífens.
 fn libupaon_nome_valido(nome: &str) -> bool {
     !nome.is_empty()
