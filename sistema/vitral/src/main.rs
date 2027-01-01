@@ -486,6 +486,9 @@ struct Vitral {
     /// Uma resolução nova esperando a pessoa confirmar: a de antes e até
     /// quando espera (ms) antes de voltar sozinha.
     confirmar: Option<((u32, u32), u64)>,
+    /// A pergunta é a do boot: a resolução nova veio do gerenciador de
+    /// boot, e voltar é guardar a de antes e reiniciar.
+    confirmar_no_boot: bool,
     /// Os pontos da tela debaixo da seta desenhada, e onde.
     debaixo_da_seta: Option<((i32, i32, i32), Vec<u32>)>,
     /// O que mudou na tela e ainda não foi mandado para o dispositivo.
@@ -780,11 +783,28 @@ fn guardar_tela(
     resolucao: (u32, u32),
     outros: Option<&[Option<(u32, u32)>]>,
 ) -> Result<(), libupaon::Erro> {
+    guardar_tela_com(resolucao, outros, None)
+}
+
+/// Como `guardar_tela`; com `antes`, a resolução nova ainda espera a
+/// pessoa confirmar no próximo boot (`confirmar_antes`), e sem resposta o
+/// `vitral` volta para `antes`.
+fn guardar_tela_com(
+    resolucao: (u32, u32),
+    outros: Option<&[Option<(u32, u32)>]>,
+    antes: Option<(u32, u32)>,
+) -> Result<(), libupaon::Erro> {
     let (largura, altura) = resolucao;
     let mut texto = format!(
         "# A resolução da tela, que o gerenciador de boot e a área de trabalho\n\
          # usam. Troque nas Configurações.\nresolucao = \"{largura}x{altura}\"\n"
     );
+    if let Some((l, a)) = antes {
+        texto.push_str(&format!(
+            "# A resolução nova ainda não foi confirmada: sem resposta no boot,\n\
+             # a tela volta para esta.\nconfirmar_antes = \"{l}x{a}\"\n"
+        ));
+    }
     let outros = outros.map(<[_]>::to_vec).or_else(ler_outros_monitores);
     if let Some(outros) = outros {
         let lista: Vec<String> = outros
@@ -972,6 +992,7 @@ fn principal() -> i32 {
         modos: Vec::new(),
         modos_na_hora: false,
         confirmar: None,
+        confirmar_no_boot: false,
         debaixo_da_seta: None,
         sujo: None,
         saida: escrita,
@@ -1046,6 +1067,7 @@ fn principal() -> i32 {
     }
     vitral.anunciar_tema();
     vitral.ler_modos();
+    vitral.confirmar_resolucao_do_boot();
     if ler_girada() && vitral.monitores.len() == 1 {
         vitral.girada = true;
         vitral.retomar_tela();
@@ -2966,11 +2988,19 @@ impl Vitral {
             return;
         }
         if !self.modos_na_hora {
-            match guardar_resolucao(largura, altura) {
+            // Vale no próximo boot, e lá a pessoa confirma: sem resposta em
+            // 15 s, o Upaon volta para a de agora e reinicia.
+            let agora = (self.largura as u32, self.altura as u32);
+            let antes = ler_da_tela("confirmar_antes")
+                .and_then(|t| tamanho_de(&t))
+                .filter(|_| self.confirmar_no_boot)
+                .unwrap_or(agora);
+            let antes = (antes != (largura, altura)).then_some(antes);
+            match guardar_tela_com((largura, altura), None, antes) {
                 Ok(()) => {
                     eimprimirln!("vitral: resolução {largura}x{altura} no próximo boot");
                     self.avisar_sistema(&format!(
-                        "A resolução {largura}x{altura} vale depois de reiniciar."
+                        "A resolução {largura}x{altura} vale depois de reiniciar. No boot, você confirma se fica."
                     ));
                 }
                 Err(e) => eimprimirln!("vitral: não consegui guardar a resolução: {e}"),
@@ -3004,11 +3034,40 @@ impl Vitral {
         self.recompor(r);
     }
 
+    /// No boot, a resolução nova que a pessoa escolheu ainda espera
+    /// confirmação (`confirmar_antes` em `/config/tela.toml`): a pergunta
+    /// aparece, e sem resposta o Upaon volta para a de antes e reinicia.
+    /// Vale também onde a troca é na hora (a escolha pode ter vindo de
+    /// outra máquina ou de um boot que não confirmou).
+    fn confirmar_resolucao_do_boot(&mut self) {
+        let Some(antes) = ler_da_tela("confirmar_antes").and_then(|t| tamanho_de(&t)) else {
+            return;
+        };
+        let agora = (self.largura as u32, self.altura as u32);
+        if self.movel.is_some() || ler_resolucao() != Some(agora) || antes == agora {
+            // O gerenciador de boot não conseguiu a resolução nova (ou é o
+            // celular): não há o que confirmar.
+            let _ = guardar_tela(ler_resolucao().unwrap_or(agora), None);
+            return;
+        }
+        self.confirmar = Some((antes, libupaon::tempo() + 15_000));
+        self.confirmar_no_boot = true;
+        eimprimirln!(
+            "vitral: confirmar a resolução {}x{} do boot (volta para {}x{} em 15 s)",
+            agora.0,
+            agora.1,
+            antes.0,
+            antes.1
+        );
+        self.recompor(self.tela_toda());
+    }
+
     /// A pessoa ficou com a resolução nova: guarda.
     fn manter_resolucao(&mut self) {
         let Some(_) = self.confirmar.take() else {
             return;
         };
+        self.confirmar_no_boot = false;
         let (l, a) = (self.largura as u32, self.altura as u32);
         if let Err(e) = guardar_resolucao(l, a) {
             eimprimirln!("vitral: não consegui guardar a resolução: {e}");
@@ -3022,6 +3081,18 @@ impl Vitral {
         let Some(((l, a), _)) = self.confirmar.take() else {
             return;
         };
+        if core::mem::take(&mut self.confirmar_no_boot) {
+            // A resolução de agora veio do boot: a de antes só volta com
+            // outro boot.
+            if let Err(e) = guardar_resolucao(l, a) {
+                eimprimirln!("vitral: não consegui guardar a resolução: {e}");
+                return;
+            }
+            eimprimirln!("vitral: voltando para {l}x{a}; reiniciando");
+            let e = libupaon::reiniciar();
+            eimprimirln!("vitral: não consegui reiniciar: {e}");
+            return;
+        }
         eimprimirln!("vitral: voltando para {l}x{a}");
         self.mudar_resolucao(l, a, false);
     }
@@ -3070,7 +3141,11 @@ impl Vitral {
             self.nativa(t.texto),
         );
         vista.texto(
-            &format!("Volta para {l}x{a} em {segundos} s."),
+            &if self.confirmar_no_boot {
+                format!("Volta para {l}x{a} em {segundos} s (reinicia).")
+            } else {
+                format!("Volta para {l}x{a} em {segundos} s.")
+            },
             caixa.x + px(20) + ox,
             caixa.y + px(50) + oy,
             2,
