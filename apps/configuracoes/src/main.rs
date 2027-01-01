@@ -1,4 +1,4 @@
-//! `configuracoes`: o app Configurações do Upaon (Etapa 12e), com cinco
+//! `configuracoes`: o app Configurações do Upaon (Etapa 12e), com sete
 //! seções:
 //!
 //! - **Aparência:** o tema claro (o padrão) ou o escuro, com uma prévia de
@@ -8,6 +8,9 @@
 //! - **Monitores:** ligar, desligar e o tamanho dos outros monitores.
 //! - **Acessibilidade:** o "Reduzir movimento", que troca as animações por
 //!   cortes diretos.
+//! - **Apps:** as permissões dos apps de fora (Etapa 15), como a internet:
+//!   a pessoa dá ou tira cada uma.
+//! - **Desenvolvedor:** o modo desenvolvedor e as chaves confiáveis.
 //! - **Sobre:** as fontes do sistema e as licenças delas.
 //!
 //! O app não muda nada sozinho: pede ao `vitral` (`Mensagem::Preferencia`
@@ -31,6 +34,7 @@ use alloc::vec::Vec;
 
 use libtela::desenho::misturar;
 use libtela::letras::Estilo;
+use libtela::permissoes::{self, Permissao, Respostas};
 use libtela::tema::px;
 use libtela::{Evento, Fase, Janela, Retangulo, Superficie, Tecla, Tema, tema};
 use libupaon::eimprimirln;
@@ -47,15 +51,17 @@ enum Secao {
     Tela,
     Monitores,
     Acessibilidade,
+    Apps,
     Desenvolvedor,
     Sobre,
 }
 
-const SECOES: [Secao; 6] = [
+const SECOES: [Secao; 7] = [
     Secao::Aparencia,
     Secao::Tela,
     Secao::Monitores,
     Secao::Acessibilidade,
+    Secao::Apps,
     Secao::Desenvolvedor,
     Secao::Sobre,
 ];
@@ -67,6 +73,7 @@ impl Secao {
             Secao::Tela => "Tela",
             Secao::Monitores => "Monitores",
             Secao::Acessibilidade => "Acessibilidade",
+            Secao::Apps => "Apps",
             Secao::Desenvolvedor => "Desenvolvedor",
             Secao::Sobre => "Sobre",
         }
@@ -78,6 +85,7 @@ impl Secao {
             Secao::Tela => "tela",
             Secao::Monitores => "monitores",
             Secao::Acessibilidade => "acessibilidade",
+            Secao::Apps => "apps",
             Secao::Desenvolvedor => "desenvolvedor",
             Secao::Sobre => "sobre",
         }
@@ -98,6 +106,17 @@ enum Alvo {
     ReduzirMovimento,
     /// Ligar ou desligar o modo desenvolvedor (Etapa 15).
     Desenvolvedor,
+    /// Dar ou tirar a permissão `n` da lista (Etapa 15).
+    Permissao(usize),
+}
+
+/// Uma permissão que um app de fora pede, e a resposta da pessoa (`None`:
+/// ainda não perguntou).
+struct LinhaPermissao {
+    programa: String,
+    titulo: String,
+    permissao: Permissao,
+    resposta: Option<bool>,
 }
 
 struct Configuracoes {
@@ -106,6 +125,7 @@ struct Configuracoes {
     secao: usize,
     reduzir_movimento: bool,
     desenvolvedor: bool,
+    permissoes: Vec<LinhaPermissao>,
     /// Onde cada coisa tocável ficou no último desenho.
     alvos: Vec<(Alvo, Retangulo)>,
 }
@@ -124,6 +144,7 @@ fn principal() -> i32 {
         secao: 0,
         reduzir_movimento: ler_reduzir_movimento(),
         desenvolvedor: ler_desenvolvedor().0,
+        permissoes: ler_permissoes(),
         alvos: Vec::new(),
     };
     c.desenhar(&mut janela);
@@ -205,7 +226,12 @@ fn principal() -> i32 {
 impl Configuracoes {
     fn escolher(&mut self, alvo: Alvo, janela: &mut Janela) {
         match alvo {
-            Alvo::Secao(i) => self.secao = i,
+            Alvo::Secao(i) => {
+                self.secao = i;
+                if SECOES[i] == Secao::Apps {
+                    self.permissoes = ler_permissoes();
+                }
+            }
             Alvo::Tema(escuro) => janela.pedir_tema(escuro),
             Alvo::Escala(e) => janela.pedir_escala(e),
             Alvo::Resolucao(l, a) => janela.pedir_resolucao(l, a),
@@ -218,6 +244,13 @@ impl Configuracoes {
             Alvo::Desenvolvedor => {
                 self.desenvolvedor = !self.desenvolvedor;
                 janela.pedir_desenvolvedor(self.desenvolvedor);
+            }
+            Alvo::Permissao(n) => {
+                if let Some(linha) = self.permissoes.get_mut(n) {
+                    let sim = linha.resposta != Some(true);
+                    linha.resposta = Some(sim);
+                    janela.mudar_permissao(&linha.programa, linha.permissao, sim);
+                }
             }
         }
     }
@@ -268,6 +301,7 @@ impl Configuracoes {
             Secao::Tela => self.desenhar_tela(janela, x),
             Secao::Monitores => self.desenhar_monitores(janela, x),
             Secao::Acessibilidade => self.desenhar_acessibilidade(janela, x),
+            Secao::Apps => self.desenhar_apps(janela, x),
             Secao::Desenvolvedor => self.desenhar_desenvolvedor(janela, x),
             Secao::Sobre => desenhar_sobre(janela.superficie(), x),
         }
@@ -553,6 +587,41 @@ impl Configuracoes {
         }
     }
 
+    /// As permissões dos apps de fora: um interruptor para cada uma.
+    fn desenhar_apps(&mut self, janela: &mut Janela, x: i32) {
+        let t = tema::atual();
+        let largura = self.largura - x - px(MARGEM);
+        if self.permissoes.is_empty() {
+            janela.superficie().escrever(
+                "Nenhum app instalado pede permissões.",
+                x,
+                px(84),
+                14.0,
+                Estilo::Normal,
+                t.texto_suave,
+            );
+            return;
+        }
+        let mut y = px(78);
+        for n in 0..self.permissoes.len() {
+            if y + px(68) > self.altura {
+                break;
+            }
+            let linha = &self.permissoes[n];
+            let titulo = format!("{}: {}", linha.titulo, linha.permissao.titulo());
+            let explicacao = match linha.resposta {
+                Some(true) => "Permitida.",
+                Some(false) => "Negada. O app pede de novo só se você ligar aqui.",
+                None => "O app ainda não pediu.",
+            };
+            let ligado = linha.resposta == Some(true);
+            let q = Retangulo::novo(x, y, largura, px(68));
+            self.interruptor(janela.superficie(), q, &titulo, explicacao, ligado);
+            self.alvos.push((Alvo::Permissao(n), q));
+            y += px(80);
+        }
+    }
+
     /// O modo desenvolvedor: o interruptor e as chaves confiáveis.
     fn desenhar_desenvolvedor(&mut self, janela: &mut Janela, x: i32) {
         let t = tema::atual();
@@ -736,15 +805,40 @@ impl Configuracoes {
                 }
                 Alvo::ReduzirMovimento => "reduzir",
                 Alvo::Desenvolvedor => "desenvolvedor-chave",
+                Alvo::Permissao(n) => {
+                    let Some(linha) = self.permissoes.get(*n) else {
+                        continue;
+                    };
+                    let (x, y) = r.centro();
+                    lugares += &format!(" {}-{}={x},{y}", linha.programa, linha.permissao.nome());
+                    continue;
+                }
             };
             let (x, y) = r.centro();
             lugares += &format!(" {nome}={x},{y}");
         }
+        let apps: String;
         let extra = match secao {
             Secao::Acessibilidade if self.reduzir_movimento => " (reduzir ligado)",
             Secao::Acessibilidade => " (reduzir desligado)",
             Secao::Desenvolvedor if self.desenvolvedor => " (desenvolvedor ligado)",
             Secao::Desenvolvedor => " (desenvolvedor desligado)",
+            Secao::Apps => {
+                let lista: Vec<String> = self
+                    .permissoes
+                    .iter()
+                    .map(|l| {
+                        let resposta = match l.resposta {
+                            Some(true) => "sim",
+                            Some(false) => "não",
+                            None => "sem resposta",
+                        };
+                        format!("{} {} {resposta}", l.programa, l.permissao.nome())
+                    })
+                    .collect();
+                apps = format!(" ({})", lista.join(", "));
+                &apps
+            }
             _ => "",
         };
         eimprimirln!(
@@ -886,6 +980,63 @@ fn ler_girada() -> bool {
                     .is_some_and(|(c, v)| c.trim() == "girada" && v.trim() == "true")
             })
         })
+}
+
+/// As permissões que os apps instalados pedem (nas entradas do Início que
+/// os pacotes trazem) e as respostas da pessoa, em ordem alfabética.
+fn ler_permissoes() -> Vec<LinhaPermissao> {
+    const PASTA: &str = "/sistema/atual/dados/apps";
+    let respostas = Respostas::ler();
+    let mut nomes: Vec<String> = libupaon::arquivos::listar(PASTA)
+        .map(|l| {
+            l.into_iter()
+                .filter(|e| !e.e_pasta() && e.nome.ends_with(".toml"))
+                .map(|e| e.nome)
+                .collect()
+        })
+        .unwrap_or_default();
+    nomes.sort();
+    let mut linhas = Vec::new();
+    for nome in nomes {
+        let pacote = nome.trim_end_matches(".toml");
+        let Some(texto) = libupaon::arquivos::ler_arquivo(&format!("{PASTA}/{nome}"))
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok())
+        else {
+            continue;
+        };
+        let (mut titulo, mut programa, mut pedidas) = (String::new(), String::new(), Vec::new());
+        for linha in texto.lines() {
+            let linha = linha.split('#').next().unwrap_or("").trim();
+            let Some((chave, valor)) = linha.split_once('=') else {
+                continue;
+            };
+            let valor = valor.trim();
+            match chave.trim() {
+                "nome" => titulo = String::from(valor.trim_matches('"')),
+                "programa" => programa = String::from(valor.trim_matches('"')),
+                "permissoes" => pedidas = permissoes::ler_lista(valor),
+                _ => {}
+            }
+        }
+        // Como no vitral: a entrada só vale para o programa do pacote.
+        if programa != pacote {
+            continue;
+        }
+        for permissao in pedidas {
+            linhas.push(LinhaPermissao {
+                resposta: respostas.resposta(&programa, permissao),
+                titulo: if titulo.is_empty() {
+                    programa.clone()
+                } else {
+                    titulo.clone()
+                },
+                programa: programa.clone(),
+                permissao,
+            });
+        }
+    }
+    linhas
 }
 
 /// O modo desenvolvedor de `/config/desenvolvedor.toml` (o `vitral` e o

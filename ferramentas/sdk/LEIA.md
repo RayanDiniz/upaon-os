@@ -63,9 +63,25 @@ descricao = "O que o app faz"
 titulo = "Meu App"      # o nome no Início
 largura = 480           # o tamanho da janela ao abrir, em pontos
 altura = 360
+permissoes = ["rede"]   # o que o app pode pedir à pessoa
 ```
 
 O nome do `[[bin]]` do `Cargo.toml` é o mesmo do `upaon.toml`.
+
+## As permissões
+
+Um app só usa a internet com o sim da pessoa. Ponha `permissoes = ["rede"]`
+no `[app]` e, quando o app precisar, peça:
+
+```rust
+janela.pedir_permissao(libtela::Permissao::Rede);
+// ...
+Evento::Permissao { permissao, dada } => { /* dada: já pode usar */ }
+```
+
+Na primeira vez, o Upaon pergunta à pessoa; depois, responde com o que ela
+decidiu, e ela muda nas Configurações, na seção Apps. Sem o sim, as
+chamadas de rede da `libupaon` voltam com `Erro::SemPermissao`.
 
 ## As bibliotecas
 

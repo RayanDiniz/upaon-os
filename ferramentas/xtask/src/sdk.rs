@@ -258,6 +258,19 @@ pub fn app_de_exemplo(sdk: &Path) -> Result<(), String> {
             .args(["novo", nome, "--titulo", "Olá SDK"])
             .current_dir(&fora),
     )?;
+    // O app do teste usa a internet com a permissão da pessoa (Etapa 15).
+    let codigo = include_str!("../ola-sdk/main.rs").replace("@nome@", nome);
+    fs::write(app.join("src").join("main.rs"), codigo)
+        .map_err(|e| format!("escrevendo o main.rs de {nome}: {e}"))?;
+    let upaon_toml = app.join("upaon.toml");
+    let texto = fs::read_to_string(&upaon_toml)
+        .map_err(|e| format!("lendo {}: {e}", upaon_toml.display()))?
+        .replace("# permissoes = [\"rede\"]", "permissoes = [\"rede\"]");
+    if !texto.contains("\npermissoes = [\"rede\"]") {
+        return Err("o upaon.toml do modelo não tem a linha das permissões".into());
+    }
+    fs::write(&upaon_toml, texto)
+        .map_err(|e| format!("escrevendo {}: {e}", upaon_toml.display()))?;
     executar(
         Command::new(&upaon_sdk)
             .arg("empacotar")

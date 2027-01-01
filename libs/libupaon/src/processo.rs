@@ -34,7 +34,9 @@ pub fn criar(caminho: &str, argumentos: &[&str], descritores: [i64; 3]) -> Resul
 }
 
 /// Como `criar`, mas o processo novo roda com o usuário `uid`, o grupo
-/// `gid` e os grupos extras. Só para a raiz.
+/// `gid` e os grupos extras. Só para a raiz. Num app de fora (um programa
+/// com a marca `APP`), `acessos` diz o que ele pode usar (os bits de
+/// `abi::acesso`); os outros programas herdam os acessos de quem cria.
 pub fn criar_como(
     caminho: &str,
     argumentos: &[&str],
@@ -42,6 +44,7 @@ pub fn criar_como(
     uid: u32,
     gid: u32,
     grupos: &[u32],
+    acessos: u32,
 ) -> Result<u32, Erro> {
     let mut juntos = Vec::new();
     for argumento in argumentos {
@@ -52,6 +55,7 @@ pub fn criar_como(
         descritores,
         uid,
         gid,
+        acessos,
         ..Default::default()
     };
     let quantos = grupos.len().min(pedido.grupos.len());
@@ -69,6 +73,14 @@ pub fn criar_como(
         )
     })
     .map(|pid| pid as u32)
+}
+
+/// Troca os acessos (os bits de `abi::acesso`) de um filho deste processo
+/// e dos processos que ele criou. Só a raiz, e nunca mais do que ela tem.
+pub fn dar_acessos(pid: u32, acessos: u32) -> Result<(), Erro> {
+    // SEGURANÇA: só números.
+    resultado(unsafe { bruto::chamada2(chamada::DAR_ACESSOS, pid as usize, acessos as usize) })
+        .map(|_| ())
 }
 
 /// Espera um filho terminar (`pid` 0 = qualquer um). Devolve o pid e o

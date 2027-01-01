@@ -8,3 +8,6 @@ descricao = "@titulo@, feito com o SDK do Upaon"
 titulo = "@titulo@"
 largura = 480              # o tamanho da janela ao abrir, em pontos
 altura = 360
+# O que o app pode pedir à pessoa. Hoje o Upaon conhece "rede" (a
+# internet); sem o sim dela, o app não usa. Veja o LEIA.md do SDK.
+# permissoes = ["rede"]

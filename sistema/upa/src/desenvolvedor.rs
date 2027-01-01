@@ -296,8 +296,12 @@ fn nome_livre(config: &Config, nome: &str) -> String {
     candidato
 }
 
-/// Um app de desenvolvedor só traz `bin/<nome>`, `dados/apps/<nome>.toml`
-/// e arquivos em `dados/<nome>/`, sem a marca de rodar como dono.
+/// A marca de app de fora no programa (Etapa 15).
+const APP: u32 = libupaon::abi::permissao::APP;
+
+/// Um app de desenvolvedor só traz `bin/<nome>` (com a marca de app de
+/// fora), `dados/apps/<nome>.toml` e arquivos em `dados/<nome>/`, sem a
+/// marca de rodar como dono.
 pub fn conferir_arquivos(nome: &str, m: &libupa::manifesto::Manifesto) -> R {
     let programa = format!("bin/{nome}");
     let inicio = format!("dados/apps/{nome}.toml");
@@ -310,11 +314,19 @@ pub fn conferir_arquivos(nome: &str, m: &libupa::manifesto::Manifesto) -> R {
                 "recusei {nome}: um app de desenvolvedor não pode trazer {caminho}"
             ));
         }
+        // O programa do app tem a marca de app de fora: o núcleo só o deixa
+        // usar o que a pessoa deu (a internet, por exemplo). Nenhum arquivo
+        // tem outra marca especial (rodar como o dono).
+        let marca = if *caminho == programa { APP } else { 0 };
         match &a.conteudo {
-            Conteudo::Dados { modo, .. } if modo & 0o7000 != 0 => {
-                return Err(format!(
-                    "recusei {nome}: {caminho} pede permissões especiais ({modo:04o})"
-                ));
+            Conteudo::Dados { modo, .. } if modo & 0o7000 != marca => {
+                return Err(if marca == APP {
+                    format!(
+                        "recusei {nome}: {caminho} não tem a marca de app ({modo:04o}; empacote com o upaon-sdk)"
+                    )
+                } else {
+                    format!("recusei {nome}: {caminho} pede permissões especiais ({modo:04o})")
+                });
             }
             Conteudo::Ligado(_) => {
                 return Err(format!("recusei {nome}: {caminho} é uma ligação"));

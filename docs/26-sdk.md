@@ -79,6 +79,7 @@ descricao = "O que o app faz"
 titulo = "Meu App"      # o nome no Início
 largura = 480           # o tamanho da janela ao abrir, em pontos
 altura = 360
+permissoes = ["rede"]   # o que o app pode pedir à pessoa (seção 26.8)
 ```
 
 ## 26.4 O pacote
@@ -173,17 +174,56 @@ computador leva ao `cais` do Upaon, para o `ponte shell`. O tablet, a TV e
 o relógio entram no emulador quando as edições existirem (Etapas 14, 16 e
 17).
 
-## 26.8 O que falta
+## 26.8 As permissões
+
+Um app de fora só usa o que a pessoa deu. Hoje o Upaon conhece uma
+permissão, a internet (`rede`); as outras (câmera, microfone, localização,
+arquivos da pessoa) entram com os drivers e as pastas de cada app.
+
+1. O app declara no `upaon.toml` o que pode pedir: `permissoes = ["rede"]`.
+   O `upaon-sdk empacotar` leva a lista para a entrada do Início do app e
+   recusa um nome que o Upaon não conhece.
+2. Quando precisa, o app chama `janela.pedir_permissao(Permissao::Rede)`.
+   Na primeira vez, o `vitral` mostra a pergunta presa à janela ("Olá SDK
+   (ola-sdk) quer usar a internet. Permitir?"), com os botões Não permitir
+   e Permitir. A resposta chega ao app como `Evento::Permissao { permissao,
+   dada }`. Depois, o `vitral` responde sozinho com o que a pessoa decidiu.
+   Um pedido que não está no manifesto volta com não, sem perguntar.
+3. A pessoa muda a resposta nas Configurações, na seção Apps, que tem um
+   interruptor para cada permissão de cada app. A mudança vale na hora,
+   também para o app aberto.
+
+Quem garante é o núcleo, não o app. O `upaon-sdk empacotar` põe no
+programa a marca de app de fora (`APP`, `0o2000`; o `lista -l` mostra um
+`a` no lugar do `x` do grupo), e o `upa` recusa um app de desenvolvedor sem
+ela. Um processo desse programa só tem os acessos que o `vitral` pede ao
+criá-lo, os que a pessoa deu; aberto pelo shell, não tem nenhum. Sem a
+internet, as chamadas `conectar`, `escutar`, `ping` e `resolver` voltam com
+"sem permissão". Os processos que o app cria herdam os acessos dele, e nenhum
+processo ganha mais do que tem quem o criou (nem pelo `elevar`). Só a raiz
+muda os acessos de um processo, e só os de um filho (a chamada
+`dar_acessos`, que o `vitral` usa).
+
+As respostas ficam em `/config/permissoes.toml`, que o `vitral` grava:
+
+```toml
+[ola-sdk]
+rede = true
+```
+
+Uma conexão que o app já tinha aberta continua aberta depois que a pessoa
+tira a internet; as novas são recusadas.
+
+## 26.9 O que falta
 
 As próximas partes da Etapa 15 trazem:
 
-- o manifesto de permissões e o pedido de permissão na tela;
 - a loja, com os apps de outros desenvolvedores;
 - a documentação das funções da `libtela` e da `libupaon` no kit;
 - o `ponte instalar`, para mandar um app ao aparelho pela rede;
 - as falhas nas bibliotecas dos apps ([seção 4.7](04-pacotes.md#47-falhas-de-segurança-nas-bibliotecas-dos-apps)).
 
-## 26.9 O teste
+## 26.10 O teste
 
 O `cargo xtask testar` monta o SDK (sem as imagens), cria o `ola-sdk` com o
 `upaon-sdk novo` numa pasta fora do repositório, como um desenvolvedor faria,
@@ -196,5 +236,9 @@ QEMU liga como o emulador do SDK liga.
 - Na partida 2p, o `farol` instala o app no boot
   (`upa: modo desenvolvedor: instalei ola-sdk`), o app aparece na tela
   inicial do celular, abre na tela toda e responde ao toque no botão
-  (`ola-sdk: toques = 1`). Depois, a seção Desenvolvedor das Configurações
-  mostra o modo ligado, e o interruptor desliga e liga de novo.
+  (`ola-sdk: toques = 1`). O botão da internet faz um `ping` no
+  computador: o núcleo recusa (`ola-sdk: internet = sem permissão`), o app
+  pede, a pergunta aparece, o teste toca em Permitir, e o `ping` responde.
+  Na seção Apps das Configurações, a internet do `ola-sdk` aparece dada, e o
+  interruptor a tira. Depois, a seção Desenvolvedor mostra o modo ligado, e o
+  interruptor desliga e liga de novo.

@@ -1,6 +1,7 @@
 //! O pedaço do TOML que os arquivos do `upa` usam: pares `chave = valor`,
 //! seções `[nome]`, listas de seções `[[nome]]`, textos entre aspas,
-//! números, `true`/`false` e tabelas de uma linha (`{ a = "b" }`).
+//! números, `true`/`false`, tabelas de uma linha (`{ a = "b" }`) e listas
+//! de uma linha (`["a", "b"]`).
 //! Comentários começam com `#`.
 
 use alloc::format;
@@ -13,6 +14,7 @@ pub enum Valor {
     Numero(u64),
     Logico(bool),
     Tabela(Vec<(String, Valor)>),
+    Lista(Vec<Valor>),
 }
 
 impl Valor {
@@ -37,6 +39,12 @@ impl Valor {
     pub fn tabela(&self) -> Option<&[(String, Valor)]> {
         match self {
             Valor::Tabela(t) => Some(t),
+            _ => None,
+        }
+    }
+    pub fn lista(&self) -> Option<&[Valor]> {
+        match self {
+            Valor::Lista(l) => Some(l),
             _ => None,
         }
     }
@@ -219,6 +227,27 @@ impl Leitor<'_> {
                     }
                 }
             }
+            Some(b'[') => {
+                self.resto = &self.resto[1..];
+                let mut itens = Vec::new();
+                loop {
+                    self.espacos();
+                    if let [b']', resto @ ..] = self.resto {
+                        self.resto = resto;
+                        return Ok(Valor::Lista(itens));
+                    }
+                    itens.push(self.valor()?);
+                    self.espacos();
+                    match self.resto {
+                        [b',', resto @ ..] => self.resto = resto,
+                        [b']', resto @ ..] => {
+                            self.resto = resto;
+                            return Ok(Valor::Lista(itens));
+                        }
+                        _ => return Err("faltou , ou ] na lista"),
+                    }
+                }
+            }
             Some(c) if c.is_ascii_digit() => {
                 let fim = self
                     .resto
@@ -291,6 +320,23 @@ mod testes {
         assert_eq!(valor(tabela, "modo").unwrap().texto(), Some("0755"));
         assert!(b[2].lista && b[3].lista);
         assert_eq!(b[3].valor("x"), Some(&Valor::Logico(false)));
+    }
+
+    #[test]
+    fn le_listas() {
+        let b = ler("a = [\"rede\", \"x\"]\nb = []\nc = [ 1 , 2 ]\n").unwrap();
+        let a: Vec<_> = b[0]
+            .valor("a")
+            .unwrap()
+            .lista()
+            .unwrap()
+            .iter()
+            .filter_map(Valor::texto)
+            .collect();
+        assert_eq!(a, ["rede", "x"]);
+        assert_eq!(b[0].valor("b"), Some(&Valor::Lista(Vec::new())));
+        assert_eq!(b[0].valor("c").unwrap().lista().unwrap().len(), 2);
+        assert!(ler("a = [\"x\"").is_err());
     }
 
     #[test]

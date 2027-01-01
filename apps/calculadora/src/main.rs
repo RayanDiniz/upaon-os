@@ -124,6 +124,8 @@ fn principal() -> i32 {
                 continue;
             }
             Evento::Colado(texto) => c.colar(&texto),
+            // A calculadora não pede permissões.
+            Evento::Permissao { .. } => continue,
             Evento::Tecla {
                 tecla,
                 apertada: true,

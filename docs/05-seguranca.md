@@ -37,7 +37,7 @@ Desde a Etapa 7, quase tudo desta seção existe; os detalhes e o que falta est�
 ## 5.4 Apps
 
 - Cada app roda com um usuário próprio do sistema e só enxerga a própria pasta em `/dados/apps/<app>/`.
-- O manifesto do app declara as permissões (rede, câmera, microfone, localização, arquivos do usuário). As sensíveis são aprovadas pela pessoa na primeira vez que o app precisa, e podem ser tiradas depois.
+- O manifesto do app declara as permissões (rede, câmera, microfone, localização, arquivos do usuário). As sensíveis são aprovadas pela pessoa na primeira vez que o app precisa, e podem ser tiradas depois. Desde a Etapa 15, o núcleo garante a internet: um app de fora (um programa com a marca `APP`) só tem os acessos que a pessoa deu, pedidos na tela pelo `vitral` e tirados nas Configurações ([seção 26.8](26-sdk.md#268-as-permissões)).
 - Só o `vitral` desenha na tela e só o serviço `entrada` lê toque e teclas. Um app recebe eventos apenas quando está em primeiro plano, o que impede um app escondido de ler o que se digita.
 - Câmera e microfone ligados aparecem sempre na barra de status.
 
