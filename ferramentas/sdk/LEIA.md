@@ -83,6 +83,14 @@ Na primeira vez, o Upaon pergunta à pessoa; depois, responde com o que ela
 decidiu, e ela muda nas Configurações, na seção Apps. Sem o sim, as
 chamadas de rede da `libupaon` voltam com `Erro::SemPermissao`.
 
+## Publicar na loja
+
+A loja do Upaon aceita apps de qualquer desenvolvedor com conta, grátis, e
+aprova sozinha, depois de uma conferência automática. Mande o
+`target/upaon/repositorio/` do seu app, com as duas arquiteturas, e a chave
+pública que o `upaon-sdk chave` mostra. Cada nova versão precisa de um
+número maior no `upaon.toml`.
+
 ## As bibliotecas
 
 As bibliotecas vêm compiladas, sem o código. O `upaon-sdk compilar` passa

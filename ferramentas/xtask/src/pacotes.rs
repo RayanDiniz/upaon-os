@@ -367,12 +367,27 @@ pub fn empacotar_compilados(arq: Arq, compilados: &Path) -> Result<PathBuf, Stri
         versao,
         |_| {},
     )?;
-    let mib = (total * 2 / (1024 * 1024) + 4).clamp(8, 128);
     let disco = repositorio(arq);
-    let no_disco: Vec<(String, Vec<u8>)> = no_disco
+    let mut no_disco: Vec<(String, Vec<u8>)> = no_disco
         .into_iter()
         .map(|(nome, dados)| (format!("{arq}/{nome}"), dados))
         .collect();
+    // A loja do teste (Etapa 15), se o `testar` publicou uma, ao lado do
+    // sistema: o `upa` procura em `/repositorio/loja/<arquitetura>`.
+    let loja = pasta_da_loja().join(arq.to_string());
+    if let Ok(entradas) = fs::read_dir(&loja) {
+        let mut nomes: Vec<String> = entradas
+            .filter_map(Result::ok)
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        nomes.sort();
+        for nome in nomes {
+            let dados = fs::read(loja.join(&nome)).map_err(|e| format!("lendo {nome}: {e}"))?;
+            no_disco.push((format!("loja/{arq}/{nome}"), dados));
+        }
+    }
+    let no_disco_total: usize = no_disco.iter().map(|(_, d)| d.len()).sum();
+    let mib = (no_disco_total * 2 / (1024 * 1024) + 4).clamp(8, 128);
     fs::write(&disco, ext2::criar_com(mib, ROTULO, &no_disco)?)
         .map_err(|e| format!("gravando {}: {e}", disco.display()))?;
     publicar(arq, compilados, &pasta_atualizada(arq), versao + 1, |r| {
@@ -516,6 +531,9 @@ fn montar_repositorio(
             descricao: receita.descricao.clone(),
             essencial: receita.essencial,
             dependencias: receita.dependencias.clone(),
+            titulo: String::new(),
+            desenvolvedor: String::new(),
+            permissoes: Vec::new(),
         });
         if receita.adulterado {
             // Depois de o índice guardar o SHA-256: o upa tem de recusar.
@@ -539,6 +557,32 @@ fn montar_repositorio(
         total += dados.len();
     }
     Ok((total, indice.pacotes.len(), arquivos))
+}
+
+/// A pasta da loja do teste (Etapa 15).
+pub fn pasta_da_loja() -> PathBuf {
+    caminhos::saida().join("loja")
+}
+
+/// Os nomes dos pacotes do sistema (as receitas): nenhum app da loja pode
+/// ter um deles.
+pub fn nomes_do_sistema() -> Result<Vec<String>, String> {
+    Ok(receitas()?.into_iter().map(|r| r.nome).collect())
+}
+
+/// As chaves de desenvolvimento da loja: `loja.chave`, que assina o índice
+/// da loja, e a lista de chaves da loja (`uso = "loja"`) assinada pela
+/// chave raiz de desenvolvimento.
+pub fn assinatura_da_loja() -> Result<upaon_loja::Assinatura, String> {
+    let raiz = upa_assinar::ler_ou_criar(&pasta_chaves().join("raiz.chave"))?;
+    let chave = upa_assinar::ler_ou_criar(&pasta_chaves().join("loja.chave"))?;
+    let lista = upaon_loja::lista_de_chaves(&upa_assinar::publica(&chave));
+    let lista_sig = upa_assinar::assinar(&raiz, lista.as_bytes());
+    Ok(upaon_loja::Assinatura {
+        chave,
+        lista,
+        lista_sig,
+    })
 }
 
 /// O disco do repositório local da arquitetura.

@@ -150,7 +150,7 @@ pub struct App {
 }
 
 /// As permissões que o Upaon conhece (veja `libtela::permissoes`).
-pub const PERMISSOES: &[&str] = &["rede"];
+pub const PERMISSOES: &[&str] = libupa::apps::PERMISSOES;
 
 impl App {
     pub fn ler(texto_app: &str) -> Result<App, String> {
@@ -497,6 +497,9 @@ pub fn repositorio_assinado(
             descricao: app.descricao.clone(),
             essencial: false,
             dependencias: Vec::new(),
+            titulo: app.titulo.clone(),
+            desenvolvedor: String::new(),
+            permissoes: app.permissoes.clone(),
         }],
     };
     let indice = indice.texto();

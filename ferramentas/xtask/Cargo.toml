@@ -9,6 +9,7 @@ publish = false
 libupa = { path = "../../libs/libupa", features = ["criar"] }
 upa-assinar = { path = "../upa-assinar" }
 upaon-ext2 = { path = "../ext2" }
+upaon-loja = { path = "../loja" }
 flate2 = "1.1"
 sha2 = "0.11"
 tar = "0.4"

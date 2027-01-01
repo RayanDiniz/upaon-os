@@ -227,6 +227,8 @@ struct App {
     pergunta: Option<Permissao>,
     /// O texto de `MudarPermissao` (das Configurações) enquanto chega.
     permissao_chegando: Vec<u8>,
+    /// O texto de `PedirLoja` (do app Loja) enquanto chega.
+    loja_chegando: Vec<u8>,
     /// Os textos de uma notificação e de uma cópia, enquanto chegam.
     notificacao_chegando: Vec<u8>,
     copia_chegando: Vec<u8>,
@@ -527,6 +529,9 @@ struct Vitral {
     entrada_de_ilha: i32,
     /// Por onde se pede batidas ao relógio de quadros, e o processo dele.
     relogio: Option<(Arquivo, u32)>,
+    /// O `upa` que o app Loja pediu (Etapa 15), rodando: o processo, a
+    /// janela da Loja e o pedido.
+    loja: Option<(u32, u32, String)>,
     /// A ilha de antes da última troca.
     ilha_antes: usize,
     notificacoes: Vec<Notificacao>,
@@ -867,9 +872,37 @@ fn relogio() -> i32 {
     }
 }
 
+/// `vitral --loja <instalar|remover> <app>`: o ajudante da loja. Roda o
+/// `upa` (com a saída nos erros do `vitral`, o console), espera e avisa o
+/// `vitral` pelo canal dele, a saída deste processo, com `LojaFeito`: o
+/// laço do `vitral` só acorda com uma mensagem.
+fn ajudante_da_loja(acao: &str, app: &str) -> i32 {
+    let codigo = processo::criar(
+        &format!("{PASTA_PROGRAMAS}/upa"),
+        &["upa", "loja", acao, app, "--sim"],
+        [HERDAR, 2, HERDAR],
+    )
+    .ok()
+    .and_then(|pid| processo::esperar(pid, false).ok().flatten())
+    .map_or(1, |(_, c)| c);
+    let _ = Mensagem::LojaFeito {
+        id: 0,
+        sucesso: codigo == 0,
+    }
+    .enviar(1);
+    0
+}
+
 fn principal() -> i32 {
     if libupaon::argumentos().nth(1) == Some("--relogio") {
         return relogio();
+    }
+    if libupaon::argumentos().nth(1) == Some("--loja") {
+        let args: Vec<&str> = libupaon::argumentos().skip(2).collect();
+        return match args[..] {
+            [acao, app] => ajudante_da_loja(acao, app),
+            _ => 2,
+        };
     }
     let mut nomes: Vec<&str> = libupaon::argumentos().skip(1).collect();
     let modo_sessao = nomes.first() == Some(&"--sessao");
@@ -979,6 +1012,7 @@ fn principal() -> i32 {
         nivel_minimo: false,
         entrada_de_ilha: 0,
         relogio: None,
+        loja: None,
         ilha_antes: 0,
         notificacoes: Vec::new(),
         area_de_transferencia: String::new(),
@@ -1458,7 +1492,9 @@ impl Vitral {
         if let Some((relogio, pid)) = self.relogio.take() {
             drop(relogio);
             let _ = processo::matar(pid);
-            let _ = processo::esperar(pid, false);
+            // O ajudante sai logo depois de avisar.
+            libupaon::dormir(10);
+            let _ = processo::esperar(pid, true);
         }
     }
 
@@ -1901,6 +1937,83 @@ impl Vitral {
             Some(Botao::Nao(_)) => self.responder_pergunta(id, false),
             Some(Botao::Sim(_)) => self.fechar_aviso(id),
             None => {}
+        }
+    }
+
+    // ---- A loja (Etapa 15) ----
+
+    /// O app Loja pediu para instalar ou remover um app: o `vitral` roda o
+    /// `upa` como a raiz, sem perguntar (o toque na Loja é a escolha da
+    /// pessoa), e avisa a Loja quando terminar.
+    fn pedir_loja(&mut self, id: u32, texto: &str) {
+        let partes: Vec<&str> = texto.split_whitespace().collect();
+        let nome_valido = |n: &str| {
+            !n.is_empty()
+                && n.len() <= 64
+                && n.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        };
+        let (acao, app) = match partes[..] {
+            [acao @ ("instalar" | "remover"), app] if nome_valido(app) => (acao, app),
+            _ => {
+                self.loja_feita(id, false);
+                return;
+            }
+        };
+        if self.loja.is_some() {
+            // Um pedido de cada vez.
+            self.loja_feita(id, false);
+            return;
+        }
+        // O ajudante roda o upa e avisa pelo canal do vitral quando acabar.
+        match processo::criar(
+            &format!("{PASTA_PROGRAMAS}/vitral"),
+            &["vitral", "--loja", acao, app],
+            [HERDAR, self.saida.descritor() as i64, HERDAR],
+        ) {
+            Ok(pid) => {
+                eimprimirln!("vitral: loja: {acao} {app}");
+                self.loja = Some((pid, id, format!("{acao} {app}")));
+            }
+            Err(e) => {
+                eimprimirln!("vitral: loja: não consegui rodar o upa: {e}");
+                self.loja_feita(id, false);
+            }
+        }
+    }
+
+    /// O ajudante avisou que o `upa` da loja terminou. Com sucesso, o
+    /// Início e a tela inicial do celular ganham (ou perdem) o app.
+    fn terminar_loja(&mut self, sucesso: bool) {
+        let Some((pid, id, pedido)) = self.loja.take() else {
+            return;
+        };
+        let _ = processo::esperar(pid, false);
+        eimprimirln!(
+            "vitral: loja: {pedido} {}",
+            if sucesso { "terminou" } else { "falhou" }
+        );
+        if sucesso {
+            // O ícone "Instalar o Upaon" da imagem de teste não vem do
+            // catálogo: continua.
+            let instalador = self
+                .catalogo
+                .iter()
+                .find(|e| e.programa == "instalador")
+                .cloned();
+            self.catalogo = catalogo::ler();
+            self.catalogo.extend(instalador);
+            if self.movel.as_ref().is_some_and(|m| m.app.is_none()) {
+                self.anunciar_inicio();
+            }
+            self.recompor(self.tela_toda());
+        }
+        self.loja_feita(id, sucesso);
+    }
+
+    fn loja_feita(&self, id: u32, sucesso: bool) {
+        if let Some(app) = self.app(id) {
+            let _ = Mensagem::LojaFeito { id, sucesso }.enviar(app.eventos.descritor());
         }
     }
 
@@ -3315,6 +3428,7 @@ impl Vitral {
             aviso_chegando: Vec::new(),
             pergunta: None,
             permissao_chegando: Vec::new(),
+            loja_chegando: Vec::new(),
             notificacao_chegando: Vec::new(),
             copia_chegando: Vec::new(),
             arraste_chegando: Vec::new(),
@@ -4249,6 +4363,7 @@ impl Vitral {
                 }
             }
             Mensagem::Batida => self.batida(),
+            Mensagem::LojaFeito { sucesso, .. } => self.terminar_loja(sucesso),
             Mensagem::Notificar {
                 id,
                 fim,
@@ -4388,6 +4503,25 @@ impl Vitral {
                 {
                     self.guardar_permissao(app, p, resposta == "sim");
                 }
+            }
+            Mensagem::PedirLoja {
+                id,
+                fim,
+                tamanho,
+                bytes,
+            } => {
+                let Some((programa, texto)) =
+                    self.juntar_texto(id, |a| &mut a.loja_chegando, fim, tamanho, &bytes)
+                else {
+                    return;
+                };
+                // Só o app Loja do sistema instala e remove (um app de
+                // fora não pode ter o nome de um pacote do sistema).
+                if programa != "loja" {
+                    eimprimirln!("vitral: {programa} tentou usar a loja");
+                    return;
+                }
+                self.pedir_loja(id, &texto);
             }
             Mensagem::PedirColar { id } => {
                 let Some(app) = self.app(id) else { return };

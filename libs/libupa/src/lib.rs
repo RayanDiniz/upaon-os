@@ -7,7 +7,8 @@
 //! - [`indice`]: o `indice.toml` do repositório;
 //! - [`tar`] e [`pacote`]: o `.upa`, um `tar` comprimido com zstd;
 //! - [`assinatura`]: chaves e assinaturas Ed25519;
-//! - [`resolver`]: que versões instalar.
+//! - [`resolver`]: que versões instalar;
+//! - [`apps`]: as regras de um app de fora (modo desenvolvedor e loja).
 //!
 //! Não depende do Upaon (nem de `std`), então os testes rodam no computador.
 
@@ -17,6 +18,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+pub mod apps;
 pub mod assinatura;
 pub mod indice;
 pub mod manifesto;

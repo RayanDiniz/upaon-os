@@ -6,6 +6,12 @@
 //!   (assinatura em `indice.sig`);
 //! - o índice traz o SHA-256 de cada `.upa`.
 //!
+//! A loja (Etapa 15) usa a mesma cadeia com uma lista de chaves própria,
+//! marcada com `uso = "loja"` no começo do `chaves.toml`. Uma lista da loja
+//! nunca vale para o repositório do sistema, e a do sistema nunca vale para
+//! a loja: a chave da loja, que aprova os apps sozinha, não assina o
+//! sistema.
+//!
 //! Uma assinatura é um texto:
 //!
 //! ```toml
@@ -82,11 +88,27 @@ pub fn ler_chaves(texto: &str) -> Result<Vec<Chave>, String> {
     Ok(chaves)
 }
 
+/// Para que serve uma lista de chaves: o `uso` do começo do `chaves.toml`
+/// (sem ele, o repositório do sistema).
+pub fn uso(chaves: &str) -> Option<String> {
+    texto::ler(chaves)
+        .ok()
+        .and_then(|b| b[0].texto("uso").map(String::from))
+}
+
 /// O texto de um `chaves.toml`.
 pub fn texto_chaves(chaves: &[Chave]) -> String {
+    texto_chaves_com_uso(chaves, None)
+}
+
+/// O texto de um `chaves.toml` com `uso` (como `"loja"`).
+pub fn texto_chaves_com_uso(chaves: &[Chave], uso: Option<&str>) -> String {
     let mut t = String::from(
         "# Chaves de publicação do repositório. Assinado pela chave raiz em chaves.sig.\n",
     );
+    if let Some(uso) = uso {
+        t.push_str(&format!("uso = {}\n", texto::aspas(uso)));
+    }
     for c in chaves {
         t.push_str(&format!(
             "\n[[chave]]\nnome = {}\npublica = \"{}\"\n",
@@ -104,6 +126,9 @@ pub enum Desconfianca {
     ListaDeChaves,
     /// `indice.sig` não é de nenhuma chave de publicação da lista.
     Indice,
+    /// A lista de chaves é de outro uso (a da loja no lugar da do sistema,
+    /// ou o contrário).
+    Uso,
     /// Algum dos arquivos está malformado.
     Formato(String),
 }
@@ -117,12 +142,14 @@ impl core::fmt::Display for Desconfianca {
             Desconfianca::Indice => {
                 f.write_str("o índice não foi assinado por uma chave de publicação confiável")
             }
+            Desconfianca::Uso => f.write_str("a lista de chaves é de outro uso (sistema ou loja)"),
             Desconfianca::Formato(e) => write!(f, "arquivo malformado: {e}"),
         }
     }
 }
 
-/// Confere a cadeia toda e devolve o índice, se for confiável.
+/// Confere a cadeia toda e devolve o índice, se for confiável. Recusa uma
+/// lista de chaves da loja.
 pub fn conferir_repositorio(
     raiz: &ChavePublica,
     chaves: &str,
@@ -130,8 +157,34 @@ pub fn conferir_repositorio(
     indice: &str,
     indice_sig: &str,
 ) -> Result<Indice, Desconfianca> {
+    conferir_com_uso(raiz, chaves, chaves_sig, indice, indice_sig, None)
+}
+
+/// Como [`conferir_repositorio`], para a loja: a lista de chaves tem de ter
+/// `uso = "loja"`.
+pub fn conferir_loja(
+    raiz: &ChavePublica,
+    chaves: &str,
+    chaves_sig: &str,
+    indice: &str,
+    indice_sig: &str,
+) -> Result<Indice, Desconfianca> {
+    conferir_com_uso(raiz, chaves, chaves_sig, indice, indice_sig, Some("loja"))
+}
+
+fn conferir_com_uso(
+    raiz: &ChavePublica,
+    chaves: &str,
+    chaves_sig: &str,
+    indice: &str,
+    indice_sig: &str,
+    esperado: Option<&str>,
+) -> Result<Indice, Desconfianca> {
     if !confere(raiz, chaves.as_bytes(), chaves_sig) {
         return Err(Desconfianca::ListaDeChaves);
+    }
+    if uso(chaves).as_deref() != esperado {
+        return Err(Desconfianca::Uso);
     }
     let lista = ler_chaves(chaves).map_err(Desconfianca::Formato)?;
     if !lista
@@ -219,6 +272,32 @@ mod testes {
         assert_eq!(
             conferir_repositorio(&publica(&RAIZ), &c, &cs, &i, &is),
             Err(Desconfianca::Indice)
+        );
+    }
+
+    #[test]
+    fn a_lista_da_loja_so_vale_para_a_loja() {
+        let chaves = texto_chaves_com_uso(
+            &[Chave {
+                nome: "loja".into(),
+                publica: publica(&PUBLICACAO),
+            }],
+            Some("loja"),
+        );
+        let cs = assinar(&RAIZ, chaves.as_bytes());
+        let i = String::from("versao = 1\narquitetura = \"x86_64\"\n");
+        let is = assinar(&PUBLICACAO, i.as_bytes());
+        let raiz = publica(&RAIZ);
+        assert_eq!(uso(&chaves).as_deref(), Some("loja"));
+        assert!(conferir_loja(&raiz, &chaves, &cs, &i, &is).is_ok());
+        assert_eq!(
+            conferir_repositorio(&raiz, &chaves, &cs, &i, &is),
+            Err(Desconfianca::Uso)
+        );
+        let (c, cs, i, is) = repositorio();
+        assert_eq!(
+            conferir_loja(&raiz, &c, &cs, &i, &is),
+            Err(Desconfianca::Uso)
         );
     }
 }

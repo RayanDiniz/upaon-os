@@ -39,10 +39,14 @@ pub fn testar(arqs: &[Arq]) -> Result<(), String> {
         "libformatar",
         "--package",
         "upaon-sdk",
+        "--package",
+        "upaon-loja",
     ]))?;
     // O SDK e um app feito com ele, que o repositório local publica.
     let sdk = crate::sdk::gerar(false)?;
     crate::sdk::app_de_exemplo(&sdk)?;
+    // A loja do teste, com um app publicado por uma conta (Etapa 15).
+    crate::sdk::loja_de_teste(&sdk)?;
     // O ponte de verdade, que a partida da rede usa para abrir o shell.
     executar(cargo().args(["build", "--quiet", "--package", "ponte"]))?;
     let ponte = caminhos::raiz()
@@ -86,6 +90,8 @@ pub fn verificar() -> Result<(), String> {
         "libformatar",
         "--package",
         "upaon-sdk",
+        "--package",
+        "upaon-loja",
         "--all-features",
         "--tests",
         "--",

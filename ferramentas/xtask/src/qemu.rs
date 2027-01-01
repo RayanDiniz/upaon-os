@@ -1743,10 +1743,11 @@ fn testar_graficos(sessao: &mut Sessao) -> Result<(), String> {
         l.starts_with("calculadora: 3") && l.ends_with("3 = 9")
     })?;
 
-    // O menu Início abre o terminal (o primeiro item). O menu tem os três
-    // apps (Terminal, Calculadora e Configurações), "Desligar" e "Sair".
+    // O menu Início abre o terminal (o primeiro item). O menu tem os quatro
+    // apps (Terminal, Calculadora, Configurações e Loja), "Desligar" e
+    // "Sair".
     qmp.tocar(60, altura - 20, largura, altura)?;
-    let menu_y = altura - 40 - (5 * 36 + 16);
+    let menu_y = altura - 40 - (6 * 36 + 16);
     qmp.tocar(130, menu_y + 8 + 18, largura, altura)?;
     janela_do_vitral(sessao, "terminal", "em", limite)?;
     sessao.esperar("terminal: pronto", limite)?;
@@ -2087,6 +2088,11 @@ fn testar_movel(sessao: &mut Sessao) -> Result<(), String> {
     sessao.esperar(&format!("vitral: {app} saiu"), limite)?;
     let tela = inicio(sessao)?;
 
+    // Etapa 15, a loja: o app Loja lista o ola-loja, que a conta do teste
+    // publicou; um toque em Instalar pede ao vitral, que roda o upa; o app
+    // aparece na tela inicial, abre e responde ao toque.
+    let tela = testar_loja(sessao, &mut qmp, &tela, (largura, altura))?;
+
     // Parte 2: o botão de energia suspende (a tela apaga) e acorda.
     qmp.executar(r#"{"execute":"system_powerdown"}"#)?;
     sessao.esperar_do_vitral("o celular suspenso", limite, |l| l == "vitral: suspenso")?;
@@ -2113,8 +2119,9 @@ fn testar_movel(sessao: &mut Sessao) -> Result<(), String> {
     // interruptor a tira.
     let (x, y) = config.lugar("apps")?;
     qmp.tocar_com_dedo(x, y, largura, altura)?;
+    // A lista tem também o app que a Loja instalou, que ainda não pediu.
     let linha = sessao.esperar_linha("a seção Apps", limite, |l| {
-        l.starts_with(&format!("configuracoes: tela apps ({app} rede sim);"))
+        l.starts_with("configuracoes: tela apps (") && l.contains(&format!("{app} rede sim"))
     })?;
     let apps = TelaDoInstalador {
         linha,
@@ -2123,7 +2130,7 @@ fn testar_movel(sessao: &mut Sessao) -> Result<(), String> {
     let (x, y) = apps.lugar(&format!("{app}-rede"))?;
     qmp.tocar_com_dedo(x, y, largura, altura)?;
     sessao.esperar_linha("a permissão tirada", limite, |l| {
-        l.starts_with(&format!("configuracoes: tela apps ({app} rede não);"))
+        l.starts_with("configuracoes: tela apps (") && l.contains(&format!("{app} rede não"))
     })?;
     sessao.esperar_do_vitral("a permissão tirada no vitral", limite, |l| {
         l == format!("vitral: {app} não pode usar rede")
@@ -2234,6 +2241,94 @@ fn testar_movel(sessao: &mut Sessao) -> Result<(), String> {
         l.trim() == "movel-desligado"
     })?;
     Ok(())
+}
+
+/// A loja no celular (Etapa 15, parte 4). Devolve a tela inicial no fim,
+/// com os apps fechados.
+fn testar_loja(
+    sessao: &mut Sessao,
+    qmp: &mut crate::qmp::Qmp,
+    tela: &TelaDoInstalador,
+    (largura, altura): (i32, i32),
+) -> Result<TelaDoInstalador, String> {
+    let limite = Duration::from_secs(30);
+    let app = crate::sdk::APP_DA_LOJA;
+    let inicio = |sessao: &mut Sessao| -> Result<TelaDoInstalador, String> {
+        let linha = sessao.esperar_do_vitral("a tela inicial do celular", limite, |l| {
+            l.starts_with("vitral: móvel: tela inicial;")
+        })?;
+        Ok(TelaDoInstalador {
+            linha,
+            origem: (0, 0),
+        })
+    };
+    if tela.lugar(app).is_ok() {
+        return Err(format!(
+            "o {app} já estava na tela inicial antes de instalar"
+        ));
+    }
+    let (x, y) = tela.lugar("loja")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    let linha = sessao.esperar_linha("a Loja", Duration::from_secs(60), |l| {
+        l.starts_with(&format!("loja: tela ({app} não instalado);"))
+    })?;
+    sessao.esperar_do_vitral("a Loja na tela", limite, |l| {
+        l == "vitral: móvel: loja na tela"
+    })?;
+    let loja = TelaDoInstalador {
+        linha,
+        origem: (0, 56),
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    let _ = qmp.captura(&caminhos::saida().join("movel-loja.ppm"))?;
+    let (x, y) = loja.lugar(app)?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    sessao.esperar(&format!("loja: instalando {app}"), limite)?;
+    sessao.esperar(
+        &format!("upa: loja: instalei {app}"),
+        Duration::from_secs(180),
+    )?;
+    sessao.esperar(&format!("loja: {app} instalado"), limite)?;
+    sessao.esperar_linha("a Loja depois de instalar", Duration::from_secs(60), |l| {
+        l.starts_with(&format!("loja: tela ({app} instalado);"))
+    })?;
+    sessao.esperar_do_vitral("o pedido da loja no vitral", limite, |l| {
+        l == format!("vitral: loja: instalar {app} terminou")
+    })?;
+    std::thread::sleep(Duration::from_millis(300));
+    let _ = qmp.captura(&caminhos::saida().join("movel-loja-instalado.ppm"))?;
+
+    // O app novo, na tela inicial.
+    let (x, y) = tela.lugar("pilula")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    let com_o_app = inicio(sessao)?;
+    let (x, y) = com_o_app.lugar(app)?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    let linha = sessao.esperar_linha("a janela do app da loja", limite, |l| {
+        l.starts_with(&format!("{app}: janela aberta;"))
+    })?;
+    sessao.esperar_do_vitral("o app da loja na tela", limite, |l| {
+        l == format!("vitral: móvel: {app} na tela")
+    })?;
+    let janela = TelaDoInstalador {
+        linha,
+        origem: (0, 56),
+    };
+    let (x, y) = janela.lugar("botao")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    sessao.esperar(&format!("{app}: toques = 1"), limite)?;
+
+    // Fecha o app e a Loja pela tela inicial.
+    let (x, y) = tela.lugar("pilula")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    let mut abertos = inicio(sessao)?;
+    for fechado in [app, "loja"] {
+        let (x, y) = abertos.lugar(&format!("fechar:{fechado}"))?;
+        qmp.tocar_com_dedo(x, y, largura, altura)?;
+        sessao.esperar(&format!("vitral: {fechado} saiu"), limite)?;
+        abertos = inicio(sessao)?;
+    }
+    Ok(abertos)
 }
 
 /// A partida 2q: a resolução 1024x768, escolhida para este boot e ainda sem
@@ -3050,7 +3145,10 @@ fn testar_atualizar(sessao: &mut Sessao, arq: Arq, limite: Duration) -> Result<(
     elevar(sessao, "upa atualizar --sim", false)?;
     let nova = crate::pacotes::VERSAO_ATUALIZADA;
     sessao.esperar(&format!("ola 0.1.0 → {nova}"), limite)?;
-    sessao.esperar("Pronto: geração 5 em uso.", Duration::from_secs(300))?;
+    sessao.esperar(
+        &format!("Pronto: geração {GERACAO_ATUALIZADA} em uso."),
+        Duration::from_secs(300),
+    )?;
     sessao.comando("upa lista")?;
     sessao.esperar_linha("o ola atualizado", limite, |l| {
         l.trim_start().starts_with("ola ") && l.contains(&nova.to_string())
@@ -3072,7 +3170,10 @@ fn testar_atualizar(sessao: &mut Sessao, arq: Arq, limite: Duration) -> Result<(
     elevar(sessao, "upa atualizar --sim", false)?;
     let quebrada = crate::pacotes::VERSAO_QUEBRADA;
     sessao.esperar(&format!("nucleo 0.1.0 → {quebrada}"), limite)?;
-    sessao.esperar("Pronto: geração 6 em uso.", Duration::from_secs(300))?;
+    sessao.esperar(
+        &format!("Pronto: geração {GERACAO_QUEBRADA} em uso."),
+        Duration::from_secs(300),
+    )?;
     drop(quebrado);
     // De volta ao repositório local, para as próximas partidas.
     elevar(sessao, "upa repositorio /repositorio/{arquitetura}", false)?;
@@ -3080,40 +3181,60 @@ fn testar_atualizar(sessao: &mut Sessao, arq: Arq, limite: Duration) -> Result<(
     Ok(())
 }
 
-/// As partidas 3b e 3c: a geração 6 (instalada na partida 3) tem um núcleo
-/// que trava na entrada. O gerenciador de boot tenta três vezes; na quarta,
-/// volta sozinho para a geração 5, e o `farol` passa a usar a 5. (A 4 é a
-/// do app do SDK, instalada antes da partida 2p.)
+/// As gerações da partida 3: a do `upa atualizar` e a do núcleo que trava.
+/// (A 4 é a do app do SDK, instalada no boot da partida 2p, e a 5 a do app
+/// que a Loja instala na 2p.)
+const GERACAO_ATUALIZADA: u32 = 6;
+const GERACAO_QUEBRADA: u32 = 7;
+
+/// As partidas 3b e 3c: a geração [`GERACAO_QUEBRADA`] (instalada na
+/// partida 3) tem um núcleo que trava na entrada. O gerenciador de boot
+/// tenta três vezes; na quarta, volta sozinho para a
+/// [`GERACAO_ATUALIZADA`], e o `farol` passa a usar essa.
 fn testar_volta_sozinha(arq: Arq, iso: &Path, disco: &Path, porta: u16) -> Result<(), String> {
     // As mensagens do gerenciador de boot passam pelo console do UEFI, que
     // no ARM troca as letras acentuadas por "?": o teste olha só o resto.
     let ligando =
         |n: u32| move |l: &str| l.contains("ligando a ger") && l.contains(&format!(" {n} ("));
     for vez in 1..=3 {
-        println!("==> [{arq}] Partida 3b: o núcleo da geração 6 não liga ({vez} de 3)");
+        println!(
+            "==> [{arq}] Partida 3b: o núcleo da geração {GERACAO_QUEBRADA} não liga ({vez} de 3)"
+        );
         let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
-        sessao.esperar_linha("o boot da geração 6", TEMPO_LIMITE, ligando(6))?;
+        sessao.esperar_linha(
+            "o boot da geração quebrada",
+            TEMPO_LIMITE,
+            ligando(GERACAO_QUEBRADA),
+        )?;
         if sessao
             .esperar(SINAL_INICIADO, Duration::from_secs(8))
             .is_ok()
         {
-            return Err("o núcleo quebrado da geração 6 chegou a ligar".into());
+            return Err("o núcleo quebrado chegou a ligar".into());
         }
         drop(sessao);
     }
-    println!("==> [{arq}] Partida 3c: o gerenciador de boot volta sozinho para a geração 5");
+    println!(
+        "==> [{arq}] Partida 3c: o gerenciador de boot volta sozinho para a geração {GERACAO_ATUALIZADA}"
+    );
     let mut sessao = Sessao::abrir(arq, iso, disco, porta)?;
     sessao.esperar_linha("o aviso da volta", TEMPO_LIMITE, |l| {
-        l.contains(" 6 n") && l.contains("3 vezes seguidas")
+        l.contains(&format!(" {GERACAO_QUEBRADA} n")) && l.contains("3 vezes seguidas")
     })?;
-    sessao.esperar_linha("o boot da geração 5", TEMPO_LIMITE, ligando(5))?;
+    sessao.esperar_linha(
+        "o boot da geração atualizada",
+        TEMPO_LIMITE,
+        ligando(GERACAO_ATUALIZADA),
+    )?;
     sessao.esperar_inicio()?;
     let limite = Duration::from_secs(30);
     entrar(&mut sessao, USUARIO, SENHA)?;
     sessao.comando("diario -s farol")?;
-    sessao.esperar("passei a usar a 5", limite)?;
+    sessao.esperar(&format!("passei a usar a {GERACAO_ATUALIZADA}"), limite)?;
     sessao.comando("upa geracoes")?;
-    sessao.esperar_linha("a geração 5 em uso", limite, |l| l.starts_with("*   5"))?;
+    sessao.esperar_linha("a geração atualizada em uso", limite, |l| {
+        l.starts_with(&format!("*   {GERACAO_ATUALIZADA}"))
+    })?;
     drop(sessao);
     Ok(())
 }

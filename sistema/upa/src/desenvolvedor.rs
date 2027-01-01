@@ -25,12 +25,11 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use libupa::assinatura::{self, ChavePublica};
-use libupa::manifesto::Conteudo;
 use libupaon::arquivos::{self, Arquivo};
 use libupaon::imprimirln;
 
+use crate::R;
 use crate::repositorio::{self, DoDesenvolvedor};
-use crate::{R, geracao, instalar};
 
 pub const ARQUIVO: &str = "/config/desenvolvedor.toml";
 
@@ -222,62 +221,14 @@ pub fn instalar_da_pasta(pasta: &str, sim: bool, no_boot: bool) -> Result<Vec<St
             }
         }
     };
-    // O repositório do sistema, para nenhum app tomar o nome de um pacote
-    // dele (pode não estar acessível: aí valem os pacotes instalados).
-    let do_sistema: Vec<String> = repositorio::abrir()
-        .map(|r| r.indice.pacotes.into_iter().map(|p| p.nome).collect())
-        .unwrap_or_default();
-    let atual = geracao::atual();
-    let instalados = match atual {
-        Some(n) => geracao::pacotes(n)?,
-        None => return Err("nenhuma geração instalada".into()),
-    };
-    let mut pedidos = Vec::new();
-    for entrada in &repo.indice.pacotes {
-        let nome = &entrada.nome;
-        if do_sistema.contains(nome) || entrada.essencial {
-            return Err(format!("recusei {nome}: é o nome de um pacote do sistema"));
-        }
-        if let Some(v) = instalados.get(nome)
-            && instalar::manifesto(nome, v).is_ok_and(|m| m.essencial)
-        {
-            return Err(format!("recusei {nome}: é um pacote do sistema"));
-        }
-        if !entrada.dependencias.is_empty() {
-            return Err(format!(
-                "recusei {nome}: um app de desenvolvedor não tem dependências"
-            ));
-        }
-        let maior = repo.indice.versoes(nome).first().map(|e| e.versao);
-        if maior.is_some_and(|m| instalados.get(nome).is_none_or(|v| m > *v))
-            && !pedidos.contains(nome)
-        {
-            pedidos.push(nome.clone());
-        }
-    }
-    if pedidos.is_empty() {
-        if !no_boot {
-            imprimirln!("Nada a fazer: os apps de {pasta} já estão instalados.");
-        }
-        return Ok(Vec::new());
-    }
-    // Cada pacote só pode trazer o próprio programa e os próprios dados.
-    for nome in &pedidos {
-        let versao = repo.indice.versoes(nome)[0].versao;
-        let upa = repo.baixar(nome, &versao)?;
-        let pacote = libupa::pacote::abrir(&upa).map_err(|e| format!("recusei {nome}: {e}"))?;
-        conferir_arquivos(nome, &pacote.manifesto)?;
-    }
-    let novo = libupa::resolver::instalar(&repo.indice, &instalados, &pedidos)?;
-    crate::mudar(
+    let nomes: Vec<String> = repo.indice.pacotes.iter().map(|p| p.nome.clone()).collect();
+    crate::apps_de_fora::instalar(
         &repo,
-        atual,
-        &instalados,
-        novo,
+        &nomes,
         sim || no_boot,
+        no_boot,
         &format!("desenvolvedor ({chave})"),
-    )?;
-    Ok(pedidos)
+    )
 }
 
 /// Um nome de chave que ainda não está na lista.
@@ -294,50 +245,4 @@ fn nome_livre(config: &Config, nome: &str) -> String {
         n += 1;
     }
     candidato
-}
-
-/// A marca de app de fora no programa (Etapa 15).
-const APP: u32 = libupaon::abi::permissao::APP;
-
-/// Um app de desenvolvedor só traz `bin/<nome>` (com a marca de app de
-/// fora), `dados/apps/<nome>.toml` e arquivos em `dados/<nome>/`, sem a
-/// marca de rodar como dono.
-pub fn conferir_arquivos(nome: &str, m: &libupa::manifesto::Manifesto) -> R {
-    let programa = format!("bin/{nome}");
-    let inicio = format!("dados/apps/{nome}.toml");
-    let dados = format!("dados/{nome}/");
-    for a in &m.arquivos {
-        let caminho = &a.caminho;
-        let permitido = *caminho == programa || *caminho == inicio || caminho.starts_with(&dados);
-        if !permitido || !libupa::caminho_seguro(caminho) {
-            return Err(format!(
-                "recusei {nome}: um app de desenvolvedor não pode trazer {caminho}"
-            ));
-        }
-        // O programa do app tem a marca de app de fora: o núcleo só o deixa
-        // usar o que a pessoa deu (a internet, por exemplo). Nenhum arquivo
-        // tem outra marca especial (rodar como o dono).
-        let marca = if *caminho == programa { APP } else { 0 };
-        match &a.conteudo {
-            Conteudo::Dados { modo, .. } if modo & 0o7000 != marca => {
-                return Err(if marca == APP {
-                    format!(
-                        "recusei {nome}: {caminho} não tem a marca de app ({modo:04o}; empacote com o upaon-sdk)"
-                    )
-                } else {
-                    format!("recusei {nome}: {caminho} pede permissões especiais ({modo:04o})")
-                });
-            }
-            Conteudo::Ligado(_) => {
-                return Err(format!("recusei {nome}: {caminho} é uma ligação"));
-            }
-            _ => {}
-        }
-    }
-    if m.essencial {
-        return Err(format!(
-            "recusei {nome}: um app de desenvolvedor não é essencial"
-        ));
-    }
-    Ok(())
 }

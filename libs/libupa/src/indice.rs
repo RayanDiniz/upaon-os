@@ -17,6 +17,10 @@
 //! essencial = true
 //! dependencias = { base = ">=0.1" }
 //! ```
+//!
+//! No índice da loja (Etapa 15), cada app traz também `titulo`,
+//! `desenvolvedor` e `permissoes` (como `["rede"]`), para a loja mostrar
+//! sem baixar o pacote.
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -36,6 +40,11 @@ pub struct Entrada {
     pub descricao: String,
     pub essencial: bool,
     pub dependencias: Vec<(String, Requisito)>,
+    /// Só na loja: o nome do app no Início, a conta de quem publicou e as
+    /// permissões que o app pode pedir. Vazios nos outros índices.
+    pub titulo: String,
+    pub desenvolvedor: String,
+    pub permissoes: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,6 +118,18 @@ impl Indice {
                     .and_then(Valor::logico)
                     .unwrap_or(false),
                 dependencias,
+                titulo: bloco.texto("titulo").unwrap_or("").into(),
+                desenvolvedor: bloco.texto("desenvolvedor").unwrap_or("").into(),
+                permissoes: bloco
+                    .valor("permissoes")
+                    .and_then(Valor::lista)
+                    .map(|l| {
+                        l.iter()
+                            .filter_map(Valor::texto)
+                            .map(String::from)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             });
         }
         Ok(indice)
@@ -133,6 +154,16 @@ impl Indice {
                 .map(|(n, r)| format!("{} = {}", chave(n), aspas(&r.to_string())))
                 .collect();
             t.push_str(&format!("dependencias = {{ {} }}\n", deps.join(", ")));
+            if !p.titulo.is_empty() {
+                t.push_str(&format!("titulo = {}\n", aspas(&p.titulo)));
+            }
+            if !p.desenvolvedor.is_empty() {
+                t.push_str(&format!("desenvolvedor = {}\n", aspas(&p.desenvolvedor)));
+            }
+            if !p.permissoes.is_empty() {
+                let lista: Vec<String> = p.permissoes.iter().map(|x| aspas(x)).collect();
+                t.push_str(&format!("permissoes = [{}]\n", lista.join(", ")));
+            }
         }
         t
     }
@@ -169,6 +200,9 @@ mod testes {
                 descricao: "Diz olá".into(),
                 essencial: false,
                 dependencias: alloc::vec![("base".into(), Requisito::ler(">=0.1").unwrap())],
+                titulo: "Olá".into(),
+                desenvolvedor: "maria".into(),
+                permissoes: alloc::vec!["rede".into()],
             }],
         };
         let lido = Indice::ler(&i.texto()).unwrap();

@@ -59,6 +59,8 @@ pub enum Evento {
         permissao: crate::Permissao,
         dada: bool,
     },
+    /// O pedido do app Loja terminou ([`Janela::pedir_loja`]).
+    LojaFeito { sucesso: bool },
 }
 
 pub struct Janela {
@@ -355,6 +357,22 @@ impl Janela {
         }
     }
 
+    /// Pede ao `vitral` para instalar (`instalar`) ou remover (`remover`)
+    /// um app da loja (só o app Loja pode). A resposta chega como
+    /// [`Evento::LojaFeito`].
+    pub fn pedir_loja(&self, acao: &str, app: &str) {
+        let texto = alloc::format!("{acao} {app}");
+        for (fim, tamanho, bytes) in crate::protocolo::pedacos_de_texto(&texto) {
+            let _ = Mensagem::PedirLoja {
+                id: self.id,
+                fim,
+                tamanho,
+                bytes,
+            }
+            .enviar(descritor::SAIDA);
+        }
+    }
+
     pub fn pronto(&self) {
         let _ = Mensagem::Pronto { id: self.id }.enviar(descritor::SAIDA);
     }
@@ -389,6 +407,9 @@ impl Janela {
                 }
                 Mensagem::AvisoFechado { id } if id == self.id => {
                     return Some(Evento::AvisoFechado);
+                }
+                Mensagem::LojaFeito { id, sucesso } if id == self.id => {
+                    return Some(Evento::LojaFeito { sucesso });
                 }
                 Mensagem::Permissao {
                     id,

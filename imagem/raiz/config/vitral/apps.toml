@@ -19,3 +19,9 @@ nome = "Configurações"
 programa = "configuracoes"
 largura = 760
 altura = 480
+
+[[app]]
+nome = "Loja"
+programa = "loja"
+largura = 640
+altura = 520
