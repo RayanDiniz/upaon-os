@@ -29,6 +29,8 @@
 //! | `PedirPermissao` | app para o `vitral`: o app precisa de uma permissão (a pessoa responde, Etapa 15) |
 //! | `Permissao` | `vitral` para o app: a resposta |
 //! | `MudarPermissao` | as Configurações para o `vitral`: a pessoa deu ou tirou uma permissão de um app (em pedaços) |
+//! | `PedirLoja` | o app Loja para o `vitral`: instale ou remova um app da loja (em pedaços) |
+//! | `LojaFeito` | `vitral` para o app Loja: o pedido terminou |
 //! | `Batida` | do relógio de quadros do `vitral` para ele mesmo: hora de desenhar o próximo quadro de uma animação |
 
 pub const TAMANHO: usize = 32;
@@ -234,6 +236,19 @@ pub enum Mensagem {
         fim: bool,
         tamanho: u8,
         bytes: [u8; AVISO_MAXIMO],
+    },
+    /// Um pedaço do texto `instalar <app>` ou `remover <app>`: o app Loja
+    /// pede ao `vitral`, que roda o `upa` como a raiz (só o app Loja pode).
+    PedirLoja {
+        id: u32,
+        fim: bool,
+        tamanho: u8,
+        bytes: [u8; AVISO_MAXIMO],
+    },
+    /// O pedido da loja terminou.
+    LojaFeito {
+        id: u32,
+        sucesso: bool,
     },
     /// Um pedaço do texto da área de transferência, para o app que pediu.
     Colado {
@@ -470,6 +485,12 @@ impl Mensagem {
                 fim,
                 tamanho,
                 bytes,
+            }
+            | Mensagem::PedirLoja {
+                id,
+                fim,
+                tamanho,
+                bytes,
             } => {
                 b[0] = match self {
                     Mensagem::Notificar { .. } => 24,
@@ -477,6 +498,7 @@ impl Mensagem {
                     Mensagem::Colado { .. } => 27,
                     Mensagem::Arrastar { .. } => 28,
                     Mensagem::MudarPermissao { .. } => 36,
+                    Mensagem::PedirLoja { .. } => 37,
                     _ => 30,
                 };
                 b[8] = fim as u8;
@@ -526,6 +548,11 @@ impl Mensagem {
                 b[0] = 35;
                 b[1] = permissao;
                 b[2] = dada as u8;
+                b[4..8].copy_from_slice(&id.to_le_bytes());
+            }
+            Mensagem::LojaFeito { id, sucesso } => {
+                b[0] = 38;
+                b[1] = sucesso as u8;
                 b[4..8].copy_from_slice(&id.to_le_bytes());
             }
             Mensagem::PedirColar { id } => {
@@ -604,7 +631,7 @@ impl Mensagem {
                 bytes: b[12..12 + AVISO_MAXIMO].try_into().ok()?,
             },
             23 => Mensagem::AvisoFechado { id: palavra(b, 4) },
-            24 | 25 | 27 | 28 | 30 | 36 => {
+            24 | 25 | 27 | 28 | 30 | 36 | 37 => {
                 let (id, fim, tamanho) = (palavra(b, 4), b[8] != 0, b[9].min(AVISO_MAXIMO as u8));
                 let bytes: [u8; AVISO_MAXIMO] = b[12..12 + AVISO_MAXIMO].try_into().ok()?;
                 match b[0] {
@@ -638,6 +665,12 @@ impl Mensagem {
                         tamanho,
                         bytes,
                     },
+                    37 => Mensagem::PedirLoja {
+                        id,
+                        fim,
+                        tamanho,
+                        bytes,
+                    },
                     _ => Mensagem::Soltar {
                         id,
                         fim,
@@ -652,6 +685,10 @@ impl Mensagem {
                 y: palavra(b, 12) as i32,
             },
             26 => Mensagem::PedirColar { id: palavra(b, 4) },
+            38 => Mensagem::LojaFeito {
+                id: palavra(b, 4),
+                sucesso: b[1] != 0,
+            },
             34 => Mensagem::PedirPermissao {
                 id: palavra(b, 4),
                 permissao: b[1],

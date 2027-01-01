@@ -96,6 +96,7 @@ O número sai na abertura do sistema e do gerenciador de boot. Cada versão ganh
 24. [Temas, escala, resolução, monitores e o app Configurações](docs/24-temas.md): as cores dos dois temas, a escala da interface de 100% a 200%, a troca de resolução, os vários monitores, como os apps trocam na hora, a transparência simples da barra e dos menus e o app Configurações.
 25. [A Edição Móvel](docs/25-edicao-movel.md): o Upaon do celular, com a barra de status, a tela inicial, um app por vez e o teclado na tela, e o plano do PinePhone.
 26. [O SDK](docs/26-sdk.md): o kit para criar apps do Upaon fora do repositório, com as bibliotecas compiladas, o modelo de app, o `upaon.toml`, os pacotes `.upa` assinados pelo desenvolvedor, o modo desenvolvedor, o emulador do celular e do Desktop e as permissões dos apps (a internet só com o sim da pessoa).
+27. [A loja de apps](docs/27-loja.md): os apps de outros desenvolvedores, com as contas, a curadoria automática, o índice assinado pela chave da loja, o `upa loja` e o app Loja.
 
 ## Como compilar e rodar
 

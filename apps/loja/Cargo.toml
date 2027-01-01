@@ -1,0 +1,15 @@
+[package]
+name = "loja"
+description = "Loja do Upaon: os apps de outros desenvolvedores, grátis"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "loja"
+test = false
+bench = false
+
+[dependencies]
+libupaon = { path = "../../libs/libupaon" }
+libtela = { path = "../../libs/libtela" }

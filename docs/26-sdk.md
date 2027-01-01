@@ -218,7 +218,7 @@ tira a internet; as novas são recusadas.
 
 As próximas partes da Etapa 15 trazem:
 
-- a loja, com os apps de outros desenvolvedores;
+- o cadastro e o envio para a loja pela internet (a loja já existe: [documento 27](27-loja.md));
 - a documentação das funções da `libtela` e da `libupaon` no kit;
 - o `ponte instalar`, para mandar um app ao aparelho pela rede;
 - as falhas nas bibliotecas dos apps ([seção 4.7](04-pacotes.md#47-falhas-de-segurança-nas-bibliotecas-dos-apps)).

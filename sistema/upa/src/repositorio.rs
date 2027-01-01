@@ -73,9 +73,9 @@ impl Origem {
 pub struct Repositorio {
     pub origem: Origem,
     pub indice: Indice,
-    /// Um repositório de desenvolvedor (modo desenvolvedor): o número do
-    /// índice dele não conta para o do repositório do sistema.
-    pub desenvolvedor: bool,
+    /// Onde fica o último número de índice aceito (o do sistema e o da
+    /// loja são separados); `None` num repositório de desenvolvedor.
+    pub versao_vista: Option<&'static str>,
 }
 
 /// A origem configurada em `/config/upa/repositorio.toml` (`endereco` vale
@@ -154,7 +154,7 @@ pub fn abrir() -> Result<Repositorio, String> {
     Ok(Repositorio {
         origem,
         indice,
-        desenvolvedor: false,
+        versao_vista: Some(VERSAO_VISTA),
     })
 }
 
@@ -195,7 +195,7 @@ pub fn abrir_do_desenvolvedor(
         Repositorio {
             origem,
             indice,
-            desenvolvedor: true,
+            versao_vista: None,
         },
         nome.clone(),
     ))
@@ -210,18 +210,106 @@ pub enum DoDesenvolvedor {
 }
 
 fn versao_vista() -> Option<u64> {
-    let bytes = arquivos::ler_arquivo(VERSAO_VISTA).ok()?;
+    versao_vista_em(VERSAO_VISTA)
+}
+
+fn versao_vista_em(arquivo: &str) -> Option<u64> {
+    let bytes = arquivos::ler_arquivo(arquivo).ok()?;
     core::str::from_utf8(&bytes).ok()?.trim().parse().ok()
+}
+
+// ---- A loja (Etapa 15) ----
+
+/// O último número de índice da loja que o `upa` aceitou.
+const VERSAO_VISTA_LOJA: &str = "/sistema/upa/loja-versao";
+
+/// A origem da loja: `loja` em `/config/upa/repositorio.toml` ou, sem ela,
+/// a pasta `loja` ao lado da do sistema (`.../upaon/x86_64` vira
+/// `.../upaon/loja/x86_64`): a loja fica no mesmo lugar das atualizações.
+pub fn origem_da_loja() -> Origem {
+    let blocos = arquivos::ler_arquivo(CONFIG)
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .and_then(|t| libupa::texto::ler(&t).ok());
+    let campo = |nome: &str| {
+        blocos
+            .as_ref()
+            .and_then(|b| b[0].texto(nome))
+            .map(String::from)
+    };
+    let na_loja = |modelo: &str| {
+        let modelo = modelo.trim_end_matches('/');
+        let caminho = match modelo.strip_suffix("{arquitetura}") {
+            Some(pai) => format!("{pai}loja/{{arquitetura}}"),
+            None => format!("{modelo}/loja"),
+        };
+        caminho.replace("{arquitetura}", ARQUITETURA)
+    };
+    if let Some(loja) = campo("loja") {
+        let loja = loja.replace("{arquitetura}", ARQUITETURA);
+        return if loja.starts_with("http://") || loja.starts_with("https://") {
+            Origem::Endereco(String::from(loja.trim_end_matches('/')))
+        } else {
+            Origem::Pasta(loja)
+        };
+    }
+    if let Some(endereco) = campo("endereco") {
+        return Origem::Endereco(na_loja(&endereco));
+    }
+    Origem::Pasta(na_loja(
+        &campo("pasta").unwrap_or_else(|| PASTA_PADRAO.into()),
+    ))
+}
+
+/// Abre a loja e confere a cadeia de assinaturas: a lista de chaves da loja
+/// (`uso = "loja"`), assinada pela mesma chave raiz do sistema, e o índice,
+/// assinado pela chave da loja.
+pub fn abrir_loja() -> Result<Repositorio, String> {
+    let origem = origem_da_loja();
+    let raiz = CHAVE_RAIZ
+        .and_then(assinatura::ler_chave)
+        .ok_or("este upa foi compilado sem a chave raiz; não confio em nenhuma loja")?;
+    let indice_texto = origem
+        .ler_texto("indice.toml")
+        .map_err(|e| format!("não consegui abrir a loja ({origem}): {e}"))?;
+    let ler = |nome: &str| origem.ler_texto(nome);
+    let indice = assinatura::conferir_loja(
+        &raiz,
+        &ler("chaves.toml")?,
+        &ler("chaves.sig")?,
+        &indice_texto,
+        &ler("indice.sig")?,
+    )
+    .map_err(|e| format!("recusei a loja {origem}: {e}"))?;
+    if indice.arquitetura != ARQUITETURA {
+        return Err(format!(
+            "a loja é de {}, e este sistema é {ARQUITETURA}",
+            indice.arquitetura
+        ));
+    }
+    if let Some(vista) = versao_vista_em(VERSAO_VISTA_LOJA)
+        && indice.versao < vista
+    {
+        return Err(format!(
+            "recusei o índice {} da loja: já usei o {vista}, mais novo",
+            indice.versao
+        ));
+    }
+    Ok(Repositorio {
+        origem,
+        indice,
+        versao_vista: Some(VERSAO_VISTA_LOJA),
+    })
 }
 
 impl Repositorio {
     /// Grava o número do índice usado, para recusar um mais velho depois.
     pub fn lembrar_versao(&self) {
-        if self.desenvolvedor {
+        let Some(arquivo) = self.versao_vista else {
             return;
-        }
-        if versao_vista().is_none_or(|v| self.indice.versao > v)
-            && let Ok(a) = Arquivo::criar(VERSAO_VISTA)
+        };
+        if versao_vista_em(arquivo).is_none_or(|v| self.indice.versao > v)
+            && let Ok(a) = Arquivo::criar(arquivo)
         {
             let _ = a.escrever(format!("{}\n", self.indice.versao).as_bytes());
         }

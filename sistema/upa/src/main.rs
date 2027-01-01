@@ -16,9 +16,11 @@
 
 extern crate alloc;
 
+mod apps_de_fora;
 mod desenvolvedor;
 mod geracao;
 mod instalar;
+mod loja;
 mod repositorio;
 
 use alloc::string::String;
@@ -45,6 +47,7 @@ Uso: upa <comando>
   repositorio [origem]     mostra ou troca o repositório (https://... ou /pasta)
   desenvolvedor [...]      o modo desenvolvedor: apps de teste assinados pela
                            chave de um desenvolvedor (upa desenvolvedor ajuda)
+  loja [...]               os apps da loja (upa loja ajuda)
 
 Instalar, atualizar, remover, voltar e trocar o repositório precisam da
 raiz: elevar upa instalar editar.
@@ -98,6 +101,7 @@ fn principal() -> i32 {
             }
         }
         ["desenvolvedor", resto @ ..] => desenvolvedor::comando(resto, sim),
+        ["loja", resto @ ..] => loja::comando(resto, sim),
         [] | ["ajuda"] => {
             imprimirln!("{AJUDA}");
             Ok(())

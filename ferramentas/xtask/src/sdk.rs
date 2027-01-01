@@ -118,6 +118,8 @@ pub fn gerar(imagens: bool) -> Result<PathBuf, String> {
         &destino.join("LEIA.md"),
     )?;
     if imagens {
+        // A loja do teste não vai para as imagens do emulador.
+        let _ = fs::remove_dir_all(crate::pacotes::pasta_da_loja());
         for arq in Arq::TODAS {
             println!("==> [{arq}] Imagens do emulador");
             let iso = crate::imagem::gerar(arq, false)?;
@@ -232,33 +234,34 @@ fn empacotar(pasta: &Path) -> Result<PathBuf, String> {
     Ok(arquivo)
 }
 
-/// Cria o `ola-sdk` com o SDK, como um desenvolvedor faria, e monta o
-/// disco do desenvolvedor com o repositório dele, assinado com a chave do
-/// teste ([`disco_do_desenvolvedor`]).
-pub fn app_de_exemplo(sdk: &Path) -> Result<(), String> {
-    let nome = crate::qemu::APP_DO_SDK;
-    let pasta_app = caminhos::saida().join("sdk-exemplo").join(nome);
-    if pasta_app.exists() {
-        fs::remove_dir_all(&pasta_app)
-            .map_err(|e| format!("limpando {}: {e}", pasta_app.display()))?;
-    }
-    let upaon_sdk = sdk
-        .join("bin")
-        .join(format!("upaon-sdk{}", std::env::consts::EXE_SUFFIX));
-    // O app fica fora do repositório para o cargo dele não achar o
-    // workspace do sistema.
-    let fora = std::env::temp_dir().join(format!("upaon-sdk-exemplo-{}", std::process::id()));
+/// O programa `upaon-sdk` do SDK em `sdk`.
+fn upaon_sdk(sdk: &Path) -> PathBuf {
+    sdk.join("bin")
+        .join(format!("upaon-sdk{}", std::env::consts::EXE_SUFFIX))
+}
+
+/// Cria o app de teste `nome` com o SDK, como um desenvolvedor faria, numa
+/// pasta fora do repositório (para o cargo dele não achar o workspace do
+/// sistema), e empacota com a chave em `chave`. O app usa a internet com a
+/// permissão da pessoa (o `main.rs` de `ferramentas/xtask/ola-sdk/`).
+/// Devolve a pasta do app.
+fn criar_app_de_teste(
+    sdk: &Path,
+    nome: &str,
+    titulo: &str,
+    chave: &Path,
+    nome_da_chave: &str,
+) -> Result<PathBuf, String> {
+    let fora = std::env::temp_dir().join(format!("upaon-sdk-{nome}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&fora);
     fs::create_dir_all(&fora).map_err(|e| format!("criando {}: {e}", fora.display()))?;
     let app = fora.join(nome);
     println!("==> O app {nome}, criado com o SDK");
-    chave_do_teste()?;
     executar(
-        Command::new(&upaon_sdk)
-            .args(["novo", nome, "--titulo", "Olá SDK"])
+        Command::new(upaon_sdk(sdk))
+            .args(["novo", nome, "--titulo", titulo])
             .current_dir(&fora),
     )?;
-    // O app do teste usa a internet com a permissão da pessoa (Etapa 15).
     let codigo = include_str!("../ola-sdk/main.rs").replace("@nome@", nome);
     fs::write(app.join("src").join("main.rs"), codigo)
         .map_err(|e| format!("escrevendo o main.rs de {nome}: {e}"))?;
@@ -272,12 +275,27 @@ pub fn app_de_exemplo(sdk: &Path) -> Result<(), String> {
     fs::write(&upaon_toml, texto)
         .map_err(|e| format!("escrevendo {}: {e}", upaon_toml.display()))?;
     executar(
-        Command::new(&upaon_sdk)
+        Command::new(upaon_sdk(sdk))
             .arg("empacotar")
-            .env("UPAON_SDK_CHAVE", arquivo_da_chave())
-            .env("UPAON_SDK_NOME", NOME_DO_TESTE)
+            .env("UPAON_SDK_CHAVE", chave)
+            .env("UPAON_SDK_NOME", nome_da_chave)
             .current_dir(&app),
     )?;
+    Ok(app)
+}
+
+/// Cria o `ola-sdk` com o SDK e monta o disco do desenvolvedor com o
+/// repositório dele, assinado com a chave do teste
+/// ([`disco_do_desenvolvedor`]).
+pub fn app_de_exemplo(sdk: &Path) -> Result<(), String> {
+    let nome = crate::qemu::APP_DO_SDK;
+    let pasta_app = caminhos::saida().join("sdk-exemplo").join(nome);
+    if pasta_app.exists() {
+        fs::remove_dir_all(&pasta_app)
+            .map_err(|e| format!("limpando {}: {e}", pasta_app.display()))?;
+    }
+    chave_do_teste()?;
+    let app = criar_app_de_teste(sdk, nome, "Olá SDK", &arquivo_da_chave(), NOME_DO_TESTE)?;
     let mut no_disco = Vec::new();
     for arq in Arq::TODAS {
         let repositorio = app
@@ -317,7 +335,42 @@ pub fn app_de_exemplo(sdk: &Path) -> Result<(), String> {
         }
         copiar(&app.join(arquivo), &destino)?;
     }
-    let _ = fs::remove_dir_all(&fora);
+    if let Some(fora) = app.parent() {
+        let _ = fs::remove_dir_all(fora);
+    }
+    Ok(())
+}
+
+/// O app que o teste publica na loja e instala pelo app Loja.
+pub const APP_DA_LOJA: &str = "ola-loja";
+
+/// A conta da loja do teste.
+const CONTA_DA_LOJA: &str = "teste-da-loja";
+
+/// A loja do teste (Etapa 15): uma conta nova, o `ola-loja` criado com o
+/// SDK e assinado pela chave dessa conta, e a curadoria automática da
+/// `upaon-loja`, que publica em `target/upaon/loja/`. O disco do
+/// repositório leva a loja em `loja/<arquitetura>/`, ao lado do sistema.
+pub fn loja_de_teste(sdk: &Path) -> Result<(), String> {
+    let chave = caminhos::saida().join("chaves").join("conta-da-loja.chave");
+    let semente = upa_assinar::ler_ou_criar(&chave)?;
+    let app = criar_app_de_teste(sdk, APP_DA_LOJA, "Olá Loja", &chave, CONTA_DA_LOJA)?;
+    println!("==> A loja do teste: a conta {CONTA_DA_LOJA} publica o {APP_DA_LOJA}");
+    let pasta = crate::pacotes::pasta_da_loja();
+    let _ = fs::remove_dir_all(&pasta);
+    let mut loja = upaon_loja::Loja::abrir(&pasta)?;
+    loja.criar_conta(CONTA_DA_LOJA, &upa_assinar::publica(&semente))?;
+    let (_, publicados) = loja.publicar(
+        &app.join("target").join("upaon").join("repositorio"),
+        &crate::pacotes::nomes_do_sistema()?,
+        &crate::pacotes::assinatura_da_loja()?,
+    )?;
+    for linha in publicados {
+        println!("  publicado: {linha}");
+    }
+    if let Some(fora) = app.parent() {
+        let _ = fs::remove_dir_all(fora);
+    }
     Ok(())
 }
 

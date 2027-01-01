@@ -1,0 +1,6 @@
+# Receita do pacote loja: o app Loja (Etapa 15).
+nome = "loja"
+versao = "0.1.0"
+descricao = "Loja do Upaon: os apps de outros desenvolvedores, grátis"
+essencial = true
+programa = "loja"

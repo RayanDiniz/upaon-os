@@ -1,0 +1,18 @@
+[package]
+name = "upaon-loja"
+description = "A loja de apps do Upaon: as contas dos desenvolvedores, a curadoria automática e o índice assinado"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+name = "upaon_loja"
+path = "src/lib.rs"
+
+[[bin]]
+name = "upaon-loja"
+path = "src/main.rs"
+
+[dependencies]
+libupa = { path = "../../libs/libupa", features = ["criar"] }
+upa-assinar = { path = "../upa-assinar" }

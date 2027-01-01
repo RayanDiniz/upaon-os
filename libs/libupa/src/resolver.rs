@@ -118,6 +118,9 @@ mod testes {
                 .iter()
                 .map(|(n, r)| (String::from(*n), Requisito::ler(r).unwrap()))
                 .collect(),
+            titulo: String::new(),
+            desenvolvedor: String::new(),
+            permissoes: Vec::new(),
         }
     }
 
