@@ -64,6 +64,10 @@ Três níveis de qualidade, que o compositor escolhe sozinho quando quadros atra
 - "Modo simples": uma ilha só, janelas em 1/2 ou na tela inteira, barra com texto.
 - O leitor de tela precisa de uma árvore de acessibilidade na `libtela` (nome, papel e estado de cada controle).
 
+## O modo clássico
+
+Quem prefere o jeito tradicional vai poder trocar, em Configurações, Aparência, para um modo clássico, com janelas soltas, ícones na área de trabalho e uma barra ou uma dock. Entra na [Etapa 15b](06-etapas.md#etapa-15b--modo-clássico-da-área-de-trabalho), depois da loja (pedido do Rayan em 01/01/2027).
+
 ## O que depende de quê
 
 | Peça | Depende de |
