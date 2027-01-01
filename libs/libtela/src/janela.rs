@@ -315,6 +315,28 @@ impl Janela {
         .enviar(descritor::SAIDA);
     }
 
+    /// Pede ao `vitral` a área de trabalho: o modo clássico (`true`) ou Ilhas
+    /// e Trilho (Etapa 15b). As Configurações usam.
+    pub fn pedir_area_de_trabalho(&self, classico: bool) {
+        let _ = Mensagem::Preferencia {
+            id: self.id,
+            chave: crate::protocolo::preferencia::AREA_DE_TRABALHO,
+            valor: classico as u8,
+        }
+        .enviar(descritor::SAIDA);
+    }
+
+    /// Pede ao `vitral`, no modo clássico, os apps abertos na dock (`true`)
+    /// ou na barra.
+    pub fn pedir_dock(&self, dock: bool) {
+        let _ = Mensagem::Preferencia {
+            id: self.id,
+            chave: crate::protocolo::preferencia::DOCK,
+            valor: dock as u8,
+        }
+        .enviar(descritor::SAIDA);
+    }
+
     /// Pede ao `vitral` para ligar ou desligar o "Reduzir movimento".
     pub fn pedir_reduzir_movimento(&self, ligado: bool) {
         let _ = Mensagem::Preferencia {

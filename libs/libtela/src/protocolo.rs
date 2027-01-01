@@ -271,6 +271,11 @@ pub mod preferencia {
     /// O modo desenvolvedor: 0 = desligado, 1 = ligado. Só o app
     /// Configurações pode pedir. Etapa 15.
     pub const DESENVOLVEDOR: u8 = 5;
+    /// A área de trabalho: 0 = Ilhas e Trilho, 1 = o modo clássico (janelas
+    /// soltas, ícones e uma barra ou uma dock). Etapa 15b.
+    pub const AREA_DE_TRABALHO: u8 = 6;
+    /// No modo clássico, os apps abertos: 0 = na barra, 1 = na dock.
+    pub const DOCK: u8 = 7;
 }
 
 /// Quantos bytes do texto de um aviso cabem numa mensagem.

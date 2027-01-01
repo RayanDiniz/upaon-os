@@ -1614,8 +1614,160 @@ fn testar_configuracoes(
     sessao.esperar_do_vitral("o reduzir movimento desligado", limite, |l| {
         l == "vitral: reduzir movimento desligado"
     })?;
+    // O modo clássico (Etapa 15b), pela Aparência.
+    let (x, y) = acessibilidade.lugar("aparencia")?;
+    qmp.tocar(x, y, largura, altura)?;
+    let aparencia = tela(sessao, "aparencia;")?;
+    testar_modo_classico(sessao, qmp, (largura, altura), aparencia, limite)?;
     qmp.atalho(&["alt", "f4"])?;
     sessao.esperar("vitral: configuracoes saiu", limite)?;
+    Ok(())
+}
+
+/// A última tela que as Configurações escreveram (a janela muda de tamanho,
+/// e o app se desenha de novo), com a origem na área da janela.
+fn ultima_tela_das_configuracoes(
+    sessao: &mut Sessao,
+    nome: &str,
+    origem: (i32, i32),
+    limite: Duration,
+) -> Result<TelaDoInstalador, String> {
+    let prefixo = format!("configuracoes: tela {nome}");
+    let mut linha =
+        sessao.esperar_linha(&format!("a tela {nome} das configurações"), limite, |l| {
+            l.starts_with(&prefixo)
+        })?;
+    while let Ok(outra) = sessao.esperar_linha("outra tela", Duration::from_millis(1500), |l| {
+        l.starts_with(&prefixo)
+    }) {
+        linha = outra;
+    }
+    Ok(TelaDoInstalador { linha, origem })
+}
+
+/// O marco da Etapa 15b: na Aparência, o modo clássico deixa as janelas
+/// abertas soltas, em cascata, uma sobre a outra; a calculadora muda de
+/// lugar pela barra de título e de tamanho pelo canto; o terminal abre pelo
+/// ícone da área de trabalho; a dock troca a barra; e Ilhas e Trilho volta
+/// com as janelas no trilho.
+fn testar_modo_classico(
+    sessao: &mut Sessao,
+    qmp: &mut crate::qmp::Qmp,
+    (largura, altura): (i32, i32),
+    aparencia: TelaDoInstalador,
+    limite: Duration,
+) -> Result<(), String> {
+    let (x, y) = aparencia.lugar("classico")?;
+    qmp.tocar(x, y, largura, altura)?;
+    sessao.esperar_do_vitral("o modo clássico", limite, |l| {
+        l == "vitral: área de trabalho clássica, com a barra"
+    })?;
+    let (cx, cy, cl, ca) = janela_do_vitral(sessao, "calculadora", "em", limite)?;
+    let (nx, ny, nl, na) = janela_do_vitral(sessao, "configuracoes", "em", limite)?;
+    let classico = sessao.esperar_do_vitral("os ícones e a barra", limite, |l| {
+        l.starts_with("vitral: clássico: ícones ") && l.contains(" | barra ")
+    })?;
+    let classico = TelaDoInstalador {
+        linha: classico,
+        origem: (0, 0),
+    };
+    classico.lugar("configuracoes")?;
+    let sobrepostas = cx < nx + nl && nx < cx + cl && cy < ny + na && ny < cy + ca;
+    if !sobrepostas {
+        return Err(format!(
+            "no modo clássico, as janelas deviam se sobrepor: calculadora {cx},{cy} {cl}x{ca}, configurações {nx},{ny} {nl}x{na}"
+        ));
+    }
+    std::thread::sleep(Duration::from_millis(800));
+    let _ = qmp.captura(&caminhos::saida().join("classico-barra.ppm"))?;
+
+    // A calculadora muda de lugar pela barra de título (a ponta esquerda
+    // dela não fica embaixo das Configurações)...
+    qmp.arrastar(
+        (cx + 12, cy - 15),
+        (cx + 12 + 300, cy - 15 + 40),
+        largura,
+        altura,
+    )?;
+    let (mx, my, ml, ma) = janela_do_vitral(sessao, "calculadora", "movida para", limite)?;
+    if (mx, my) == (cx, cy) || (ml, ma) != (cl, ca) {
+        return Err(format!(
+            "a calculadora devia ter ido de {cx},{cy} para outro lugar, no mesmo tamanho, e foi para {mx},{my} {ml}x{ma}"
+        ));
+    }
+    // ... e de tamanho pelo canto.
+    qmp.arrastar(
+        (mx + ml - 6, my + ma - 6),
+        (mx + ml - 6 + 80, my + ma - 6 + 40),
+        largura,
+        altura,
+    )?;
+    let (_, _, rl, ra) = janela_do_vitral(sessao, "calculadora", "redimensionada para", limite)?;
+    if rl <= ml || ra <= ma {
+        return Err(format!(
+            "a calculadora devia ter crescido de {ml}x{ma}, e ficou {rl}x{ra}"
+        ));
+    }
+
+    // O terminal abre pelo ícone da área de trabalho, numa janela solta.
+    let (x, y) = classico.lugar("terminal")?;
+    qmp.tocar(x, y, largura, altura)?;
+    sessao.esperar_do_vitral("o ícone do terminal", limite, |l| {
+        l == "vitral: ícone terminal tocado"
+    })?;
+    janela_do_vitral(sessao, "terminal", "em", limite)?;
+    sessao.esperar("vitral: terminal pronto", limite)?;
+    std::thread::sleep(Duration::from_millis(500));
+    qmp.digitar("exit")?;
+    qmp.tecla("ret")?;
+    sessao.esperar("vitral: terminal saiu", limite)?;
+
+    // A dock no lugar da barra, pelas Configurações: um toque na seção
+    // Aparência (no lugar novo da janela) as traz para cima e faz o app se
+    // desenhar de novo, dizendo onde ficou cada botão.
+    let (ax, ay) = aparencia.lugar("aparencia")?;
+    let secao = (ax - aparencia.origem.0, ay - aparencia.origem.1);
+    qmp.tocar(nx + secao.0, ny + secao.1, largura, altura)?;
+    let aparencia = ultima_tela_das_configuracoes(sessao, "aparencia;", (nx, ny), limite)?;
+    let (x, y) = aparencia.lugar("dock")?;
+    qmp.tocar(x, y, largura, altura)?;
+    sessao.esperar_do_vitral("a dock", limite, |l| {
+        l == "vitral: área de trabalho clássica, com a dock"
+    })?;
+    let dock = sessao.esperar_do_vitral("os itens da dock", limite, |l| {
+        l.starts_with("vitral: clássico: ícones ") && l.contains(" | dock ")
+    })?;
+    let dock = TelaDoInstalador {
+        linha: dock,
+        origem: (0, 0),
+    };
+    std::thread::sleep(Duration::from_millis(800));
+    let _ = qmp.captura(&caminhos::saida().join("classico-dock.ppm"))?;
+    // A calculadora vem para a frente pela dock, e as Configurações também.
+    let (x, y) = dock.lugar("calculadora*")?;
+    qmp.tocar(x, y, largura, altura)?;
+    sessao.esperar_do_vitral("a calculadora pela dock", limite, |l| {
+        l == "vitral: dock: calculadora"
+    })?;
+    let (x, y) = dock.lugar("configuracoes*")?;
+    qmp.tocar(x, y, largura, altura)?;
+    sessao.esperar_do_vitral("as Configurações pela dock", limite, |l| {
+        l == "vitral: dock: configuracoes"
+    })?;
+    std::thread::sleep(Duration::from_millis(300));
+
+    // De volta a Ilhas e Trilho: as duas janelas no trilho.
+    let (x, y) = aparencia.lugar("ilhas")?;
+    qmp.tocar(x, y, largura, altura)?;
+    sessao.esperar_do_vitral("Ilhas e Trilho de volta", limite, |l| {
+        l == "vitral: área de trabalho Ilhas e Trilho"
+    })?;
+    let trilho = trilho_do_vitral(sessao, 1, limite)?;
+    if !(trilho.contains("calculadora") && trilho.contains("configuracoes")) {
+        return Err(format!(
+            "de volta a Ilhas e Trilho, as duas janelas deviam estar no trilho: {trilho}"
+        ));
+    }
     Ok(())
 }
 
