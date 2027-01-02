@@ -99,6 +99,16 @@ pub enum Mensagem {
         modificadores: u8,
     },
     Tique,
+    /// Um toque da caneta (Etapa 14), do `entrada` para o `vitral`: como o
+    /// `Toque`, com a pressão da ponta (0 a 255) e o botão do lado. Os apps
+    /// recebem um `Toque`.
+    Caneta {
+        fase: Fase,
+        x: i32,
+        y: i32,
+        pressao: u8,
+        lateral: bool,
+    },
     /// O mouse andou: a posição da seta na tela. O clique vem como `Toque`.
     Ponteiro {
         x: i32,
@@ -400,6 +410,20 @@ impl Mensagem {
                 por(8, y as u32);
                 b[0] = 4;
             }
+            Mensagem::Caneta {
+                fase,
+                x,
+                y,
+                pressao,
+                lateral,
+            } => {
+                por(4, x as u32);
+                por(8, y as u32);
+                b[0] = 39;
+                b[1] = fase as u8;
+                b[2] = pressao;
+                b[3] = lateral as u8;
+            }
             Mensagem::Pinca {
                 fase,
                 x,
@@ -697,6 +721,17 @@ impl Mensagem {
                 y: palavra(b, 12) as i32,
             },
             26 => Mensagem::PedirColar { id: palavra(b, 4) },
+            39 => Mensagem::Caneta {
+                fase: match b[1] {
+                    0 => Fase::Comeco,
+                    1 => Fase::Movendo,
+                    _ => Fase::Fim,
+                },
+                x: palavra(b, 4) as i32,
+                y: palavra(b, 8) as i32,
+                pressao: b[2],
+                lateral: b[3] != 0,
+            },
             38 => Mensagem::LojaFeito {
                 id: palavra(b, 4),
                 sucesso: b[1] != 0,

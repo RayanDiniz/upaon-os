@@ -81,6 +81,55 @@ impl Qmp {
         Ok(())
     }
 
+    /// Deixa o mouse `nome` do QEMU (como o `info mice` mostra) como o que
+    /// recebe os cliques. Os botões vão para o último aparelho ligado que
+    /// aceita botões, e a tela de toque virtio pode ter ligado depois da
+    /// mesa digitalizadora.
+    pub fn escolher_mouse(&mut self, nome: &str) -> Result<(), String> {
+        let hmp = |comando: &str| {
+            format!(
+                r#"{{"execute":"human-monitor-command","arguments":{{"command-line":"{comando}"}}}}"#
+            )
+        };
+        let lista = self.executar(&hmp("info mice"))?;
+        let indice = lista
+            // O texto vem dentro do JSON, com as quebras de linha escritas assim.
+            .split("\\n")
+            .find(|l| l.contains(nome))
+            .and_then(|l| l.split('#').nth(1))
+            .and_then(|l| l.split(':').next())
+            .ok_or_else(|| format!("o QEMU não tem o mouse {nome}: {lista}"))?
+            .trim()
+            .to_string();
+        self.executar(&hmp(&format!("mouse_set {indice}")))?;
+        Ok(())
+    }
+
+    /// Toca com a caneta (a mesa digitalizadora USB, Etapa 14). A mesa
+    /// manda o estado dela quando o núcleo lê, e não cada evento: a ponta
+    /// fica na tela um pouco, para a leitura pegar o aperto.
+    pub fn tocar_com_caneta(
+        &mut self,
+        x: i32,
+        y: i32,
+        largura: i32,
+        altura: i32,
+    ) -> Result<(), String> {
+        let vx = ((x as f64 + 0.5) * 32768.0 / largura as f64) as i32;
+        let vy = ((y as f64 + 0.5) * 32768.0 / altura as f64) as i32;
+        self.executar(&format!(
+            r#"{{"execute":"input-send-event","arguments":{{"events":[{{"type":"abs","data":{{"axis":"x","value":{vx}}}}},{{"type":"abs","data":{{"axis":"y","value":{vy}}}}}]}}}}"#
+        ))?;
+        std::thread::sleep(Duration::from_millis(300));
+        for apertado in [true, false] {
+            self.executar(&format!(
+                r#"{{"execute":"input-send-event","arguments":{{"events":[{{"type":"btn","data":{{"down":{apertado},"button":"left"}}}}]}}}}"#
+            ))?;
+            std::thread::sleep(Duration::from_millis(if apertado { 600 } else { 300 }));
+        }
+        Ok(())
+    }
+
     /// Arrasta o dedo (o tablet) de `de` até `para`, em passos de até 40
     /// pontos, numa tela de `largura` x `altura`.
     pub fn arrastar(

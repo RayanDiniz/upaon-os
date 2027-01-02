@@ -336,6 +336,13 @@ pub mod evento {
     pub const DEDO_X: u16 = 0x35;
     pub const DEDO_Y: u16 = 0x36;
     pub const DEDO_NUMERO: u16 = 0x39;
+    /// A caneta (Etapa 14): a pressão da ponta, de 0 a `MAXIMO_PRESSAO`
+    /// (`ABS_PRESSURE`), a caneta perto da tela (`BTN_TOOL_PEN`) e o botão
+    /// do lado dela (`BTN_STYLUS`). A ponta na tela vem como `BOTAO_TOQUE`.
+    pub const PRESSAO: u16 = 0x18;
+    pub const FERRAMENTA_CANETA: u16 = 0x140;
+    pub const BOTAO_CANETA: u16 = 0x14b;
+    pub const MAXIMO_PRESSAO: i32 = 255;
     /// O núcleo leva toda posição para de 0 a este valor.
     pub const MAXIMO_ABSOLUTO: i32 = 32767;
 }

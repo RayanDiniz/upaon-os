@@ -62,6 +62,9 @@ fn principal() -> i32 {
         varios_dedos: false,
         mudou_dedos: false,
         gesto: Gesto::Nenhum,
+        da_caneta: false,
+        pressao: 0,
+        lateral: false,
     };
     let mut eventos = [EventoBruto::default(); 64];
     loop {
@@ -113,6 +116,12 @@ struct Estado {
     varios_dedos: bool,
     mudou_dedos: bool,
     gesto: Gesto,
+    /// Os eventos até a próxima sincronia vêm da caneta (Etapa 14): eles
+    /// valem mesmo com a tela de toque de vários dedos.
+    da_caneta: bool,
+    /// A pressão da ponta da caneta (0 a 255) e o botão do lado.
+    pressao: i32,
+    lateral: bool,
 }
 
 const DEDOS: usize = 2;
@@ -163,7 +172,8 @@ impl Estado {
                             self.mudou_dedos = true;
                         }
                     }
-                    _ if self.varios_dedos => {}
+                    evento::PRESSAO => self.pressao = e.valor.clamp(0, 255),
+                    _ if self.varios_dedos && !self.da_caneta => {}
                     evento::EIXO_X => {
                         self.x = (e.valor as i64 * self.largura / maximo) as i32;
                         self.mudou_posicao = true;
@@ -190,7 +200,10 @@ impl Estado {
                 self.mudou_posicao = true;
                 self.mudou_ponteiro = true;
             }
-            evento::TECLA if e.codigo == evento::BOTAO_TOQUE && self.varios_dedos => {}
+            evento::TECLA if e.codigo == evento::FERRAMENTA_CANETA => self.da_caneta = true,
+            evento::TECLA if e.codigo == evento::BOTAO_CANETA => self.lateral = e.valor != 0,
+            evento::TECLA
+                if e.codigo == evento::BOTAO_TOQUE && self.varios_dedos && !self.da_caneta => {}
             evento::TECLA if matches!(e.codigo, evento::BOTAO_ESQUERDO | evento::BOTAO_TOQUE) => {
                 let apertado = e.valor != 0;
                 if apertado != self.apertado {
@@ -235,13 +248,25 @@ impl Estado {
                 self.mudou_posicao = false;
                 self.mudou_ponteiro = false;
                 if let Some(fase) = fase {
-                    Mensagem::Toque {
-                        fase,
-                        x: self.x,
-                        y: self.y,
+                    if self.da_caneta {
+                        Mensagem::Caneta {
+                            fase,
+                            x: self.x,
+                            y: self.y,
+                            pressao: self.pressao as u8,
+                            lateral: self.lateral,
+                        }
+                        .enviar(SAIDA)?;
+                    } else {
+                        Mensagem::Toque {
+                            fase,
+                            x: self.x,
+                            y: self.y,
+                        }
+                        .enviar(SAIDA)?;
                     }
-                    .enviar(SAIDA)?;
                 }
+                self.da_caneta = false;
             }
             _ => {}
         }

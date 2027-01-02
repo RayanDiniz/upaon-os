@@ -1009,7 +1009,27 @@ impl Xhci {
             hid::Tipo::mouse()
         };
         let indice = interface.numero as u16;
-        if boot {
+        // A mesa digitalizadora que o QEMU imita (a PenPartner da Wacom,
+        // Etapa 14) começa como um mouse; o SET_REPORT com o modo 2 a passa
+        // para o modo da caneta, com a posição absoluta e a pressão.
+        let caneta = (fabricante, produto) == (0x056a, 0x0000);
+        if caneta {
+            // SEGURANÇA: o espaço é a página de dados do ponto de controle.
+            unsafe {
+                write_volatile(virtual_(espaco) as *mut u8, 2);
+                write_volatile((virtual_(espaco) as *mut u8).add(1), 2);
+            }
+            self.controle(
+                slot,
+                &mut controle,
+                pedido(0x21, 0x09, 0x0302, indice, 2),
+                espaco,
+            )?;
+            // Sem SET_IDLE: a mesa só responde quando a caneta muda (o
+            // primeiro relatório vem logo e a liga de novo à caneta). Lida
+            // só a intervalos, ela perderia um toque rápido.
+            tipo = hid::Tipo::caneta();
+        } else if boot {
             // SET_PROTOCOL(boot) e SET_IDLE(0): relatórios de formato fixo,
             // só quando algo muda.
             self.controle(

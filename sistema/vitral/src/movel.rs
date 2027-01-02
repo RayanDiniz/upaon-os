@@ -405,7 +405,7 @@ pub fn desenhar_gestos(
     vista: &mut Superficie,
     largura: i32,
     altura: i32,
-    (teclado, dividir): (bool, Option<bool>),
+    (teclado, dividir): (Option<bool>, Option<bool>),
     nativa: impl Fn(u32) -> u32,
     ox: i32,
     oy: i32,
@@ -439,6 +439,10 @@ pub fn desenhar_gestos(
             vista.arredondado(direito.dentro(px(2)), px(1), nativa(t.barra), false);
         }
     }
+    // Sem o botão do teclado (`None`) com o teclado acoplável ligado.
+    let Some(teclado) = teclado else {
+        return;
+    };
     let b = botao_teclado(largura, altura);
     let cor = if teclado { t.destaque } else { t.texto_suave };
     // Um teclado pequeno: um retângulo com três fileiras de pontos.
