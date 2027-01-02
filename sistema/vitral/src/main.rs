@@ -102,7 +102,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use libtela::desenho::{largura_texto, misturar};
+use libtela::desenho::{cobertura, largura_texto, misturar};
 use libtela::permissoes::{self, Respostas};
 use libtela::protocolo::Leitor;
 use libtela::tema::px;
@@ -293,6 +293,82 @@ fn moldura_de(area: Retangulo) -> Retangulo {
     )
 }
 
+/// Um traço de `a` a `b`, com `espessura` de largura, pontas redondas e a
+/// borda suavizada (4 x 4 amostras por ponto).
+fn linha_suave(vista: &mut Superficie, a: (f32, f32), b: (f32, f32), espessura: f32, cor: u32) {
+    let meia = espessura / 2.0;
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let comprimento = dx * dx + dy * dy;
+    let x0 = (a.0.min(b.0) - meia - 1.0) as i32;
+    let x1 = (a.0.max(b.0) + meia + 1.0) as i32;
+    let y0 = (a.1.min(b.1) - meia - 1.0) as i32;
+    let y1 = (a.1.max(b.1) + meia + 1.0) as i32;
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let mut dentro = 0;
+            for sy in 0..4 {
+                for sx in 0..4 {
+                    let px = x as f32 + (sx as f32 + 0.5) / 4.0;
+                    let py = y as f32 + (sy as f32 + 0.5) / 4.0;
+                    let t = if comprimento > 0.0 {
+                        (((px - a.0) * dx + (py - a.1) * dy) / comprimento).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let (qx, qy) = (a.0 + dx * t - px, a.1 + dy * t - py);
+                    if qx * qx + qy * qy <= meia * meia {
+                        dentro += 1;
+                    }
+                }
+            }
+            vista.misturar(x, y, cor, dentro * 255 / 16);
+        }
+    }
+}
+
+/// O contorno de um quadrado de cantos arredondados (de `raio`), com o
+/// centro em `c`, a linha do meio do traço a `meio` do centro e o traço de
+/// `espessura` (suavizado como em [`linha_suave`]).
+fn anel_suave(
+    vista: &mut Superficie,
+    c: (f32, f32),
+    meio: f32,
+    raio: f32,
+    espessura: f32,
+    cor: u32,
+) {
+    let meia = espessura / 2.0;
+    let reto = meio - raio;
+    let fora = raio + meia;
+    let dentro = (raio - meia).max(0.0);
+    let x0 = (c.0 - meio - meia - 1.0) as i32;
+    let x1 = (c.0 + meio + meia + 1.0) as i32;
+    let y0 = (c.1 - meio - meia - 1.0) as i32;
+    let y1 = (c.1 + meio + meia + 1.0) as i32;
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let mut n = 0;
+            for sy in 0..4 {
+                for sx in 0..4 {
+                    let qx = (x as f32 + (sx as f32 + 0.5) / 4.0 - c.0).abs() - reto;
+                    let qy = (y as f32 + (sy as f32 + 0.5) / 4.0 - c.1).abs() - reto;
+                    let no_traco = if qx > 0.0 && qy > 0.0 {
+                        let d2 = qx * qx + qy * qy;
+                        d2 <= fora * fora && d2 >= dentro * dentro
+                    } else {
+                        let d = qx.max(qy);
+                        d <= fora && d >= dentro
+                    };
+                    if no_traco {
+                        n += 1;
+                    }
+                }
+            }
+            vista.misturar(x, y, cor, n * 255 / 16);
+        }
+    }
+}
+
 /// A área de uma janela inteira (o contrário de `moldura_de`).
 fn area_de(moldura: Retangulo) -> Retangulo {
     Retangulo::novo(
@@ -316,7 +392,13 @@ enum Arraste {
         contorno: Option<Retangulo>,
     },
     /// Uma janela flutuante: vai junto com o dedo.
-    Livre { id: u32, dx: i32, dy: i32 },
+    Livre {
+        id: u32,
+        dx: i32,
+        dy: i32,
+        /// Se a janela já andou (e o registro já disse como ela vai).
+        comecou: bool,
+    },
     /// `dx` e `dy`: do dedo até o canto da área, para o canto não pular
     /// para baixo do dedo.
     Redimensionar {
@@ -373,6 +455,24 @@ struct Notificacao {
     texto: String,
     ate: u64,
 }
+
+/// O balanço da janela solta que a pessoa arrasta (Etapa 15b): a parte de
+/// baixo da janela fica um pouco para trás do movimento e volta como uma
+/// mola quando ele para. `p` é quanto a borda de baixo está deslocada (em
+/// pontos), e `v` a velocidade da mola.
+struct Balanco {
+    id: u32,
+    p: (f32, f32),
+    v: (f32, f32),
+}
+
+/// O raio dos cantos das janelas (Etapa 15b).
+const RAIO_JANELA: i32 = 10;
+/// A opacidade da janela solta enquanto é arrastada (de 0 a 255).
+const OPACIDADE_ARRASTADA: u32 = 204;
+/// O máximo que a borda de baixo fica para trás, em pontos (antes da
+/// escala).
+const BALANCO_MAXIMO: f32 = 36.0;
 
 /// As janelas deslizando do lugar velho para o novo.
 struct Animacao {
@@ -561,6 +661,15 @@ struct Vitral {
     soltas_pelo_classico: Vec<u32>,
     maximizadas: Vec<(u32, Retangulo)>,
     ultimo_classico: String,
+    /// O balanço da janela arrastada (ou voltando ao lugar depois).
+    balanco: Option<Balanco>,
+    /// Os quadros do balanço atrasaram uma vez: sem balanço daqui em diante.
+    balanco_lento: bool,
+    /// Até quando o relógio de quadros já vai bater.
+    batidas_ate: u64,
+    /// A imagem da janela arrastada, antes de ir para a tela com a
+    /// transparência e o balanço.
+    camada: Vec<u32>,
 }
 
 /// Um item da dock do modo clássico.
@@ -1075,6 +1184,10 @@ fn principal() -> i32 {
         soltas_pelo_classico: Vec::new(),
         maximizadas: Vec::new(),
         ultimo_classico: String::new(),
+        balanco: None,
+        balanco_lento: false,
+        batidas_ate: 0,
+        camada: Vec::new(),
         busca: None,
         animacao: None,
         reduzir_movimento: ler_reduzir_movimento(),
@@ -1532,6 +1645,9 @@ impl Vitral {
 
     /// Uma batida do relógio: o próximo quadro da animação, ou o fim dela.
     fn batida(&mut self) {
+        if self.balanco.is_some() {
+            self.passo_do_balanco();
+        }
         let Some(animacao) = &self.animacao else {
             return;
         };
@@ -1693,18 +1809,30 @@ impl Vitral {
             de_verdade.push((i, self.apps[i].area));
             self.apps[i].area = q;
         }
-        // O trilho, e por cima a camada flutuante.
+        // O trilho, e por cima a camada flutuante. A janela solta que a
+        // pessoa arrasta (ou que ainda balança) vai por uma camada à parte.
+        let especial = self.janela_especial();
+        let mut camada = core::mem::take(&mut self.camada);
         for flutuantes in [false, true] {
             for i in 0..self.apps.len() {
                 let app = &self.apps[i];
-                if self.trilho.flutuante(app.id) == flutuantes
-                    && self.visivel(app)
-                    && cruzar(app.moldura(), r).is_some()
+                if self.trilho.flutuante(app.id) != flutuantes || !self.visivel(app) {
+                    continue;
+                }
+                if let Some((id, opacidade)) = especial
+                    && id == app.id
                 {
+                    if let Some(e) = self.extensao_especial()
+                        && cruzar(e, r).is_some()
+                    {
+                        self.desenhar_solta(&mut vista, i, ox, oy, opacidade, &mut camada);
+                    }
+                } else if cruzar(app.moldura(), r).is_some() {
                     self.desenhar_janela(&mut vista, i, r, ox, oy);
                 }
             }
         }
+        self.camada = camada;
         for (i, q) in de_verdade {
             self.apps[i].area = q;
         }
@@ -1832,7 +1960,304 @@ impl Vitral {
         }
     }
 
+    /// Uma janela, com os cantos arredondados: guarda o que está embaixo
+    /// dos quatro cantos, desenha a janela e mistura de volta o que fica
+    /// fora da curva, com a borda acompanhando a curva.
     fn desenhar_janela(&self, vista: &mut Superficie, i: usize, r: Retangulo, ox: i32, oy: i32) {
+        let app = &self.apps[i];
+        let raio = self.raio_da_janela(app);
+        if raio == 0 {
+            return self.desenhar_janela_quadrada(vista, i, r, ox, oy);
+        }
+        let m = app.moldura();
+        let quinas = [
+            (m.x, m.y),
+            (m.x + m.largura - raio, m.y),
+            (m.x, m.y + m.altura - raio),
+            (m.x + m.largura - raio, m.y + m.altura - raio),
+        ];
+        let mut guardados = Vec::with_capacity((4 * raio * raio) as usize);
+        for &(qx, qy) in &quinas {
+            for y in qy..qy + raio {
+                for x in qx..qx + raio {
+                    guardados.push(vista.ponto(x + ox, y + oy));
+                }
+            }
+        }
+        self.desenhar_janela_quadrada(vista, i, r, ox, oy);
+        let borda = self.cor_da_borda(app);
+        let miolo = m.dentro(1);
+        let mut k = 0;
+        for &(qx, qy) in &quinas {
+            for y in qy..qy + raio {
+                for x in qx..qx + raio {
+                    let salvo = guardados[k];
+                    k += 1;
+                    let dentro = cobertura(miolo, raio - 1, x, y);
+                    if dentro == 16 {
+                        continue;
+                    }
+                    let fora = cobertura(m, raio, x, y);
+                    let atual = vista.ponto(x + ox, y + oy);
+                    let cor = misturar(salvo, borda, fora * 255 / 16);
+                    vista.pintar(x + ox, y + oy, misturar(cor, atual, dentro * 255 / 16));
+                }
+            }
+        }
+    }
+
+    fn cor_da_borda(&self, app: &App) -> u32 {
+        let t = tema::atual();
+        self.nativa(if self.foco == Some(app.id) {
+            t.borda_foco
+        } else {
+            t.borda
+        })
+    }
+
+    /// O raio dos cantos da janela: nenhum no celular, numa janela sem
+    /// moldura ou maximizada no modo clássico.
+    fn raio_da_janela(&self, app: &App) -> i32 {
+        if self.movel.is_some()
+            || app.sem_moldura
+            || self.maximizadas.iter().any(|&(j, _)| j == app.id)
+        {
+            return 0;
+        }
+        px(RAIO_JANELA)
+    }
+
+    /// A janela que não vai direto para a tela: a solta que a pessoa
+    /// arrasta (translúcida), ou a que ainda balança depois (opaca).
+    fn janela_especial(&self) -> Option<(u32, u32)> {
+        if let Toque::Arraste(Arraste::Livre {
+            id, comecou: true, ..
+        }) = self.toque
+        {
+            return Some((id, OPACIDADE_ARRASTADA));
+        }
+        self.balanco.as_ref().map(|b| (b.id, 255))
+    }
+
+    /// Até onde a janela especial pode ir na tela, com o balanço.
+    fn extensao_especial(&self) -> Option<Retangulo> {
+        let (id, _) = self.janela_especial()?;
+        let m = self.app(id)?.moldura();
+        let (lx, ly) = match &self.balanco {
+            Some(b) if b.id == id => (b.p.0.abs() as i32, b.p.1.abs() as i32),
+            _ => (0, 0),
+        };
+        Some(Retangulo::novo(
+            m.x - lx - 2,
+            m.y - ly - 2,
+            m.largura + 2 * lx + 4,
+            m.altura + 2 * ly + 4,
+        ))
+    }
+
+    /// Se o balanço está ligado (não com o "Reduzir movimento", nem com os
+    /// quadros atrasando, nem no celular).
+    fn com_balanco(&self) -> bool {
+        !self.reduzir_movimento
+            && !self.nivel_minimo
+            && !self.balanco_lento
+            && self.relogio.is_some()
+            && self.movel.is_none()
+    }
+
+    /// O relógio de quadros bate por mais um tempo (sem encher a fila dele).
+    fn pedir_batidas(&mut self) {
+        let agora = libupaon::tempo();
+        if agora + 100 < self.batidas_ate {
+            return;
+        }
+        if let Some((relogio, _)) = &self.relogio {
+            let _ = relogio.escrever(&[1]);
+            self.batidas_ate = agora.max(self.batidas_ate) + DURACAO_ANIMACAO + 32;
+        }
+    }
+
+    /// A janela solta `id` andou de `velha` para `area` com o arraste: fica
+    /// translúcida, e a parte de baixo fica um pouco para trás, como uma
+    /// gelatina.
+    fn arrastar_solta(
+        &mut self,
+        id: u32,
+        velha: Retangulo,
+        area: Retangulo,
+        comecou: bool,
+        dx: i32,
+        dy: i32,
+    ) {
+        let antes = self.extensao_especial();
+        if !comecou {
+            if let Some(app) = self.app(id) {
+                eimprimirln!(
+                    "vitral: {} arrastada: translúcida, {}",
+                    app.programa,
+                    if self.com_balanco() {
+                        "com balanço"
+                    } else {
+                        "sem balanço"
+                    }
+                );
+            }
+            self.toque = Toque::Arraste(Arraste::Livre {
+                id,
+                dx,
+                dy,
+                comecou: true,
+            });
+        }
+        let mut outro = None;
+        if self.com_balanco() {
+            if self.balanco.as_ref().is_some_and(|b| b.id != id) {
+                // A janela que ainda balançava para de uma vez.
+                let velho = self.balanco.take().map(|b| b.id);
+                outro = velho.and_then(|j| self.app(j)).map(|a| a.moldura());
+                let antigo = antes;
+                outro = match (outro, antigo) {
+                    (Some(a), Some(b)) => Some(juntar(a, b)),
+                    (a, b) => a.or(b),
+                };
+            }
+            let maximo = px(BALANCO_MAXIMO as i32) as f32;
+            let b = self.balanco.get_or_insert(Balanco {
+                id,
+                p: (0.0, 0.0),
+                v: (0.0, 0.0),
+            });
+            b.p.0 = (b.p.0 - (area.x - velha.x) as f32 * 0.35).clamp(-maximo, maximo);
+            b.p.1 = (b.p.1 - (area.y - velha.y) as f32 * 0.35).clamp(-maximo, maximo);
+            self.pedir_batidas();
+        }
+        let Some(app) = self.app_mut(id) else { return };
+        let m_velha = app.moldura();
+        app.area = area;
+        let depois = self.extensao_especial().unwrap_or(m_velha);
+        let mut r = juntar(antes.unwrap_or(m_velha), juntar(m_velha, depois));
+        if let Some(o) = outro {
+            r = juntar(r, o);
+        }
+        self.recompor(r);
+    }
+
+    /// Um quadro da mola do balanço: a borda de baixo volta para o lugar,
+    /// passa um pouco e volta de novo, cada vez menos.
+    fn passo_do_balanco(&mut self) {
+        let antes = self.extensao_especial();
+        let arrastando = matches!(self.toque, Toque::Arraste(Arraste::Livre { .. }));
+        let Some(b) = self.balanco.as_mut() else {
+            return;
+        };
+        for (p, v) in [(&mut b.p.0, &mut b.v.0), (&mut b.p.1, &mut b.v.1)] {
+            *v = (*v - *p * 0.22) * 0.72;
+            *p += *v;
+        }
+        let parado =
+            b.p.0.abs() < 0.5 && b.p.1.abs() < 0.5 && b.v.0.abs() < 0.5 && b.v.1.abs() < 0.5;
+        if parado {
+            b.p = (0.0, 0.0);
+            b.v = (0.0, 0.0);
+            if !arrastando {
+                self.balanco = None;
+                eimprimirln!("vitral: balanço terminou");
+            }
+        } else {
+            self.pedir_batidas();
+        }
+        let Some(antes) = antes else {
+            return;
+        };
+        let comeco = libupaon::tempo();
+        let depois = self.extensao_especial().unwrap_or(antes);
+        self.recompor(juntar(antes, depois));
+        if self.balanco.is_some() && libupaon::tempo() - comeco > QUADRO_LENTO {
+            eimprimirln!("vitral: balanço desligado (os quadros atrasaram)");
+            self.balanco_lento = true;
+            self.balanco = None;
+            self.recompor(juntar(antes, depois));
+        }
+    }
+
+    /// A janela especial: desenhada numa camada à parte e levada à tela com
+    /// a opacidade, os cantos arredondados e o balanço (cada linha da
+    /// janela anda um pouco, mais embaixo do que em cima).
+    fn desenhar_solta(
+        &self,
+        vista: &mut Superficie,
+        i: usize,
+        ox: i32,
+        oy: i32,
+        opacidade: u32,
+        camada: &mut Vec<u32>,
+    ) {
+        let app = &self.apps[i];
+        let m = app.moldura();
+        let (w, h) = (m.largura, m.altura);
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        camada.clear();
+        camada.resize((w * h) as usize, 0);
+        // SEGURANÇA: a camada tem w x h pontos, com o passo w.
+        let mut sup = unsafe { Superficie::nova(camada.as_mut_ptr(), w, h, w) };
+        self.desenhar_janela_quadrada(&mut sup, i, m, -m.x, -m.y);
+        let (lx, ly) = match &self.balanco {
+            Some(b) if b.id == app.id => b.p,
+            _ => (0.0, 0.0),
+        };
+        let borda = self.cor_da_borda(app);
+        let raio = self.raio_da_janela(app);
+        let local = Retangulo::novo(0, 0, w, h);
+        let miolo = local.dentro(1);
+        let mut anterior: Option<i32> = None;
+        for sy in 0..h {
+            let f = sy as f32 / h as f32;
+            let f2 = f * f;
+            let deslocamento = (lx * f2) as i32;
+            let destino = m.y + sy + (ly * f2) as i32;
+            let comeco = anterior.map_or(destino, |a| a + 1);
+            if destino < comeco {
+                continue;
+            }
+            anterior = Some(destino);
+            for d in comeco..=destino {
+                for sx in 0..w {
+                    let mut cor = camada[(sy * w + sx) as usize];
+                    let (fora, dentro) = if raio > 0 {
+                        (
+                            cobertura(local, raio, sx, sy),
+                            cobertura(miolo, raio - 1, sx, sy),
+                        )
+                    } else {
+                        (16, 16)
+                    };
+                    if fora == 0 {
+                        continue;
+                    }
+                    if dentro < 16 {
+                        cor = misturar(borda, cor, dentro * 255 / 16);
+                    }
+                    vista.misturar(
+                        m.x + sx + deslocamento + ox,
+                        d + oy,
+                        cor,
+                        opacidade * fora / 16,
+                    );
+                }
+            }
+        }
+    }
+
+    fn desenhar_janela_quadrada(
+        &self,
+        vista: &mut Superficie,
+        i: usize,
+        r: Retangulo,
+        ox: i32,
+        oy: i32,
+    ) {
         let t = tema::atual();
         let app = &self.apps[i];
         let foco = self.foco == Some(app.id);
@@ -1858,26 +2283,32 @@ impl Vitral {
                 2,
                 letra,
             );
+            // Os botões (Etapa 15b): traços finos, com as pontas
+            // arredondadas e as bordas suavizadas.
             let [minimizar, maximizar, fechar] = app.botoes();
+            let traco = px(3) as f32 / 2.0;
+            let meio = px(5) as f32;
             let (cx, cy) = minimizar.centro();
-            vista.preencher(
-                Retangulo::novo(cx - px(6) + ox, cy + px(4) + oy, px(12), px(2)),
+            let (cx, cy) = ((cx + ox) as f32, (cy + oy) as f32);
+            linha_suave(vista, (cx - meio, cy), (cx + meio, cy), traco, letra);
+            let (cx, cy) = maximizar.centro();
+            anel_suave(
+                vista,
+                ((cx + ox) as f32, (cy + oy) as f32),
+                meio,
+                px(3) as f32,
+                traco,
                 letra,
             );
-            let (cx, cy) = maximizar.centro();
-            let quadrado = Retangulo::novo(cx - px(6) + ox, cy - px(6) + oy, px(12), px(12));
-            vista.preencher(quadrado, letra);
-            vista.preencher(quadrado.dentro(px(2)), fundo_titulo);
             if foco {
-                vista.preencher(desloca(fechar), self.nativa(t.perigo_fundo));
+                let pilula = fechar.dentro(px(4));
+                vista.arredondado(desloca(pilula), px(6), self.nativa(t.perigo_fundo), false);
             }
             let (cx, cy) = fechar.centro();
-            for d in -px(6)..=px(6) {
-                for g in 0..px(2) {
-                    vista.pintar(cx + d + g + ox, cy + d + oy, letra);
-                    vista.pintar(cx + d + g + ox, cy - d + oy, letra);
-                }
-            }
+            let (cx, cy) = ((cx + ox) as f32, (cy + oy) as f32);
+            let d = px(9) as f32 / 2.0;
+            linha_suave(vista, (cx - d, cy - d), (cx + d, cy + d), traco, letra);
+            linha_suave(vista, (cx - d, cy + d), (cx + d, cy - d), traco, letra);
         }
         // A área do app.
         let Some(dentro) = cruzar(app.area, r) else {
@@ -4593,6 +5024,9 @@ impl Vitral {
         self.trilho.tirar(app.id);
         self.soltas_pelo_classico.retain(|&j| j != app.id);
         self.maximizadas.retain(|&(j, _)| j != app.id);
+        if self.balanco.as_ref().is_some_and(|b| b.id == app.id) {
+            self.balanco = None;
+        }
         if !app.pontos.is_null() {
             let _ = libupaon::tela::desmapear(app.pontos as *mut u8);
         }
@@ -5403,6 +5837,7 @@ impl Vitral {
                     id,
                     dx: x - area.x,
                     dy: y - area.y,
+                    comecou: false,
                 });
             } else {
                 self.ultimo_titulo = Some((id, agora));
@@ -5450,13 +5885,19 @@ impl Vitral {
                     }
                 }
             }
-            Toque::Arraste(Arraste::Livre { id, dx, dy }) => {
+            Toque::Arraste(Arraste::Livre {
+                id,
+                dx,
+                dy,
+                comecou,
+            }) => {
                 let Some(app) = self.app(id) else { return };
                 let trabalho = self.area_de_trabalho();
-                let mut area = app.area;
+                let velha = app.area;
+                let mut area = velha;
                 area.x = (x - dx).clamp(80 - area.largura, trabalho.largura - 80);
                 area.y = (y - dy).clamp(px(ALTURA_TITULO) + 1, trabalho.altura - 8);
-                self.mudar_area(id, area);
+                self.arrastar_solta(id, velha, area, comecou, dx, dy);
             }
             Toque::Arraste(Arraste::Redimensionar {
                 id,
@@ -5525,7 +5966,16 @@ impl Vitral {
                     _ => {}
                 }
             }
-            Toque::Arraste(Arraste::Livre { id, .. }) => self.anunciar(id, "movida para"),
+            Toque::Arraste(Arraste::Livre { id, .. }) => {
+                // A janela volta a ficar opaca (o balanço, se houver, segue
+                // até parar).
+                if let Some(app) = self.app(id) {
+                    let m = app.moldura();
+                    let e = self.extensao_especial().map_or(m, |e| juntar(e, m));
+                    self.recompor(e);
+                }
+                self.anunciar(id, "movida para");
+            }
             Toque::Arraste(Arraste::Redimensionar {
                 id,
                 nova,
@@ -5857,10 +6307,16 @@ impl Vitral {
     fn recolher(&mut self) {
         while let Ok(Some((pid, codigo))) = processo::esperar(0, true) {
             if let Some(i) = self.apps.iter().position(|a| a.pid == pid) {
-                eimprimirln!(
-                    "vitral: {} terminou (código {codigo})",
-                    self.apps[i].programa
-                );
+                // Com o código 0, o app saiu do jeito normal: o aviso dele
+                // (`Saiu`) pode chegar depois de o processo ser recolhido.
+                if codigo == 0 {
+                    eimprimirln!("vitral: {} saiu", self.apps[i].programa);
+                } else {
+                    eimprimirln!(
+                        "vitral: {} terminou (código {codigo})",
+                        self.apps[i].programa
+                    );
+                }
                 self.remover(i);
             }
         }

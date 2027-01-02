@@ -1682,13 +1682,21 @@ fn testar_modo_classico(
     let _ = qmp.captura(&caminhos::saida().join("classico-barra.ppm"))?;
 
     // A calculadora muda de lugar pela barra de título (a ponta esquerda
-    // dela não fica embaixo das Configurações)...
-    qmp.arrastar(
+    // dela não fica embaixo das Configurações). No meio do arraste ela fica
+    // translúcida, e a parte de baixo balança.
+    qmp.arrastar_sem_soltar(
         (cx + 12, cy - 15),
         (cx + 12 + 300, cy - 15 + 40),
         largura,
         altura,
     )?;
+    sessao.esperar_do_vitral("a calculadora arrastada", limite, |l| {
+        l.starts_with("vitral: calculadora arrastada: translúcida, ")
+    })?;
+    // O vitral ainda pode estar andando com a janela (o QEMU é lento).
+    std::thread::sleep(Duration::from_millis(1500));
+    let _ = qmp.captura(&caminhos::saida().join("classico-arrastando.ppm"))?;
+    qmp.botao(false)?;
     let (mx, my, ml, ma) = janela_do_vitral(sessao, "calculadora", "movida para", limite)?;
     if (mx, my) == (cx, cy) || (ml, ma) != (cl, ca) {
         return Err(format!(
