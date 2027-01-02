@@ -197,6 +197,8 @@ pub enum Mensagem {
         escala: u16,
         /// A resolução da tela, para as Configurações.
         tela: (u16, u16),
+        /// A cor de destaque (o número em [`crate::tema::DESTAQUES`]).
+        destaque: u8,
     },
     /// Um app (as Configurações) pede para mudar uma preferência do
     /// `vitral`: `chave` é [`preferencia::TEMA`] (valor 1 = escuro),
@@ -276,6 +278,9 @@ pub mod preferencia {
     pub const AREA_DE_TRABALHO: u8 = 6;
     /// No modo clássico, os apps abertos: 0 = na barra, 1 = na dock.
     pub const DOCK: u8 = 7;
+    /// A cor de destaque: o número em [`crate::tema::DESTAQUES`] (0 é o
+    /// azul-maré). Etapa 15b.
+    pub const DESTAQUE: u8 = 8;
 }
 
 /// Quantos bytes do texto de um aviso cabem numa mensagem.
@@ -515,12 +520,14 @@ impl Mensagem {
                 escuro,
                 escala,
                 tela,
+                destaque,
             } => {
                 b[0] = 31;
                 b[1] = escuro as u8;
                 b[2..4].copy_from_slice(&escala.to_le_bytes());
                 b[4..6].copy_from_slice(&tela.0.to_le_bytes());
                 b[6..8].copy_from_slice(&tela.1.to_le_bytes());
+                b[8] = destaque;
             }
             Mensagem::PedirResolucao {
                 id,
@@ -713,6 +720,7 @@ impl Mensagem {
                     u16::from_le_bytes([b[4], b[5]]),
                     u16::from_le_bytes([b[6], b[7]]),
                 ),
+                destaque: b[8],
             },
             33 => Mensagem::PedirResolucao {
                 id: palavra(b, 4),

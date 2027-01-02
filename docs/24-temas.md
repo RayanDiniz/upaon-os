@@ -4,7 +4,7 @@ O Upaon tem dois temas, o claro (o padrão, decisão do Rayan em 30/12/2026) e o
 
 ## As cores
 
-O azul-maré é a única cor de destaque: o foco, o campo em uso, a seleção e o botão principal. O vermelho da ZinidTech fica na marca (o ponto do "Upaon.") e nos apps que têm o vermelho como cor própria, como as teclas de operação e o "=" da calculadora. No escuro, a elevação aparece pelo fundo mais claro, sem preto nem branco puros.
+O azul-maré é a cor de destaque padrão: o foco, o campo em uso, a seleção, o botão principal e a listra da janela em foco. A pessoa pode trocar por outra em Configurações, Aparência (veja abaixo). O vermelho da ZinidTech fica na marca (o ponto do "Upaon.") e nos apps que têm o vermelho como cor própria, como as teclas de operação e o "=" da calculadora. No escuro, a elevação aparece pelo fundo mais claro, sem preto nem branco puros.
 
 | Papel | Claro | Escuro |
 |---|---|---|
@@ -39,7 +39,7 @@ O `vitral` escreve no registro o tema e as cores principais (`vitral: tema escur
 
 O app Configurações (`configuracoes`) fica no menu Início e na busca ("configurações", "ajustes", "settings"). Por enquanto tem três seções:
 
-- **Aparência:** o tema claro ou o escuro, com uma miniatura da área de trabalho em cada um, e o tamanho da interface (a escala, de 100% a 200%), e a área de trabalho: Ilhas e Trilho ou o modo clássico, e no clássico a barra ou a dock ([documento 21](21-ilhas-e-trilho.md#o-modo-clássico)).
+- **Aparência:** o tema claro ou o escuro, com uma miniatura da área de trabalho em cada um, a cor de destaque, o tamanho da interface (a escala, de 100% a 200%), e a área de trabalho: Ilhas e Trilho ou o modo clássico, e no clássico a barra ou a dock ([documento 21](21-ilhas-e-trilho.md#o-modo-clássico)).
 - **Acessibilidade:** o "Reduzir movimento", que troca as animações das janelas por cortes diretos, guardado em `/config/vitral/acessibilidade.toml`.
 - **Sobre:** as fontes do sistema e as licenças delas.
 
@@ -75,3 +75,9 @@ Em Configurações, Monitores, cada saída de vídeo depois da primeira tem os b
 - **Onde fica guardado:** em `/config/tela.toml`, com `outros_monitores = "1280x800"` (um tamanho ou `desligado` para cada saída depois da primeira). Sem escolha, ficam ligados os monitores que a placa diz que existem.
 - **O que fica para depois:** a escala vale para todos os monitores juntos, porque os apps ainda não mudam de escala ao trocar de monitor; os monitores ficam sempre lado a lado, na ordem das saídas; e o VirtualBox (o VMSVGA) e a Intel integrada precisam de drivers próprios para mais de um monitor.
 - **O teste:** o QEMU liga com duas saídas no virtio-gpu (só a primeira com monitor). O teste liga o segundo monitor pelas Configurações, leva a janela das Configurações para lá com Super+Shift+Direita, confere a barra de título dela na captura do segundo monitor, traz de volta com Super+Shift+Esquerda, arrasta a calculadora pela barra de título até o segundo monitor (o marco da Etapa 12e), traz de volta com o atalho e desliga o segundo monitor.
+
+## A cor de destaque
+
+Pedido do Rayan em 02/01/2027 (Etapa 15b): a pessoa escolhe a cor de destaque em Configurações, Aparência, entre seis: Maré (o azul, padrão), ZinidTech (o vermelho da marca), Roxo, Laranja, Verde e Rosa. A cor vale para o `vitral` (a listra da janela em foco, o Início, a busca, os botões) e para todos os apps, que recebem a cor junto com o tema (`Mensagem::Tema`) e desenham de novo na hora. A Ilha 1 usa a cor escolhida; as outras ilhas continuam com as cores delas. Cada cor tem um tom para o tema claro, com contraste de pelo menos 4,5:1 com o texto branco, e um mais claro para o escuro. Fica guardada em `/config/vitral/aparencia.toml` (`destaque = "roxo"`), e as cores estão em `libtela::tema::DESTAQUES`. O vermelho dos erros e do botão de fechar continua o mesmo, e as cores próprias dos apps (o "=" da calculadora) também.
+
+O teste no QEMU troca para o roxo nas Configurações, confere a listra da janela em foco na tela e volta para o azul-maré.

@@ -1618,6 +1618,26 @@ fn testar_configuracoes(
     let (x, y) = acessibilidade.lugar("aparencia")?;
     qmp.tocar(x, y, largura, altura)?;
     let aparencia = tela(sessao, "aparencia;")?;
+    // A cor de destaque (Etapa 15b): roxo, e a listra da janela em foco (as
+    // Configurações, no alto do trilho) fica roxa; depois volta o azul-maré.
+    let (x, y) = aparencia.lugar("destaque-roxo")?;
+    qmp.tocar(x, y, largura, altura)?;
+    sessao.esperar_do_vitral("a cor de destaque roxa", limite, |l| {
+        l == "vitral: cor de destaque roxo"
+    })?;
+    std::thread::sleep(Duration::from_millis(1500));
+    let (jx, jy) = aparencia.origem;
+    let captura = qmp.captura(&caminhos::saida().join("destaque-roxo.ppm"))?;
+    captura
+        // A barra de título tem 30 pontos (a escala aqui é 100%), e a listra,
+        // os 3 de cima.
+        .confere((jx + 200) as usize, (jy - 29) as usize, 0x7438cc)
+        .map_err(|e| format!("a listra da janela em foco devia ficar roxa: {e}"))?;
+    let (x, y) = aparencia.lugar("destaque-mare")?;
+    qmp.tocar(x, y, largura, altura)?;
+    sessao.esperar_do_vitral("o azul-maré de volta", limite, |l| {
+        l == "vitral: cor de destaque mare"
+    })?;
     testar_modo_classico(sessao, qmp, (largura, altura), aparencia, limite)?;
     qmp.atalho(&["alt", "f4"])?;
     sessao.esperar("vitral: configuracoes saiu", limite)?;

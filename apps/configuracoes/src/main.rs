@@ -114,6 +114,8 @@ enum Alvo {
     AreaDeTrabalho(bool),
     /// No modo clássico, os apps abertos na dock (`true`) ou na barra.
     Dock(bool),
+    /// A cor de destaque `n` (o número em `tema::DESTAQUES`).
+    Destaque(u32),
 }
 
 /// Uma permissão que um app de fora pede, e a resposta da pessoa (`None`:
@@ -267,6 +269,7 @@ impl Configuracoes {
                 self.dock = dock;
                 janela.pedir_dock(dock);
             }
+            Alvo::Destaque(n) => janela.pedir_destaque(n),
             Alvo::Permissao(n) => {
                 if let Some(linha) = self.permissoes.get_mut(n)
                     && linha.falha.is_none()
@@ -349,9 +352,12 @@ impl Configuracoes {
         let espaco = self.largura - x - px(MARGEM);
         let largura = ((espaco - px(24)) / 2).clamp(px(120), px(196));
         let altura = largura * 2 / 3;
-        for (n, (opcao, nome)) in [(&tema::CLARO, "Claro"), (&tema::ESCURO, "Escuro")]
-            .into_iter()
-            .enumerate()
+        for (n, (opcao, nome)) in [
+            (tema::com_o_destaque(false), "Claro"),
+            (tema::com_o_destaque(true), "Escuro"),
+        ]
+        .into_iter()
+        .enumerate()
         {
             let q = Retangulo::novo(x + n as i32 * (largura + px(24)), px(136), largura, altura);
             let escolhido = opcao.escuro == t.escuro;
@@ -379,8 +385,8 @@ impl Configuracoes {
             self.alvos.push((Alvo::Tema(opcao.escuro), toque));
         }
 
-        // A escala da interface: botões lado a lado, o escolhido no
-        // azul-maré.
+        // A escala da interface: botões lado a lado, o escolhido na cor de
+        // destaque.
         let mut y = px(136) + altura + px(72);
         s.escrever("Tamanho", x, y, 15.0, Estilo::Titulo, t.texto);
         y += px(24);
@@ -477,6 +483,42 @@ impl Configuracoes {
             );
             self.alvos.push((alvo, q));
         }
+
+        // A cor de destaque (Etapa 15b): uma bolinha por cor, a escolhida
+        // com um anel em volta e o nome dela ao lado.
+        y += px(36) + px(28);
+        s.escrever("Cor de destaque", x, y, 15.0, Estilo::Titulo, t.texto);
+        y += px(24);
+        s.escrever(
+            "Os botões principais, a seleção e a listra da janela em foco.",
+            x,
+            y,
+            13.0,
+            Estilo::Normal,
+            t.texto_suave,
+        );
+        y += px(30);
+        let lado = px(32);
+        for (n, cor) in tema::DESTAQUES.iter().enumerate() {
+            let q = Retangulo::novo(x + n as i32 * (lado + px(14)), y, lado, lado);
+            let tom = if t.escuro { cor.escuro } else { cor.claro };
+            if n as u32 == tema::destaque() {
+                s.arredondado(q.dentro(-px(4)), lado / 2 + px(4), tom, false);
+                s.arredondado(q.dentro(-px(2)), lado / 2 + px(2), t.superficie, false);
+            }
+            s.arredondado(q, lado / 2, tom, false);
+            self.alvos
+                .push((Alvo::Destaque(n as u32), q.dentro(-px(4))));
+        }
+        let escolhida = tema::DESTAQUES[tema::destaque() as usize].rotulo;
+        s.escrever(
+            escolhida,
+            x + tema::DESTAQUES.len() as i32 * (lado + px(14)) + px(6),
+            y + px(7),
+            14.0,
+            Estilo::Normal,
+            t.texto_suave,
+        );
     }
 
     /// A resolução: as que a tela aceita, em botões, a de agora no
@@ -892,6 +934,12 @@ impl Configuracoes {
                 Alvo::AreaDeTrabalho(true) => "classico",
                 Alvo::Dock(false) => "barra",
                 Alvo::Dock(true) => "dock",
+                Alvo::Destaque(n) => {
+                    let (x, y) = r.centro();
+                    let nome = tema::DESTAQUES.get(*n as usize).map_or("?", |d| d.nome);
+                    lugares += &format!(" destaque-{nome}={x},{y}");
+                    continue;
+                }
                 Alvo::Desenvolvedor => "desenvolvedor-chave",
                 Alvo::Permissao(n) => {
                     let Some(linha) = self.permissoes.get(*n) else {

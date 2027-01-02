@@ -1,7 +1,8 @@
 //! Os temas claro e escuro (Etapa 12e), com as cores do documento do Ilhas
 //! e Trilho ([documento 21](../../../docs/21-ilhas-e-trilho.md)): o
-//! azul-maré como a única cor de destaque, e, no escuro, a elevação
-//! mostrada pelo fundo mais claro, sem preto nem branco puros.
+//! azul-maré como a cor de destaque padrão (a pessoa escolhe outra nas
+//! Configurações, Etapa 15b), e, no escuro, a elevação mostrada pelo fundo
+//! mais claro, sem preto nem branco puros.
 //!
 //! O `vitral` escolhe o tema e avisa os apps (`Mensagem::Tema`); a `Janela`
 //! troca o tema atual na hora e o app recebe `Evento::Tema` para desenhar
@@ -109,6 +110,125 @@ pub const CLARO: Tema = Tema {
     flutuante_opacidade: 232,
 };
 
+/// Uma cor de destaque que a pessoa pode escolher (Etapa 15b, pedido do
+/// Rayan): a do foco, da seleção, dos botões principais e da listra da
+/// janela em foco, num tom para o tema claro e outro para o escuro, com o
+/// texto que vai em cima de cada um.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CorDeDestaque {
+    /// O nome no arquivo de configuração e no registro.
+    pub nome: &'static str,
+    /// O nome que a pessoa vê.
+    pub rotulo: &'static str,
+    pub claro: u32,
+    pub sobre_claro: u32,
+    pub escuro: u32,
+    pub sobre_escuro: u32,
+}
+
+/// As cores de destaque, a primeira (o azul-maré) é o padrão. No claro,
+/// todas têm contraste de pelo menos 4,5:1 com o texto branco em cima.
+pub const DESTAQUES: [CorDeDestaque; 6] = [
+    CorDeDestaque {
+        nome: "mare",
+        rotulo: "Maré",
+        claro: 0x2566c8,
+        sobre_claro: 0xffffff,
+        escuro: 0x5a9bf0,
+        sobre_escuro: 0x0f1722,
+    },
+    CorDeDestaque {
+        nome: "zinidtech",
+        rotulo: "ZinidTech",
+        claro: 0xc81e2c,
+        sobre_claro: 0xffffff,
+        escuro: 0xf0606c,
+        sobre_escuro: 0x230b0e,
+    },
+    CorDeDestaque {
+        nome: "roxo",
+        rotulo: "Roxo",
+        claro: 0x7438cc,
+        sobre_claro: 0xffffff,
+        escuro: 0xac8cf5,
+        sobre_escuro: 0x170f26,
+    },
+    CorDeDestaque {
+        nome: "laranja",
+        rotulo: "Laranja",
+        claro: 0xb45000,
+        sobre_claro: 0xffffff,
+        escuro: 0xf29a4a,
+        sobre_escuro: 0x24140a,
+    },
+    CorDeDestaque {
+        nome: "verde",
+        rotulo: "Verde",
+        claro: 0x1c7a48,
+        sobre_claro: 0xffffff,
+        escuro: 0x4cc38a,
+        sobre_escuro: 0x0a1f14,
+    },
+    CorDeDestaque {
+        nome: "rosa",
+        rotulo: "Rosa",
+        claro: 0xb8276f,
+        sobre_claro: 0xffffff,
+        escuro: 0xf07ab3,
+        sobre_escuro: 0x260d19,
+    },
+];
+
+const fn com_destaque(base: Tema, cor: u32, sobre: u32) -> Tema {
+    let mut t = base;
+    t.destaque = cor;
+    t.sobre_destaque = sobre;
+    t
+}
+
+/// Cada tema com cada cor de destaque: `TEMAS[cor][escuro]`.
+static TEMAS: [[Tema; 2]; DESTAQUES.len()] = {
+    let mut temas = [[CLARO, ESCURO]; DESTAQUES.len()];
+    let mut i = 0;
+    while i < DESTAQUES.len() {
+        let d = DESTAQUES[i];
+        temas[i] = [
+            com_destaque(CLARO, d.claro, d.sobre_claro),
+            com_destaque(ESCURO, d.escuro, d.sobre_escuro),
+        ];
+        i += 1;
+    }
+    temas
+};
+
+static DESTAQUE_EM_USO: AtomicU32 = AtomicU32::new(0);
+
+/// A cor de destaque em uso (o número em [`DESTAQUES`]).
+pub fn destaque() -> u32 {
+    DESTAQUE_EM_USO.load(Ordering::Relaxed)
+}
+
+/// Troca a cor de destaque deste programa (um número fora da lista vira o
+/// azul-maré). Devolve se mudou.
+pub fn mudar_destaque(n: u32) -> bool {
+    let n = if (n as usize) < DESTAQUES.len() { n } else { 0 };
+    DESTAQUE_EM_USO.swap(n, Ordering::Relaxed) != n
+}
+
+/// O número da cor de destaque pelo nome dela (`"roxo"`).
+pub fn destaque_pelo_nome(nome: &str) -> Option<u32> {
+    DESTAQUES
+        .iter()
+        .position(|d| d.nome == nome)
+        .map(|n| n as u32)
+}
+
+/// O tema claro ou o escuro com a cor de destaque em uso (para as
+/// prévias das Configurações).
+pub fn com_o_destaque(escuro: bool) -> &'static Tema {
+    &TEMAS[destaque() as usize][escuro as usize]
+}
+
 static ESCURO_EM_USO: AtomicBool = AtomicBool::new(false);
 
 static ESCALA_EM_USO: AtomicU32 = AtomicU32::new(100);
@@ -160,11 +280,7 @@ pub fn fator() -> f32 {
 
 /// O tema em uso neste programa.
 pub fn atual() -> &'static Tema {
-    if ESCURO_EM_USO.load(Ordering::Relaxed) {
-        &ESCURO
-    } else {
-        &CLARO
-    }
+    com_o_destaque(ESCURO_EM_USO.load(Ordering::Relaxed))
 }
 
 /// Troca o tema deste programa. Devolve se mudou.

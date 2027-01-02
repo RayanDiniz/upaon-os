@@ -112,9 +112,11 @@ impl Janela {
             escuro,
             escala,
             tela,
+            destaque,
         }) = primeira
         {
             crate::tema::mudar(escuro);
+            crate::tema::mudar_destaque(destaque as u32);
             crate::tema::mudar_escala(escala as u32);
             crate::tema::mudar_tela(tela.0 as u32, tela.1 as u32);
             primeira = leitor.proxima();
@@ -337,6 +339,17 @@ impl Janela {
         .enviar(descritor::SAIDA);
     }
 
+    /// Pede ao `vitral` a cor de destaque `n` (o número em
+    /// [`crate::tema::DESTAQUES`]).
+    pub fn pedir_destaque(&self, n: u32) {
+        let _ = Mensagem::Preferencia {
+            id: self.id,
+            chave: crate::protocolo::preferencia::DESTAQUE,
+            valor: n as u8,
+        }
+        .enviar(descritor::SAIDA);
+    }
+
     /// Pede ao `vitral` para ligar ou desligar o "Reduzir movimento".
     pub fn pedir_reduzir_movimento(&self, ligado: bool) {
         let _ = Mensagem::Preferencia {
@@ -420,8 +433,10 @@ impl Janela {
                     escuro,
                     escala,
                     tela,
+                    destaque,
                 } => {
                     let mudou = crate::tema::mudar(escuro)
+                        | crate::tema::mudar_destaque(destaque as u32)
                         | crate::tema::mudar_tela(tela.0 as u32, tela.1 as u32);
                     if crate::tema::mudar_escala(escala as u32) | mudou {
                         return Some(Evento::Tema);
