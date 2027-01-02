@@ -69,7 +69,7 @@ pub fn misturar(fundo: u32, frente: u32, alfa: u32) -> u32 {
 
 /// Quanto do ponto (x, y) cai dentro do retângulo de cantos arredondados,
 /// de 0 a 16 (4 x 4 amostras nos cantos).
-fn cobertura(r: Retangulo, raio: i32, x: i32, y: i32) -> u32 {
+pub fn cobertura(r: Retangulo, raio: i32, x: i32, y: i32) -> u32 {
     if x < r.x || y < r.y || x >= r.x + r.largura || y >= r.y + r.altura {
         return 0;
     }
