@@ -90,6 +90,29 @@ impl Qmp {
         largura: i32,
         altura: i32,
     ) -> Result<(), String> {
+        self.arrastar_ate(de, para, largura, altura, true)
+    }
+
+    /// Como [`Qmp::arrastar`], mas sem soltar no fim (para ver a tela no
+    /// meio do arraste); [`Qmp::botao`] com `false` solta.
+    pub fn arrastar_sem_soltar(
+        &mut self,
+        de: (i32, i32),
+        para: (i32, i32),
+        largura: i32,
+        altura: i32,
+    ) -> Result<(), String> {
+        self.arrastar_ate(de, para, largura, altura, false)
+    }
+
+    fn arrastar_ate(
+        &mut self,
+        de: (i32, i32),
+        para: (i32, i32),
+        largura: i32,
+        altura: i32,
+        soltar: bool,
+    ) -> Result<(), String> {
         let posicao = |q: &mut Self, (x, y): (i32, i32)| {
             let vx = ((x as f64 + 0.5) * 32768.0 / largura as f64) as i32;
             let vy = ((y as f64 + 0.5) * 32768.0 / altura as f64) as i32;
@@ -112,8 +135,10 @@ impl Qmp {
             posicao(self, (x, y))?;
             std::thread::sleep(Duration::from_millis(30));
         }
-        botao(self, false)?;
-        std::thread::sleep(Duration::from_millis(300));
+        if soltar {
+            botao(self, false)?;
+            std::thread::sleep(Duration::from_millis(300));
+        }
         Ok(())
     }
 
