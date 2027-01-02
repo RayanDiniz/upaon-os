@@ -8,7 +8,10 @@
 //!
 //! O `vitral` liga a Edição Móvel com `edicao = "movel"` em
 //! `/config/edicao.toml`, ou com `edicao=movel` na linha de comando do
-//! núcleo (a imagem do celular põe as duas coisas).
+//! núcleo (a imagem do celular põe as duas coisas). Com `tablet` no lugar
+//! de `movel`, liga a Edição Tablet (Etapa 14): o mesmo jeito, numa tela
+//! grande, com dois apps lado a lado e o botão de dividir na barra de
+//! gestos.
 //!
 //! Este módulo só sabe das medidas e do desenho; o resto (abrir, fechar e
 //! mostrar os apps, mandar as teclas) fica no `vitral`.
@@ -24,7 +27,16 @@ pub const ALTURA_STATUS: i32 = 28;
 pub const ALTURA_GESTOS: i32 = 28;
 const ALTURA_TECLA: i32 = 44;
 const ESPACO_TECLA: i32 = 6;
-const COLUNAS_ICONES: i32 = 4;
+/// A grade de ícones tem de 4 colunas (o celular) a 8 (o tablet deitado).
+const COLUNAS_ICONES: (i32, i32) = (4, 8);
+/// A largura de uma coluna da grade, para contar as colunas.
+const LARGURA_COLUNA: i32 = 110;
+/// A largura máxima de uma tecla comum e de uma linha de app aberto (no
+/// tablet, para não ficarem enormes).
+const TECLA_MAXIMA: i32 = 64;
+const ABERTO_MAXIMO: i32 = 560;
+/// A largura do divisor entre dois apps lado a lado, no tablet.
+pub const LARGURA_DIVISOR: i32 = 12;
 const LADO_ICONE: i32 = 60;
 const ALTURA_ICONE: i32 = 92;
 const ALTURA_ABERTO: i32 = 40;
@@ -40,6 +52,18 @@ pub struct Movel {
     pub maiusculas: bool,
     /// Suspenso pelo botão de energia: a tela apagada, sem toque.
     pub suspenso: bool,
+    /// A Edição Tablet (Etapa 14): a tela grande, com dois apps lado a lado.
+    pub tablet: bool,
+    /// No tablet, o app do outro lado (à direita, ou embaixo com a tela em
+    /// pé); `app` fica à esquerda (ou em cima).
+    pub lado: Option<u32>,
+    /// O app que espera o outro lado: a pessoa tocou em "dividir" e escolhe
+    /// o segundo na tela inicial.
+    pub esperando_lado: Option<u32>,
+    /// Quanto da área fica com `app`, em porcento (33, 50 ou 67).
+    pub divisao: i32,
+    /// Onde o divisor está enquanto a pessoa o arrasta (em porcento).
+    pub arrastando: Option<i32>,
 }
 
 /// Uma tecla do teclado na tela.
@@ -104,6 +128,99 @@ pub fn botao_teclado(largura: i32, altura: i32) -> Retangulo {
     Retangulo::novo(largura - px(56), g.y, px(48), g.altura)
 }
 
+/// No tablet, o botão de dividir a tela, à esquerda na barra de gestos:
+/// põe um segundo app ao lado do que está na tela, ou volta para um só.
+pub fn botao_dividir(altura: i32) -> Retangulo {
+    Retangulo::novo(px(8), altura - px(ALTURA_GESTOS), px(48), px(ALTURA_GESTOS))
+}
+
+/// Os dois lados da área do app no tablet e o divisor no meio: lado a lado
+/// com a tela deitada, um em cima do outro com ela em pé. `divisao` é
+/// quanto fica com o primeiro, em porcento.
+pub fn lados(area: Retangulo, divisao: i32) -> (Retangulo, Retangulo, Retangulo) {
+    let d = px(LARGURA_DIVISOR);
+    if area.largura >= area.altura {
+        let primeiro = (area.largura - d) * divisao / 100;
+        (
+            Retangulo::novo(area.x, area.y, primeiro, area.altura),
+            Retangulo::novo(area.x + primeiro, area.y, d, area.altura),
+            Retangulo::novo(
+                area.x + primeiro + d,
+                area.y,
+                area.largura - primeiro - d,
+                area.altura,
+            ),
+        )
+    } else {
+        let primeiro = (area.altura - d) * divisao / 100;
+        (
+            Retangulo::novo(area.x, area.y, area.largura, primeiro),
+            Retangulo::novo(area.x, area.y + primeiro, area.largura, d),
+            Retangulo::novo(
+                area.x,
+                area.y + primeiro + d,
+                area.largura,
+                area.altura - primeiro - d,
+            ),
+        )
+    }
+}
+
+/// A divisão em porcento de um ponto (x, y) na área, pelo eixo do
+/// divisor.
+pub fn divisao_em(area: Retangulo, x: i32, y: i32) -> i32 {
+    let d = px(LARGURA_DIVISOR);
+    if area.largura >= area.altura {
+        (x - area.x - d / 2) * 100 / (area.largura - d).max(1)
+    } else {
+        (y - area.y - d / 2) * 100 / (area.altura - d).max(1)
+    }
+}
+
+/// Onde o divisor para quando a pessoa solta: perto das pontas, um app só
+/// (`None`); no resto, a divisão mais perto entre 1/3, 1/2 e 2/3.
+pub fn divisao_encaixada(divisao: i32) -> Option<i32> {
+    match divisao {
+        ..20 | 81.. => None,
+        _ => [33, 50, 67].into_iter().min_by_key(|d| (d - divisao).abs()),
+    }
+}
+
+/// Desenha o divisor: uma faixa com uma alça no meio (na cor de destaque
+/// enquanto a pessoa arrasta).
+pub fn desenhar_divisor(
+    vista: &mut Superficie,
+    divisor: Retangulo,
+    arrastando: bool,
+    nativa: impl Fn(u32) -> u32,
+    ox: i32,
+    oy: i32,
+) {
+    let t = tema::atual();
+    vista.preencher(
+        Retangulo::novo(
+            divisor.x + ox,
+            divisor.y + oy,
+            divisor.largura,
+            divisor.altura,
+        ),
+        nativa(t.fundo_base),
+    );
+    let (cx, cy) = divisor.centro();
+    let (l, a) = if divisor.altura >= divisor.largura {
+        (px(4), px(48))
+    } else {
+        (px(48), px(4))
+    };
+    let alca = Retangulo::novo(cx - l / 2 + ox, cy - a / 2 + oy, l, a);
+    let cor = if arrastando {
+        t.destaque
+    } else {
+        t.texto_suave
+    };
+    vista.arredondado(alca, px(2), nativa(cor), false);
+}
+
 /// As linhas do teclado, de cima para baixo.
 fn linhas() -> [Vec<TeclaNaTela>; 5] {
     let letras = |s: &str| s.chars().map(TeclaNaTela::Letra).collect::<Vec<_>>();
@@ -143,7 +260,7 @@ pub fn teclas(largura: i32, altura: i32) -> Vec<(TeclaNaTela, Retangulo)> {
     let espaco = px(ESPACO_TECLA);
     let alta = px(ALTURA_TECLA);
     // Uma tecla comum: a largura de dez teclas por linha.
-    let comum = (largura - 11 * espaco) / 10;
+    let comum = ((largura - 11 * espaco) / 10).min(px(TECLA_MAXIMA));
     let mut lista = Vec::new();
     for (n, linha) in linhas().into_iter().enumerate() {
         let y = area.y + espaco + n as i32 * (alta + espaco);
@@ -169,12 +286,13 @@ pub fn teclas(largura: i32, altura: i32) -> Vec<(TeclaNaTela, Retangulo)> {
 pub fn abertos(largura: i32, quantos: usize) -> Vec<(Retangulo, Retangulo)> {
     let margem = px(16);
     let topo = px(ALTURA_STATUS) + px(40);
+    let comprimento = (largura - 2 * margem).min(px(ABERTO_MAXIMO));
     (0..quantos)
         .map(|i| {
             let linha = Retangulo::novo(
-                margem,
+                (largura - comprimento) / 2,
                 topo + i as i32 * (px(ALTURA_ABERTO) + px(8)),
-                largura - 2 * margem,
+                comprimento,
                 px(ALTURA_ABERTO),
             );
             let fechar = Retangulo::novo(
@@ -194,10 +312,11 @@ pub fn icones(largura: i32, abertos: usize, quantos: usize) -> Vec<Retangulo> {
         + px(40)
         + abertos as i32 * (px(ALTURA_ABERTO) + px(8))
         + if abertos > 0 { px(32) } else { 0 };
-    let celula = largura / COLUNAS_ICONES;
+    let colunas = (largura / px(LARGURA_COLUNA)).clamp(COLUNAS_ICONES.0, COLUNAS_ICONES.1);
+    let celula = largura / colunas;
     (0..quantos)
         .map(|i| {
-            let (c, l) = (i as i32 % COLUNAS_ICONES, i as i32 / COLUNAS_ICONES);
+            let (c, l) = (i as i32 % colunas, i as i32 / colunas);
             Retangulo::novo(
                 c * celula,
                 topo + l * px(ALTURA_ICONE),
@@ -286,7 +405,7 @@ pub fn desenhar_gestos(
     vista: &mut Superficie,
     largura: i32,
     altura: i32,
-    teclado: bool,
+    (teclado, dividir): (bool, Option<bool>),
     nativa: impl Fn(u32) -> u32,
     ox: i32,
     oy: i32,
@@ -305,6 +424,21 @@ pub fn desenhar_gestos(
         px(6),
     );
     vista.arredondado(traco, px(3), nativa(t.texto), false);
+    // No tablet, o botão de dividir: dois retângulos lado a lado (o da
+    // direita cheio quando há dois apps na tela).
+    if let Some(dividida) = dividir {
+        let b = botao_dividir(altura);
+        let cor = nativa(if dividida { t.destaque } else { t.texto_suave });
+        let (cx, cy) = b.centro();
+        let esquerdo = Retangulo::novo(cx - px(12) + ox, cy - px(8) + oy, px(11), px(16));
+        let direito = Retangulo::novo(cx + px(1) + ox, cy - px(8) + oy, px(11), px(16));
+        vista.arredondado(esquerdo, px(2), cor, false);
+        vista.arredondado(esquerdo.dentro(px(2)), px(1), nativa(t.barra), false);
+        vista.arredondado(direito, px(2), cor, false);
+        if !dividida {
+            vista.arredondado(direito.dentro(px(2)), px(1), nativa(t.barra), false);
+        }
+    }
     let b = botao_teclado(largura, altura);
     let cor = if teclado { t.destaque } else { t.texto_suave };
     // Um teclado pequeno: um retângulo com três fileiras de pontos.

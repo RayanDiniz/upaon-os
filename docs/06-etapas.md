@@ -309,6 +309,7 @@ O visual que o documento do Ilhas e Trilho descreve e que a Etapa 12b deixou de 
 - Caneta e teclado acoplável.
 - Imagem para baixar: `upaon-tablet-pinetab2.img.xz`, para cartão microSD.
 - **Marco:** no QEMU com tela grande de toque, e depois num PineTab 2, dois apps rodam lado a lado e a tela gira.
+- Começada em 02/01/2027, sem o aparelho ([documento 28](28-edicao-tablet.md)). A parte 1, a interface no QEMU, está pronta: a tela grande a 125%, o botão de dividir, dois apps lado a lado com o divisor que encaixa em 1/3, 1/2 e 2/3, e um em cima do outro com a tela em pé.
 
 ## Etapa 15 — Apps de terceiros
 

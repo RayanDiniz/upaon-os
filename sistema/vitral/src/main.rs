@@ -553,6 +553,8 @@ enum Toque {
     Ignorado,
     /// Um app está arrastando um texto (`Vitral::arrastado`).
     Texto,
+    /// No tablet, o divisor entre os dois apps (Etapa 14).
+    Divisor,
 }
 
 struct Vitral {
@@ -786,6 +788,9 @@ fn com_ligado(texto: &str, ligado: bool) -> String {
 /// A Edição Móvel está ligada (para a escala guardada à parte: o celular
 /// tem a dele, `escala_movel`).
 static EDICAO_MOVEL: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// A Edição Tablet (Etapa 14): a Edição Móvel numa tela grande, com dois
+/// apps lado a lado. `EDICAO_MOVEL` também fica ligada.
+static EDICAO_TABLET: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// O modo clássico da área de trabalho (Etapa 15b): janelas soltas, ícones
 /// na área de trabalho e uma barra ou uma dock. Guardado em
@@ -811,14 +816,22 @@ fn ler_area_de_trabalho() -> (bool, bool) {
     )
 }
 
-fn chave_da_escala(movel: bool) -> &'static str {
-    if movel { "escala_movel" } else { "escala" }
+/// As chaves da escala em `/config/vitral/aparencia.toml`: a da área de
+/// trabalho, a do celular e a do tablet (cada aparelho tem a dele).
+const CHAVES_DA_ESCALA: [&str; 3] = ["escala", "escala_movel", "escala_tablet"];
+
+fn chave_da_escala() -> &'static str {
+    if EDICAO_TABLET.load(core::sync::atomic::Ordering::Relaxed) {
+        "escala_tablet"
+    } else if EDICAO_MOVEL.load(core::sync::atomic::Ordering::Relaxed) {
+        "escala_movel"
+    } else {
+        "escala"
+    }
 }
 
 fn ler_escala() -> Option<u32> {
-    ler_escala_de(chave_da_escala(
-        EDICAO_MOVEL.load(core::sync::atomic::Ordering::Relaxed),
-    ))
+    ler_escala_de(chave_da_escala())
 }
 
 fn ler_escala_de(nome: &str) -> Option<u32> {
@@ -848,27 +861,48 @@ fn escala_automatica(largura: u32, altura: u32) -> u32 {
 }
 
 /// Guarda o tema e a escala para a próxima vez.
-/// A Edição Móvel (Etapa 13): `edicao=movel` na linha de comando do
-/// núcleo ou `edicao = "movel"` em `/config/edicao.toml`.
-fn ler_edicao_movel() -> bool {
+/// A edição do aparelho: a Móvel (Etapa 13) com `edicao=movel` na linha
+/// de comando do núcleo ou `edicao = "movel"` em `/config/edicao.toml`, e a
+/// Tablet (Etapa 14) com `tablet` no lugar de `movel`. Devolve `None` na
+/// área de trabalho.
+fn ler_edicao() -> Option<&'static str> {
+    let valida = |v: &str| match v {
+        "movel" => Some("movel"),
+        "tablet" => Some("tablet"),
+        _ => None,
+    };
     let na_partida = libupaon::arquivos::ler_arquivo("/info/partida")
         .ok()
         .map(|t| String::from_utf8_lossy(&t).into_owned())
-        .is_some_and(|t| t.split_whitespace().any(|o| o == "edicao=movel"));
-    let no_arquivo = libupaon::arquivos::ler_arquivo("/config/edicao.toml")
-        .ok()
-        .map(|t| String::from_utf8_lossy(&t).into_owned())
-        .is_some_and(|t| {
-            t.lines().any(|l| {
-                l.split('#')
-                    .next()
-                    .and_then(|l| l.split_once('='))
-                    .is_some_and(|(c, v)| {
-                        c.trim() == "edicao" && v.trim().trim_matches('"') == "movel"
-                    })
-            })
+        .and_then(|t| {
+            t.split_whitespace()
+                .find_map(|o| o.strip_prefix("edicao=").and_then(valida))
         });
-    na_partida || no_arquivo
+    let no_arquivo = || {
+        libupaon::arquivos::ler_arquivo("/config/edicao.toml")
+            .ok()
+            .map(|t| String::from_utf8_lossy(&t).into_owned())
+            .and_then(|t| {
+                t.lines().find_map(|l| {
+                    let (c, v) = l.split('#').next()?.split_once('=')?;
+                    (c.trim() == "edicao")
+                        .then(|| valida(v.trim().trim_matches('"')))
+                        .flatten()
+                })
+            })
+    };
+    na_partida.or_else(no_arquivo)
+}
+
+/// A escala do tablet pela largura da tela deitada: a tela de 1280x800 do
+/// PineTab 2 fica a 125%.
+fn escala_tablet(largura: u32, altura: u32) -> u32 {
+    match largura.min(altura) {
+        1600.. => 200,
+        1200.. => 150,
+        800.. => 125,
+        _ => 100,
+    }
 }
 
 /// A escala do celular pela largura da tela em pé: a tela de 720 pontos
@@ -886,14 +920,13 @@ fn escala_movel(largura: u32, altura: u32) -> u32 {
 }
 
 fn guardar_aparencia() -> Result<(), libupaon::Erro> {
-    let movel = EDICAO_MOVEL.load(core::sync::atomic::Ordering::Relaxed);
     let mut texto = format!(
         "# A aparência do Upaon: o tema (\"claro\" ou \"escuro\") e a escala\n\
-         # da interface, de 100 a 200 em passos de 25 (a do celular, na Edição\n\
-         # Móvel, é a escala_movel).\n\
+         # da interface, de 100 a 200 em passos de 25 (a do celular é a\n\
+         # escala_movel, e a do tablet, a escala_tablet).\n\
          tema = \"{}\"\n{} = {}\n",
         tema::nome(tema::atual().escuro),
-        chave_da_escala(movel),
+        chave_da_escala(),
         tema::escala()
     );
     texto += &format!(
@@ -901,8 +934,14 @@ fn guardar_aparencia() -> Result<(), libupaon::Erro> {
          destaque = \"{}\"\n",
         tema::DESTAQUES[tema::destaque() as usize].nome
     );
-    if let Some(outra) = ler_escala_de(chave_da_escala(!movel)) {
-        texto += &format!("{} = {outra}\n", chave_da_escala(!movel));
+    for chave in CHAVES_DA_ESCALA
+        .into_iter()
+        .filter(|&c| c != chave_da_escala())
+    {
+        let Some(outra) = ler_escala_de(chave) else {
+            continue;
+        };
+        texto += &format!("{chave} = {outra}\n");
     }
     texto += &format!(
         "# A área de trabalho: \"ilhas\" (Ilhas e Trilho) ou \"classico\", e no\n\
@@ -1110,12 +1149,17 @@ fn principal() -> i32 {
         }
     };
     eimprimirln!("vitral: tela {}x{}", info.largura, info.altura);
-    let edicao_movel = ler_edicao_movel();
+    let edicao = ler_edicao();
+    let edicao_movel = edicao.is_some();
+    let edicao_tablet = edicao == Some("tablet");
     EDICAO_MOVEL.store(edicao_movel, core::sync::atomic::Ordering::Relaxed);
+    EDICAO_TABLET.store(edicao_tablet, core::sync::atomic::Ordering::Relaxed);
     let (classico, dock) = ler_area_de_trabalho();
     CLASSICO.store(classico, core::sync::atomic::Ordering::Relaxed);
     DOCK.store(dock, core::sync::atomic::Ordering::Relaxed);
-    if edicao_movel {
+    if edicao_tablet {
+        eimprimirln!("vitral: Edição Tablet");
+    } else if edicao_movel {
         eimprimirln!("vitral: Edição Móvel");
     }
     tema::mudar(ler_tema_escuro());
@@ -1125,7 +1169,9 @@ fn principal() -> i32 {
             .unwrap_or(0),
     );
     tema::mudar_escala(ler_escala().unwrap_or_else(|| {
-        if edicao_movel {
+        if edicao_tablet {
+            escala_tablet(info.largura, info.altura)
+        } else if edicao_movel {
             escala_movel(info.largura, info.altura)
         } else {
             escala_automatica(info.largura, info.altura)
@@ -1210,7 +1256,11 @@ fn principal() -> i32 {
         area_de_transferencia: String::new(),
         arrastado: None,
         ponto: (0, 0),
-        movel: edicao_movel.then(Movel::default),
+        movel: edicao_movel.then(|| Movel {
+            tablet: edicao_tablet,
+            divisao: 50,
+            ..Movel::default()
+        }),
         girada: false,
     };
     // Pelo `elevar vitral`: os apps rodam com a conta de quem chamou.
@@ -1263,7 +1313,7 @@ fn principal() -> i32 {
     if ler_girada() && vitral.monitores.len() == 1 {
         vitral.girada = true;
         vitral.retomar_tela();
-        eimprimirln!("vitral: tela girada (deitada)");
+        eimprimirln!("vitral: tela girada ({})", vitral.em_pe_ou_deitada());
     }
     if vitral.movel.is_some() {
         match libupaon::energia::pegar_botao() {
@@ -1810,6 +1860,27 @@ impl Vitral {
                 ox,
                 oy,
             );
+            // No tablet, depois de "dividir": o aviso de escolher o outro
+            // lado.
+            if m.esperando_lado.is_some() {
+                let t = tema::atual();
+                let aviso = "Escolha o app do outro lado";
+                let tamanho = 13.0;
+                let l = libtela::letras::medir(
+                    aviso,
+                    tamanho * tema::fator(),
+                    libtela::letras::Estilo::Titulo,
+                )
+                .map_or(0, |l| l as i32);
+                vista.escrever(
+                    aviso,
+                    (self.largura - l) / 2 + ox,
+                    px(movel::ALTURA_STATUS) + px(12) + oy,
+                    tamanho,
+                    libtela::letras::Estilo::Titulo,
+                    self.nativa(t.destaque),
+                );
+            }
         }
         // Numa animação, as janelas que andam são desenhadas no lugar do
         // quadro (o toque e o app usam o lugar de verdade).
@@ -4791,6 +4862,15 @@ impl Vitral {
         self.recompor(self.tela_toda());
     }
 
+    /// Como a tela fica agora: "em pé" (mais alta que larga) ou "deitada".
+    fn em_pe_ou_deitada(&self) -> &'static str {
+        if self.altura > self.largura {
+            "em pé"
+        } else {
+            "deitada"
+        }
+    }
+
     /// Gira a tela 90° ou volta ao normal (só com um monitor).
     fn girar(&mut self, girada: bool) {
         if girada == self.girada {
@@ -4806,12 +4886,9 @@ impl Vitral {
         }
         self.retomar_tela();
         eimprimirln!(
-            "vitral: tela {}",
-            if girada {
-                "girada (deitada)"
-            } else {
-                "normal (em pé)"
-            }
+            "vitral: tela {} ({})",
+            if girada { "girada" } else { "normal" },
+            self.em_pe_ou_deitada()
         );
     }
 
@@ -4826,13 +4903,103 @@ impl Vitral {
 
     /// Põe o app `app` na tela (`None`: a tela inicial).
     fn mostrar_no_movel(&mut self, app: Option<u32>) {
+        // No tablet, o app escolhido depois de "dividir" vai para o outro
+        // lado do que esperava.
+        let esperando = self.movel.as_mut().and_then(|m| m.esperando_lado.take());
+        if let (Some(id), Some(primeiro)) = (app, esperando)
+            && id != primeiro
+            && self.app(primeiro).is_some()
+        {
+            if let Some(m) = &mut self.movel {
+                m.app = Some(primeiro);
+                m.lado = Some(id);
+            }
+            self.foco = Some(id);
+            self.arrumar();
+            return;
+        }
         let Some(m) = &mut self.movel else { return };
         m.app = app;
+        m.lado = None;
         self.foco = app;
         self.arrumar();
         match app.and_then(|id| self.app(id)) {
             Some(a) => eimprimirln!("vitral: móvel: {} na tela", a.programa),
             None => self.anunciar_inicio(),
+        }
+    }
+
+    /// No tablet, o botão de dividir: com um app na tela, volta para a tela
+    /// inicial para a pessoa escolher o outro lado; com dois, fica só o que
+    /// está em foco.
+    fn dividir(&mut self) {
+        let Some(m) = &self.movel else { return };
+        match (m.app, m.lado) {
+            (Some(a), Some(b)) => {
+                let fica = if self.foco == Some(b) { b } else { a };
+                eimprimirln!("vitral: tablet: um app só");
+                self.mostrar_no_movel(Some(fica));
+            }
+            (Some(a), None) => {
+                eimprimirln!("vitral: tablet: escolha o app do outro lado");
+                self.mostrar_no_movel(None);
+                if let Some(m) = &mut self.movel {
+                    m.esperando_lado = Some(a);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Os dois apps lado a lado no tablet, se há dois na tela: os lugares
+    /// deles e o do divisor.
+    fn lados_do_tablet(&self) -> Option<(u32, u32, Retangulo, Retangulo, Retangulo)> {
+        let m = self.movel.as_ref()?;
+        let (a, b) = (m.app?, m.lado?);
+        if !m.tablet || self.app(a).is_none() || self.app(b).is_none() {
+            return None;
+        }
+        let (primeiro, divisor, segundo) = movel::lados(self.area_movel(), m.divisao);
+        Some((a, b, primeiro, divisor, segundo))
+    }
+
+    /// O divisor anda com o dedo: só o desenho dele, até soltar.
+    fn mover_divisor(&mut self, x: i32, y: i32) {
+        let area = self.area_movel();
+        let antes = self.lados_do_tablet().map(|l| l.3);
+        let Some(m) = &mut self.movel else { return };
+        m.arrastando = Some(movel::divisao_em(area, x, y).clamp(5, 95));
+        let agora = movel::lados(area, m.arrastando.unwrap_or(m.divisao)).1;
+        let r = antes.map_or(agora, |a| juntar(a, agora));
+        self.recompor(juntar(r, self.divisor_arrastado().unwrap_or(agora)));
+    }
+
+    /// O lugar do divisor enquanto a pessoa o arrasta.
+    fn divisor_arrastado(&self) -> Option<Retangulo> {
+        let m = self.movel.as_ref()?;
+        Some(movel::lados(self.area_movel(), m.arrastando?).1)
+    }
+
+    /// Soltou o divisor: encaixa em 1/3, 1/2 ou 2/3, ou fica um app só se
+    /// ele foi até a ponta.
+    fn soltar_divisor(&mut self, x: i32, y: i32) {
+        let area = self.area_movel();
+        let Some((a, b, ..)) = self.lados_do_tablet() else {
+            return;
+        };
+        let Some(m) = &mut self.movel else { return };
+        m.arrastando = None;
+        let divisao = movel::divisao_em(area, x, y);
+        match movel::divisao_encaixada(divisao) {
+            Some(d) => {
+                m.divisao = d;
+                self.arrumar();
+            }
+            None => {
+                let fica = if divisao < 50 { b } else { a };
+                eimprimirln!("vitral: tablet: um app só");
+                self.mostrar_no_movel(Some(fica));
+            }
         }
     }
 
@@ -4863,6 +5030,10 @@ impl Vitral {
         let (px_, py) = movel::pilula(self.largura, self.altura).centro();
         let (tx, ty) = movel::botao_teclado(self.largura, self.altura).centro();
         texto += &format!(" pilula={px_},{py} teclado={tx},{ty}");
+        if self.movel.as_ref().is_some_and(|m| m.tablet) {
+            let (dx, dy) = movel::botao_dividir(self.altura).centro();
+            texto += &format!(" dividir={dx},{dy}");
+        }
         eimprimirln!("{texto}");
     }
 
@@ -4877,11 +5048,28 @@ impl Vitral {
         if let Some(m) = &mut self.movel {
             m.app = mostrado;
         }
+        // No tablet, dois apps lado a lado.
+        let lados = self.lados_do_tablet();
+        if lados.is_none()
+            && let Some(m) = &mut self.movel
+        {
+            m.lado = None;
+        }
+        let lugar = |id: u32| match lados {
+            Some((a, _, primeiro, _, _)) if id == a => Some(primeiro),
+            Some((_, b, _, _, segundo)) if id == b => Some(segundo),
+            Some(_) => None,
+            None => (Some(id) == mostrado).then_some(area),
+        };
         let mut mudaram = Vec::new();
         for app in &mut self.apps {
             app.sem_moldura = true;
-            app.fora = Some(app.id) != mostrado;
-            if !app.fora && app.area != area {
+            let Some(area) = lugar(app.id) else {
+                app.fora = true;
+                continue;
+            };
+            app.fora = false;
+            if app.area != area {
                 let tamanho = (area.largura, area.altura) != (app.area.largura, app.area.altura);
                 app.area = area;
                 mudaram.push((app.id, tamanho));
@@ -4892,6 +5080,24 @@ impl Vitral {
                 let _ = self.dar_memoria(id);
             }
             self.anunciar(id, "em");
+        }
+        if let Some((a, b, primeiro, divisor, segundo)) = lados {
+            let nome = |id: u32| self.app(id).map_or("?", |a| a.programa.as_str());
+            let (dx, dy) = divisor.centro();
+            eimprimirln!(
+                "vitral: tablet: lado a lado ({}%): {} {},{} {}x{} | {} {},{} {}x{}; divisor={dx},{dy}",
+                self.movel.as_ref().map_or(50, |m| m.divisao),
+                nome(a),
+                primeiro.x,
+                primeiro.y,
+                primeiro.largura,
+                primeiro.altura,
+                nome(b),
+                segundo.x,
+                segundo.y,
+                segundo.largura,
+                segundo.altura
+            );
         }
         self.recompor(self.tela_toda());
     }
@@ -4912,7 +5118,29 @@ impl Vitral {
             movel::desenhar_teclado(vista, l, a, m.maiusculas, |c| self.nativa(c), ox, oy);
         }
         if cruzar(movel::gestos(l, a), r).is_some() {
-            movel::desenhar_gestos(vista, l, a, m.teclado, |c| self.nativa(c), ox, oy);
+            let dividir = m.tablet.then_some(m.lado.is_some());
+            movel::desenhar_gestos(
+                vista,
+                l,
+                a,
+                (m.teclado, dividir),
+                |c| self.nativa(c),
+                ox,
+                oy,
+            );
+        }
+        if let Some((_, _, _, divisor, _)) = self.lados_do_tablet() {
+            let divisor = self.divisor_arrastado().unwrap_or(divisor);
+            if cruzar(divisor, r).is_some() {
+                movel::desenhar_divisor(
+                    vista,
+                    divisor,
+                    m.arrastando.is_some(),
+                    |c| self.nativa(c),
+                    ox,
+                    oy,
+                );
+            }
         }
     }
 
@@ -4987,6 +5215,12 @@ impl Vitral {
             self.alternar_teclado();
             return true;
         }
+        if m.tablet && movel::botao_dividir(a).contem(x, y) {
+            if self.tela_de_entrada.is_none() {
+                self.dividir();
+            }
+            return true;
+        }
         if movel::gestos(l, a).contem(x, y) {
             if self.tela_de_entrada.is_none() {
                 self.mostrar_no_movel(None);
@@ -5006,7 +5240,30 @@ impl Vitral {
         {
             return false;
         }
-        match m.app {
+        // No tablet, o divisor (com uma margem para o dedo) e o app do lado
+        // tocado, que fica em foco.
+        if let Some((a, b, _, divisor, _)) = self.lados_do_tablet() {
+            if divisor.dentro(-px(10)).contem(x, y) {
+                self.toque = Toque::Divisor;
+                return true;
+            }
+            let id = if self.app(b).is_some_and(|app| app.area.contem(x, y)) {
+                b
+            } else {
+                a
+            };
+            if self.foco != Some(id) {
+                self.foco = Some(id);
+                if let Some(app) = self.app(id) {
+                    eimprimirln!("vitral: tablet: {} em foco", app.programa);
+                }
+            }
+        }
+        let na_tela = self.foco.filter(|f| {
+            self.lados_do_tablet()
+                .is_some_and(|l| l.0 == *f || l.1 == *f)
+        });
+        match na_tela.or(m.app) {
             Some(id) => {
                 let Some(app) = self.app(id).filter(|a| a.area.contem(x, y)) else {
                     return true;
@@ -5094,8 +5351,20 @@ impl Vitral {
             self.toque = Toque::Ignorado;
         }
         if let Some(m) = &mut self.movel {
-            // No celular, fechar o app da tela volta para a tela inicial.
-            if m.app == Some(app.id) {
+            if m.esperando_lado == Some(app.id) {
+                m.esperando_lado = None;
+            }
+            // No tablet, fechar um dos dois apps lado a lado deixa o outro
+            // na tela toda.
+            let outro = match (m.app, m.lado) {
+                (Some(a), Some(b)) if a == app.id => Some(b),
+                (Some(a), Some(b)) if b == app.id => Some(a),
+                _ => None,
+            };
+            if let Some(outro) = outro {
+                self.mostrar_no_movel(Some(outro));
+            } else if m.app == Some(app.id) {
+                // No celular, fechar o app da tela volta para a tela inicial.
                 self.mostrar_no_movel(None);
             } else {
                 self.arrumar();
@@ -5908,6 +6177,7 @@ impl Vitral {
         self.ponto = (x, y);
         match self.toque {
             Toque::Texto => self.mover_arrastado(x, y),
+            Toque::Divisor => self.mover_divisor(x, y),
             Toque::App(id) => self.repassar_toque(id, Fase::Movendo, x, y),
             Toque::Arraste(Arraste::Mover {
                 id,
@@ -5991,6 +6261,7 @@ impl Vitral {
         match core::mem::replace(&mut self.toque, Toque::Nenhum) {
             Toque::App(id) => self.repassar_toque(id, Fase::Fim, x, y),
             Toque::Texto => self.soltar_arrastado(x, y),
+            Toque::Divisor => self.soltar_divisor(x, y),
             Toque::Arraste(Arraste::Mover {
                 id,
                 encaixe,
