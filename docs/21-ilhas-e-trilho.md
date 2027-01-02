@@ -66,7 +66,14 @@ Três níveis de qualidade, que o compositor escolhe sozinho quando quadros atra
 
 ## O modo clássico
 
-Quem prefere o jeito tradicional vai poder trocar, em Configurações, Aparência, para um modo clássico, com janelas soltas, ícones na área de trabalho e uma barra ou uma dock. Entra na [Etapa 15b](06-etapas.md#etapa-15b--modo-clássico-da-área-de-trabalho), depois da loja (pedido do Rayan em 01/01/2027).
+Quem prefere o jeito tradicional troca, em Configurações, Aparência, para o modo clássico (Etapa 15b, pedido do Rayan em 01/01/2027). A troca vale na hora, com as janelas abertas, e fica guardada em `/config/vitral/aparencia.toml` (`area_de_trabalho = "classico"` e `apps_abertos = "barra"` ou `"dock"`).
+
+- **Janelas soltas.** As janelas do trilho viram janelas da camada flutuante, em cascata, que se sobrepõem, se movem pela barra de título, mudam de tamanho pelo canto e maximizam pelo botão do meio (ou por dois toques na barra de título), voltando depois ao lugar de antes. As janelas das outras ilhas vêm para a da tela: o modo clássico não mostra ilhas. Um app aberto no modo clássico já abre solto.
+- **Ícones na área de trabalho.** Um por app do Início, em colunas a partir do canto de cima, com a cor e a letra do app; um toque abre o app.
+- **Barra ou dock** (decisão do Rayan: as duas, com a escolha nas Configurações). A barra é a de sempre, com o Início e um botão por janela aberta, sem os botões das ilhas. A dock fica no meio, embaixo: o Início, os apps do Início e os abertos que não estão nele, com um traço embaixo dos abertos (mais largo no que está em foco); um toque traz o app para a frente, minimiza o que já está em foco ou abre o que está fechado.
+- **A volta.** Ao voltar para Ilhas e Trilho, as janelas que o modo clássico soltou voltam ao trilho, cada uma numa coluna do tamanho mais perto do dela; as que já eram flutuantes continuam flutuantes.
+- A busca, as notificações, a área de transferência, o arraste de texto, os temas, a escala e os vários monitores continuam iguais. No celular não há modo clássico.
+- No teste (partida 2b), as Configurações ligam o modo clássico com a calculadora aberta: as duas janelas se sobrepõem, a calculadora muda de lugar e de tamanho, o terminal abre pelo ícone, a dock troca a barra, e Ilhas e Trilho volta com as duas janelas no trilho.
 
 ## O que depende de quê
 

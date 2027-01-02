@@ -42,6 +42,7 @@ use libupaon::eimprimirln;
 libupaon::programa!(principal);
 
 const ARQUIVO_ACESSIBILIDADE: &str = "/config/vitral/acessibilidade.toml";
+const ARQUIVO_APARENCIA: &str = "/config/vitral/aparencia.toml";
 const LARGURA_LADO: i32 = 208;
 const MARGEM: i32 = 32;
 
@@ -108,6 +109,11 @@ enum Alvo {
     Desenvolvedor,
     /// Dar ou tirar a permissão `n` da lista (Etapa 15).
     Permissao(usize),
+    /// A área de trabalho: o modo clássico (`true`) ou Ilhas e Trilho
+    /// (Etapa 15b).
+    AreaDeTrabalho(bool),
+    /// No modo clássico, os apps abertos na dock (`true`) ou na barra.
+    Dock(bool),
 }
 
 /// Uma permissão que um app de fora pede, e a resposta da pessoa (`None`:
@@ -128,6 +134,9 @@ struct Configuracoes {
     secao: usize,
     reduzir_movimento: bool,
     desenvolvedor: bool,
+    /// A área de trabalho (Etapa 15b): o modo clássico e, nele, a dock.
+    classico: bool,
+    dock: bool,
     permissoes: Vec<LinhaPermissao>,
     /// Onde cada coisa tocável ficou no último desenho.
     alvos: Vec<(Alvo, Retangulo)>,
@@ -147,6 +156,8 @@ fn principal() -> i32 {
         secao: 0,
         reduzir_movimento: ler_reduzir_movimento(),
         desenvolvedor: ler_desenvolvedor().0,
+        classico: ler_da_aparencia("area_de_trabalho").as_deref() == Some("classico"),
+        dock: ler_da_aparencia("apps_abertos").as_deref() == Some("dock"),
         permissoes: ler_permissoes(),
         alvos: Vec::new(),
     };
@@ -247,6 +258,14 @@ impl Configuracoes {
             Alvo::Desenvolvedor => {
                 self.desenvolvedor = !self.desenvolvedor;
                 janela.pedir_desenvolvedor(self.desenvolvedor);
+            }
+            Alvo::AreaDeTrabalho(classico) => {
+                self.classico = classico;
+                janela.pedir_area_de_trabalho(classico);
+            }
+            Alvo::Dock(dock) => {
+                self.dock = dock;
+                janela.pedir_dock(dock);
             }
             Alvo::Permissao(n) => {
                 if let Some(linha) = self.permissoes.get_mut(n)
@@ -402,6 +421,61 @@ impl Configuracoes {
                 letra,
             );
             self.alvos.push((Alvo::Escala(e), q));
+        }
+
+        // A área de trabalho (Etapa 15b): Ilhas e Trilho ou o modo
+        // clássico e, nele, a barra ou a dock, numa linha de botões.
+        y += px(36) + px(28);
+        s.escrever("Área de trabalho", x, y, 15.0, Estilo::Titulo, t.texto);
+        y += px(24);
+        s.escrever(
+            "O modo clássico tem janelas soltas, ícones e uma barra ou uma dock.",
+            x,
+            y,
+            13.0,
+            Estilo::Normal,
+            t.texto_suave,
+        );
+        y += px(30);
+        let largura_botao = ((espaco - 3 * px(8) - px(16)) / 4).min(px(132));
+        let mut bx = x;
+        for (n, (rotulo, alvo, escolhido, ativo)) in [
+            (
+                "Ilhas e Trilho",
+                Alvo::AreaDeTrabalho(false),
+                !self.classico,
+                true,
+            ),
+            ("Clássico", Alvo::AreaDeTrabalho(true), self.classico, true),
+            ("Barra", Alvo::Dock(false), !self.dock, self.classico),
+            ("Dock", Alvo::Dock(true), self.dock, self.classico),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if n == 2 {
+                bx += px(16);
+            }
+            let q = Retangulo::novo(bx, y, largura_botao, px(36));
+            bx += largura_botao + px(8);
+            let (fundo, letra) = match (escolhido, ativo) {
+                (true, true) => (t.destaque, t.sobre_destaque),
+                (true, false) => (t.controle_forte, t.texto_suave),
+                _ => (t.controle, if ativo { t.texto } else { t.texto_suave }),
+            };
+            s.arredondado(q, px(6), fundo, false);
+            let largura_rotulo =
+                libtela::letras::medir(rotulo, 14.0 * tema::fator(), Estilo::Normal)
+                    .map_or(0, |l| l as i32);
+            s.escrever(
+                rotulo,
+                q.x + (q.largura - largura_rotulo) / 2,
+                q.y + px(9),
+                14.0,
+                Estilo::Normal,
+                letra,
+            );
+            self.alvos.push((alvo, q));
         }
     }
 
@@ -814,6 +888,10 @@ impl Configuracoes {
                     continue;
                 }
                 Alvo::ReduzirMovimento => "reduzir",
+                Alvo::AreaDeTrabalho(false) => "ilhas",
+                Alvo::AreaDeTrabalho(true) => "classico",
+                Alvo::Dock(false) => "barra",
+                Alvo::Dock(true) => "dock",
                 Alvo::Desenvolvedor => "desenvolvedor-chave",
                 Alvo::Permissao(n) => {
                     let Some(linha) = self.permissoes.get(*n) else {
@@ -1082,6 +1160,17 @@ fn ler_desenvolvedor() -> (bool, Vec<String>) {
         }
     }
     (ligado, chaves)
+}
+
+/// Um texto de `/config/vitral/aparencia.toml` (o `vitral` grava), sem as
+/// aspas.
+fn ler_da_aparencia(nome: &str) -> Option<String> {
+    let texto = libupaon::arquivos::ler_arquivo(ARQUIVO_APARENCIA).ok()?;
+    let texto = String::from_utf8(texto).ok()?;
+    texto.lines().find_map(|l| {
+        let (chave, valor) = l.split('#').next()?.split_once('=')?;
+        (chave.trim() == nome).then(|| valor.trim().trim_matches('"').into())
+    })
 }
 
 fn ler_reduzir_movimento() -> bool {

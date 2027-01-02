@@ -429,6 +429,16 @@ fn ler_fuso() -> Option<i64> {
     }
 }
 
+/// A cor de um app nos ícones e na dock do modo clássico: uma das cores das
+/// ilhas, escolhida pelo nome do programa.
+fn cor_do_app(programa: &str) -> u32 {
+    const CORES: [u32; 6] = [0x3d7eff, 0x2fb37a, 0xe0a030, 0xc0508a, 0x8a6ee0, 0x2a9bb0];
+    let soma = programa
+        .bytes()
+        .fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+    CORES[soma as usize % CORES.len()]
+}
+
 /// O ícone "Instalar o Upaon" na área de trabalho de teste.
 fn icone_instalar() -> Retangulo {
     Retangulo::novo(px(24), px(24), px(150), px(118))
@@ -544,6 +554,20 @@ struct Vitral {
     /// A tela girada 90° (Etapa 13): a imagem é montada deitada e vai para
     /// a tela em pé (ou o contrário). Só com um monitor.
     girada: bool,
+    /// O modo clássico (Etapa 15b): as janelas que saíram do trilho quando
+    /// ele foi ligado (ou abriram nele) e voltam ao trilho quando ele for
+    /// desligado; as maximizadas, com o lugar de antes; o que o último
+    /// anúncio escreveu.
+    soltas_pelo_classico: Vec<u32>,
+    maximizadas: Vec<(u32, Retangulo)>,
+    ultimo_classico: String,
+}
+
+/// Um item da dock do modo clássico.
+#[derive(Clone, PartialEq, Eq)]
+enum ItemDaDock {
+    Inicio,
+    App(String),
 }
 
 /// `reduzir_movimento = true` em `/config/vitral/acessibilidade.toml`.
@@ -654,6 +678,30 @@ fn com_ligado(texto: &str, ligado: bool) -> String {
 /// tem a dele, `escala_movel`).
 static EDICAO_MOVEL: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// O modo clássico da área de trabalho (Etapa 15b): janelas soltas, ícones
+/// na área de trabalho e uma barra ou uma dock. Guardado em
+/// `/config/vitral/aparencia.toml` (`area_de_trabalho` e `apps_abertos`).
+static CLASSICO: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static DOCK: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Um texto de `/config/vitral/aparencia.toml`, sem as aspas.
+fn ler_da_aparencia(nome: &str) -> Option<String> {
+    let texto = libupaon::arquivos::ler_arquivo(ARQUIVO_APARENCIA).ok()?;
+    let texto = String::from_utf8(texto).ok()?;
+    texto.lines().find_map(|l| {
+        let (chave, valor) = l.split('#').next()?.split_once('=')?;
+        (chave.trim() == nome).then(|| valor.trim().trim_matches('"').into())
+    })
+}
+
+/// O modo da área de trabalho guardado: clássico e, nele, a dock.
+fn ler_area_de_trabalho() -> (bool, bool) {
+    (
+        ler_da_aparencia("area_de_trabalho").as_deref() == Some("classico"),
+        ler_da_aparencia("apps_abertos").as_deref() == Some("dock"),
+    )
+}
+
 fn chave_da_escala(movel: bool) -> &'static str {
     if movel { "escala_movel" } else { "escala" }
 }
@@ -742,6 +790,21 @@ fn guardar_aparencia() -> Result<(), libupaon::Erro> {
     if let Some(outra) = ler_escala_de(chave_da_escala(!movel)) {
         texto += &format!("{} = {outra}\n", chave_da_escala(!movel));
     }
+    texto += &format!(
+        "# A área de trabalho: \"ilhas\" (Ilhas e Trilho) ou \"classico\", e no\n\
+         # clássico os apps abertos numa \"barra\" ou numa \"dock\".\n\
+         area_de_trabalho = \"{}\"\napps_abertos = \"{}\"\n",
+        if CLASSICO.load(core::sync::atomic::Ordering::Relaxed) {
+            "classico"
+        } else {
+            "ilhas"
+        },
+        if DOCK.load(core::sync::atomic::Ordering::Relaxed) {
+            "dock"
+        } else {
+            "barra"
+        },
+    );
     guardar_config(ARQUIVO_APARENCIA, &texto)
 }
 
@@ -935,6 +998,9 @@ fn principal() -> i32 {
     eimprimirln!("vitral: tela {}x{}", info.largura, info.altura);
     let edicao_movel = ler_edicao_movel();
     EDICAO_MOVEL.store(edicao_movel, core::sync::atomic::Ordering::Relaxed);
+    let (classico, dock) = ler_area_de_trabalho();
+    CLASSICO.store(classico, core::sync::atomic::Ordering::Relaxed);
+    DOCK.store(dock, core::sync::atomic::Ordering::Relaxed);
     if edicao_movel {
         eimprimirln!("vitral: Edição Móvel");
     }
@@ -1006,6 +1072,9 @@ fn principal() -> i32 {
         trilho: Trilho::novo(),
         sistema_sozinha: false,
         ultimo_trilho: String::new(),
+        soltas_pelo_classico: Vec::new(),
+        maximizadas: Vec::new(),
+        ultimo_classico: String::new(),
         busca: None,
         animacao: None,
         reduzir_movimento: ler_reduzir_movimento(),
@@ -1200,6 +1269,11 @@ impl Vitral {
     }
 
     fn botao_inicio(&self) -> Retangulo {
+        if self.dock()
+            && let Some((_, q)) = self.itens_da_dock().into_iter().next()
+        {
+            return q;
+        }
         Retangulo::novo(
             px(4),
             self.altura - px(ALTURA_BARRA) + px(4),
@@ -1211,6 +1285,10 @@ impl Vitral {
     /// Os botões das ilhas, depois do Início: um por ilha e o "+", que
     /// abre uma ilha nova.
     fn botoes_das_ilhas(&self) -> Vec<(usize, Retangulo)> {
+        // O modo clássico não mostra as ilhas.
+        if self.classico() {
+            return Vec::new();
+        }
         let x0 = px(4) + px(LARGURA_INICIO) + px(8);
         (0..=self.trilho.ilhas.len())
             .map(|i| {
@@ -1228,12 +1306,17 @@ impl Vitral {
 
     /// O botão de cada janela da ilha na barra, na ordem do trilho.
     fn botoes_da_barra(&self) -> Vec<(u32, Retangulo)> {
+        // Na dock, os apps têm os itens dela.
+        if self.dock() {
+            return Vec::new();
+        }
         let ids: Vec<u32> = self.trilho.ilha().janelas().collect();
-        let x0 = px(4)
-            + px(LARGURA_INICIO)
-            + px(8)
-            + (self.trilho.ilhas.len() as i32 + 1) * (px(LARGURA_BOTAO_ILHA) + px(4))
-            + px(8);
+        let ilhas = if self.classico() {
+            0
+        } else {
+            (self.trilho.ilhas.len() as i32 + 1) * (px(LARGURA_BOTAO_ILHA) + px(4)) + px(8)
+        };
+        let x0 = px(4) + px(LARGURA_INICIO) + px(8) + ilhas;
         let espaco = (self.largura - x0 - px(120)).max(0);
         let cada = if ids.is_empty() {
             0
@@ -1268,7 +1351,9 @@ impl Vitral {
         let quantos = self.catalogo.len() + self.itens_do_sistema().len();
         let altura = quantos as i32 * px(ALTURA_ITEM) + px(16);
         Retangulo::novo(
-            px(4),
+            self.botao_inicio()
+                .x
+                .min(self.largura - px(LARGURA_MENU) - px(4)),
             self.altura - px(ALTURA_BARRA) - altura,
             px(LARGURA_MENU),
             altura,
@@ -1418,6 +1503,7 @@ impl Vitral {
             self.ultimo_trilho = texto;
         }
         self.animar(de);
+        self.anunciar_classico();
         let mut r = juntar(self.area_de_trabalho(), self.barra());
         for &m in self.monitores.iter().skip(1) {
             r = juntar(r, m);
@@ -1716,6 +1802,9 @@ impl Vitral {
             self.desenhar_icone_instalar(vista, ox, oy);
         }
         let escala = 6;
+        if self.classico() && self.tela_de_entrada.is_none() {
+            self.desenhar_icones(vista, r, ox, oy);
+        }
         let largura = largura_texto("Upaon", escala);
         let x = cx - largura / 2;
         let y = cy - px(4 * escala);
@@ -2245,6 +2334,11 @@ impl Vitral {
         let t = tema::atual();
         let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
         let barra = self.barra();
+        if self.dock() {
+            self.desenhar_dock(vista, ox, oy);
+            self.desenhar_relogio(vista, ox, oy);
+            return;
+        }
         vista.preencher_translucido(desloca(barra), self.nativa(t.barra), t.barra_opacidade);
         let linha = Retangulo::novo(0, barra.y, self.largura, 1);
         vista.preencher(desloca(linha), self.nativa(t.borda));
@@ -2304,7 +2398,13 @@ impl Vitral {
             });
             vista.texto(&nome, botao.x + px(8) + ox, botao.y + px(8) + oy, 2, letra);
         }
-        // O relógio.
+        self.desenhar_relogio(vista, ox, oy);
+    }
+
+    /// O relógio, no canto direito da barra (e o aviso do modo de teste).
+    fn desenhar_relogio(&self, vista: &mut Superficie, ox: i32, oy: i32) {
+        let t = tema::atual();
+        let barra = self.barra();
         let segundos = libupaon::relogio().unwrap_or(0) as i64;
         let relogio = match self.fuso {
             Some(minutos) => {
@@ -3502,6 +3602,27 @@ impl Vitral {
             return Ok(());
         }
         let foco = self.foco.filter(|&f| self.app(f).is_some_and(|a| !a.fora));
+        if self.classico() && !entrada.flutuante {
+            // No modo clássico, uma janela solta, em cascata; volta ao
+            // trilho se o modo for desligado.
+            self.trilho.flutuar(id, None);
+            self.soltas_pelo_classico.push(id);
+            let k = self
+                .apps
+                .iter()
+                .filter(|a| self.visivel(a))
+                .count()
+                .saturating_sub(1);
+            let area = self.lugar_em_cascata(entrada.largura, entrada.altura, k);
+            if let Some(app) = self.app_mut(id) {
+                app.area = area;
+            }
+            self.dar_memoria(id)?;
+            self.anunciar(id, "em");
+            self.focar(id);
+            self.anunciar_classico();
+            return Ok(());
+        }
         if entrada.flutuante {
             // Na camada flutuante, no meio da área, presa à janela em foco.
             self.trilho.flutuar(id, foco);
@@ -3522,6 +3643,437 @@ impl Vitral {
         self.arrumar();
         self.focar(id);
         Ok(())
+    }
+
+    // ---- O modo clássico (Etapa 15b) ----
+
+    /// O modo clássico vale (no Desktop; o celular não tem).
+    fn classico(&self) -> bool {
+        self.movel.is_none() && CLASSICO.load(core::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// No modo clássico, os apps abertos numa dock (e não na barra).
+    fn dock(&self) -> bool {
+        self.classico() && DOCK.load(core::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Um lugar para a janela `k` do modo clássico: como a flutuante, um
+    /// pouco mais abaixo e à direita a cada janela, em cascata.
+    fn lugar_em_cascata(&self, largura: i32, altura: i32, k: usize) -> Retangulo {
+        let trabalho = self.area_de_trabalho();
+        let base = self.lugar_flutuante(largura, altura);
+        let passo = px(36) * (k % 6) as i32;
+        let x = (base.x / 3 + passo)
+            .min(trabalho.largura - base.largura - 1)
+            .max(1);
+        let y = (base.y / 2 + passo)
+            .min(trabalho.altura - base.altura - 1)
+            .max(px(ALTURA_TITULO) + 1);
+        Retangulo::novo(x, y, base.largura, base.altura)
+    }
+
+    /// O tamanho que o app pede no catálogo (ou o de agora).
+    fn tamanho_pedido(&self, id: u32) -> (i32, i32) {
+        let Some(app) = self.app(id) else {
+            return (480, 360);
+        };
+        self.catalogo
+            .iter()
+            .find(|e| e.programa == app.programa)
+            .map_or((app.area.largura, app.area.altura), |e| {
+                (e.largura, e.altura)
+            })
+    }
+
+    /// Liga o modo clássico: as janelas das ilhas fora da tela vêm para a
+    /// de agora, e as do trilho viram janelas soltas, em cascata.
+    fn entrar_no_classico(&mut self) {
+        let atual = self.trilho.atual;
+        let de_fora: Vec<u32> = self
+            .apps
+            .iter()
+            .map(|a| a.id)
+            .filter(|&id| {
+                self.trilho
+                    .ilha_de(id)
+                    .is_some_and(|i| i != atual && !self.trilho.na_tela(i))
+            })
+            .collect();
+        for id in de_fora {
+            self.trilho.levar_para(id, atual);
+        }
+        self.trilho.atual = atual;
+        let no_trilho: Vec<u32> = self
+            .apps
+            .iter()
+            .map(|a| a.id)
+            .filter(|&id| self.trilho.ilha_de(id) == Some(atual) && !self.trilho.flutuante(id))
+            .collect();
+        for (k, id) in no_trilho.into_iter().enumerate() {
+            if !self.trilho.soltar(id) {
+                continue;
+            }
+            self.soltas_pelo_classico.push(id);
+            let (largura, altura) = self.tamanho_pedido(id);
+            let lugar = self.lugar_em_cascata(largura, altura, k);
+            if let Some(app) = self.app_mut(id) {
+                app.minimizada = false;
+                app.area = lugar;
+            }
+            let _ = self.dar_memoria(id);
+            self.anunciar(id, "em");
+        }
+    }
+
+    /// Desliga o modo clássico: as janelas que ele soltou voltam ao trilho,
+    /// cada uma numa coluna do tamanho mais perto do dela.
+    fn sair_do_classico(&mut self) {
+        let tela = self.largura_do_trilho();
+        let soltas = core::mem::take(&mut self.soltas_pelo_classico);
+        self.maximizadas.clear();
+        // Na ordem das janelas na tela, da de baixo para a de cima.
+        let ordem: Vec<u32> = self
+            .apps
+            .iter()
+            .map(|a| a.id)
+            .filter(|id| soltas.contains(id))
+            .collect();
+        for id in ordem {
+            if !self.trilho.flutuante(id) {
+                continue;
+            }
+            let largura = self.app(id).map_or(tela / 2, |a| a.area.largura);
+            self.trilho
+                .prender(id, Tamanho::mais_perto(largura + 2, tela), None);
+        }
+        if let Some(id) = self.foco {
+            self.rolar_ate(id, false);
+        }
+    }
+
+    /// Troca o modo da área de trabalho (das Configurações, na Aparência):
+    /// vale na hora, com as janelas abertas.
+    fn mudar_area_de_trabalho(&mut self, classico: bool, dock: bool) {
+        if self.movel.is_some() {
+            return;
+        }
+        let antes = self.classico();
+        let dock_antes = self.dock();
+        CLASSICO.store(classico, core::sync::atomic::Ordering::Relaxed);
+        DOCK.store(dock, core::sync::atomic::Ordering::Relaxed);
+        if let Err(e) = guardar_aparencia() {
+            eimprimirln!("vitral: não consegui guardar a área de trabalho: {e}");
+        }
+        if classico == antes && (!classico || dock == dock_antes) {
+            return;
+        }
+        if classico && !antes {
+            self.entrar_no_classico();
+        } else if !classico && antes {
+            self.sair_do_classico();
+        }
+        if classico {
+            eimprimirln!(
+                "vitral: área de trabalho clássica, com {}",
+                if dock { "a dock" } else { "a barra" }
+            );
+        } else {
+            eimprimirln!("vitral: área de trabalho Ilhas e Trilho");
+        }
+        self.menu = false;
+        self.ultimo_classico.clear();
+        self.ultimo_trilho.clear();
+        self.arrumar();
+        if let Some(id) = self.foco {
+            self.focar(id);
+        }
+        self.recompor(self.tela_toda());
+    }
+
+    /// Os ícones da área de trabalho no modo clássico: um por app do
+    /// catálogo, em colunas a partir do canto de cima.
+    fn icones_da_area(&self) -> Vec<(String, String, Retangulo)> {
+        if !self.classico() || self.tela_de_entrada.is_some() {
+            return Vec::new();
+        }
+        let trabalho = self.area_de_trabalho();
+        let (largura, altura) = (px(104), px(92));
+        let x0 = px(12);
+        let y0 = if self.modo_imagem == Some(ModoImagem::Teste) {
+            icone_instalar().y + icone_instalar().altura + px(12)
+        } else {
+            px(12)
+        };
+        let linhas = ((trabalho.altura - y0) / altura).max(1);
+        self.catalogo
+            .iter()
+            .filter(|e| e.programa != "instalador")
+            .enumerate()
+            .map(|(i, e)| {
+                let (c, l) = (i as i32 / linhas, i as i32 % linhas);
+                let q = Retangulo::novo(x0 + c * largura, y0 + l * altura, largura, altura);
+                (e.programa.clone(), e.nome.clone(), q)
+            })
+            .collect()
+    }
+
+    /// Os itens da dock: o Início, os apps do catálogo e os abertos que não
+    /// estão no catálogo, no meio, em cima da barra.
+    fn itens_da_dock(&self) -> Vec<(ItemDaDock, Retangulo)> {
+        let mut itens = alloc::vec![ItemDaDock::Inicio];
+        for e in &self.catalogo {
+            if e.programa != "instalador" {
+                itens.push(ItemDaDock::App(e.programa.clone()));
+            }
+        }
+        for a in &self.apps {
+            let item = ItemDaDock::App(a.programa.clone());
+            if !itens.contains(&item) {
+                itens.push(item);
+            }
+        }
+        let lado = px(ALTURA_BARRA) - px(8);
+        let passo = lado + px(8);
+        let total = itens.len() as i32 * passo - px(8);
+        let x0 = (self.largura - total) / 2;
+        let y = self.altura - px(ALTURA_BARRA) + px(4);
+        itens
+            .into_iter()
+            .enumerate()
+            .map(|(i, item)| (item, Retangulo::novo(x0 + i as i32 * passo, y, lado, lado)))
+            .collect()
+    }
+
+    /// O painel atrás dos itens da dock.
+    fn painel_da_dock(&self) -> Retangulo {
+        let itens = self.itens_da_dock();
+        let (Some((_, primeiro)), Some((_, ultimo))) = (itens.first(), itens.last()) else {
+            return Retangulo::novo(0, 0, 0, 0);
+        };
+        Retangulo::novo(
+            primeiro.x - px(6),
+            primeiro.y - px(2),
+            ultimo.x + ultimo.largura - primeiro.x + px(12),
+            primeiro.altura + px(4),
+        )
+    }
+
+    /// Um toque num item da dock: o Início abre o menu; um app aberto vem
+    /// para a frente (ou minimiza, se já está em foco); um fechado abre.
+    fn tocar_dock(&mut self, item: ItemDaDock) {
+        let programa = match item {
+            ItemDaDock::Inicio => {
+                self.abrir_menu(!self.menu);
+                return;
+            }
+            ItemDaDock::App(p) => p,
+        };
+        eimprimirln!("vitral: dock: {programa}");
+        let Some(id) = self
+            .apps
+            .iter()
+            .rev()
+            .find(|a| a.programa == programa)
+            .map(|a| a.id)
+        else {
+            self.abrir_app(&programa);
+            return;
+        };
+        let em_cima = self
+            .apps
+            .last()
+            .is_some_and(|a| a.id == id && !a.minimizada);
+        if em_cima && self.foco == Some(id) {
+            self.minimizar(id);
+        } else {
+            self.focar(id);
+        }
+    }
+
+    /// Escreve onde ficam os ícones e os itens da barra ou da dock, para
+    /// quem acompanha e para os testes: `vitral: clássico: ícones
+    /// terminal=60,50 ... | dock inicio=400,780 terminal*=440,780` (com `*`
+    /// os apps abertos da dock).
+    fn anunciar_classico(&mut self) {
+        if !self.classico() {
+            return;
+        }
+        let icones: Vec<String> = self
+            .icones_da_area()
+            .iter()
+            .map(|(p, _, q)| {
+                let (x, y) = q.centro();
+                format!("{p}={x},{y}")
+            })
+            .collect();
+        let itens: Vec<String> = if self.dock() {
+            self.itens_da_dock()
+                .iter()
+                .map(|(item, q)| {
+                    let (x, y) = q.centro();
+                    let nome = match item {
+                        ItemDaDock::Inicio => "inicio",
+                        ItemDaDock::App(p) => p,
+                    };
+                    let aberto = match item {
+                        ItemDaDock::App(p) if self.apps.iter().any(|a| a.programa == *p) => "*",
+                        _ => "",
+                    };
+                    format!("{nome}{aberto}={x},{y}")
+                })
+                .collect()
+        } else {
+            let (x, y) = self.botao_inicio().centro();
+            let mut v = alloc::vec![format!("inicio={x},{y}")];
+            for (id, q) in self.botoes_da_barra() {
+                if let Some(app) = self.app(id) {
+                    let (x, y) = q.centro();
+                    v.push(format!("{}={x},{y}", app.programa));
+                }
+            }
+            v
+        };
+        let texto = format!(
+            "clássico: ícones {} | {} {}",
+            icones.join(" "),
+            if self.dock() { "dock" } else { "barra" },
+            itens.join(" ")
+        );
+        if texto != self.ultimo_classico {
+            eimprimirln!("vitral: {texto}");
+            self.ultimo_classico = texto;
+        }
+    }
+
+    /// Os ícones da área de trabalho: um quadrado com a cor e a letra do
+    /// app, e o nome embaixo.
+    fn desenhar_icones(&self, vista: &mut Superficie, r: Retangulo, ox: i32, oy: i32) {
+        let t = tema::atual();
+        let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
+        for (programa, nome, q) in self.icones_da_area() {
+            if cruzar(q, r).is_none() {
+                continue;
+            }
+            let lado = px(48);
+            let quadrado = Retangulo::novo(q.x + (q.largura - lado) / 2, q.y + px(6), lado, lado);
+            self.desenhar_marca_do_app(vista, quadrado, &programa, ox, oy);
+            let largura_nome = q.largura - px(8);
+            let mut texto = nome.clone();
+            let medir = |t: &str| {
+                libtela::letras::medir(t, 12.0 * tema::fator(), libtela::letras::Estilo::Normal)
+                    .map_or(0, |l| l as i32)
+            };
+            while medir(&texto) > largura_nome && !texto.is_empty() {
+                texto.pop();
+            }
+            let x = q.x + (q.largura - medir(&texto)) / 2;
+            let fundo = Retangulo::novo(x - px(4), q.y + px(58), medir(&texto) + px(8), px(20));
+            vista.arredondado_translucido(desloca(fundo), px(6), self.nativa(t.elevada), 160);
+            vista.escrever(
+                &texto,
+                x + ox,
+                q.y + px(60) + oy,
+                12.0,
+                libtela::letras::Estilo::Normal,
+                self.nativa(t.texto),
+            );
+        }
+    }
+
+    /// O quadrado de um app (ícone e item da dock): a cor do app e a
+    /// primeira letra.
+    fn desenhar_marca_do_app(
+        &self,
+        vista: &mut Superficie,
+        q: Retangulo,
+        programa: &str,
+        ox: i32,
+        oy: i32,
+    ) {
+        let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
+        vista.arredondado(
+            desloca(q),
+            q.largura / 4,
+            self.nativa(cor_do_app(programa)),
+            false,
+        );
+        let nome = self
+            .catalogo
+            .iter()
+            .find(|e| e.programa == programa)
+            .map_or(programa, |e| e.nome.as_str());
+        let letra: String = nome.chars().take(1).flat_map(char::to_uppercase).collect();
+        let tamanho = q.altura as f32 * 0.5 / tema::fator();
+        let largura = libtela::letras::medir(
+            &letra,
+            tamanho * tema::fator(),
+            libtela::letras::Estilo::Titulo,
+        )
+        .map_or(0, |l| l as i32);
+        vista.escrever(
+            &letra,
+            q.x + (q.largura - largura) / 2 + ox,
+            q.y + q.altura / 4 + oy,
+            tamanho,
+            libtela::letras::Estilo::Titulo,
+            self.nativa(0xffffff),
+        );
+    }
+
+    /// A dock: o painel translúcido no meio, o Início e os apps, com um
+    /// ponto embaixo dos abertos (e um traço no que está em foco).
+    fn desenhar_dock(&self, vista: &mut Superficie, ox: i32, oy: i32) {
+        let t = tema::atual();
+        let desloca = |q: Retangulo| Retangulo::novo(q.x + ox, q.y + oy, q.largura, q.altura);
+        let painel = self.painel_da_dock();
+        vista.arredondado_translucido(
+            desloca(painel),
+            px(10),
+            self.nativa(t.barra),
+            t.barra_opacidade,
+        );
+        let foco = self
+            .foco
+            .and_then(|id| self.app(id))
+            .filter(|a| !a.minimizada);
+        for (item, q) in self.itens_da_dock() {
+            match &item {
+                ItemDaDock::Inicio => {
+                    let fundo = if self.menu {
+                        t.controle_forte
+                    } else {
+                        t.controle
+                    };
+                    vista.arredondado(desloca(q), q.largura / 4, self.nativa(fundo), false);
+                    // A marca: o "U" e o ponto.
+                    let letra = "U";
+                    let x = q.x + (q.largura - largura_texto(letra, 2)) / 2;
+                    vista.texto(letra, x + ox, q.y + px(8) + oy, 2, self.nativa(t.texto));
+                    let ponto = Retangulo::novo(
+                        x + largura_texto(letra, 2) + px(1),
+                        q.y + px(18),
+                        px(4),
+                        px(4),
+                    );
+                    vista.preencher(desloca(ponto), self.nativa(t.marca));
+                }
+                ItemDaDock::App(programa) => {
+                    self.desenhar_marca_do_app(vista, q, programa, ox, oy);
+                    let aberto = self.apps.iter().any(|a| a.programa == *programa);
+                    if aberto {
+                        let em_foco = foco.is_some_and(|a| a.programa == *programa);
+                        let largura = if em_foco { px(12) } else { px(4) };
+                        let marca = Retangulo::novo(
+                            q.x + (q.largura - largura) / 2,
+                            q.y + q.altura + px(1),
+                            largura,
+                            px(2),
+                        );
+                        vista.preencher(desloca(marca), self.nativa(t.destaque));
+                    }
+                }
+            }
+        }
     }
 
     /// Um lugar para uma janela flutuante de `largura` x `altura`: no meio
@@ -3671,6 +4223,25 @@ impl Vitral {
 
     /// A coluna na tela inteira, ou de volta ao tamanho de antes.
     fn alternar_maximizar(&mut self, id: u32) {
+        if self.classico() && self.trilho.flutuante(id) {
+            // No modo clássico, a janela ocupa a área de trabalho, e de
+            // novo volta ao lugar de antes.
+            let Some(app) = self.app(id) else { return };
+            let programa = app.programa.clone();
+            let agora = app.area;
+            if let Some(k) = self.maximizadas.iter().position(|&(j, _)| j == id) {
+                let (_, antes) = self.maximizadas.remove(k);
+                self.mudar_area(id, antes);
+                eimprimirln!("vitral: {programa} restaurada");
+            } else {
+                self.maximizadas.push((id, agora));
+                let tudo = area_de(self.area_de_trabalho());
+                self.mudar_area(id, tudo);
+                eimprimirln!("vitral: {programa} maximizada");
+            }
+            self.anunciar(id, "em");
+            return;
+        }
         if self.trilho.flutuante(id) {
             // Numa janela flutuante, o botão do meio a devolve ao trilho.
             self.alternar_flutuante(id);
@@ -4020,6 +4591,8 @@ impl Vitral {
     fn remover(&mut self, i: usize) {
         let app = self.apps.remove(i);
         self.trilho.tirar(app.id);
+        self.soltas_pelo_classico.retain(|&j| j != app.id);
+        self.maximizadas.retain(|&(j, _)| j != app.id);
         if !app.pontos.is_null() {
             let _ = libupaon::tela::desmapear(app.pontos as *mut u8);
         }
@@ -4187,11 +4760,17 @@ impl Vitral {
 
     /// A janela de cima no ponto, se houver.
     fn janela_em(&self, x: i32, y: i32) -> Option<u32> {
-        self.apps
+        // A de cima entre as flutuantes (que ficam por cima do trilho), ou
+        // a do trilho.
+        let mut debaixo = self
+            .apps
             .iter()
             .rev()
-            .filter(|a| self.visivel(a) && a.moldura().contem(x, y))
-            .max_by_key(|a| self.trilho.flutuante(a.id))
+            .filter(|a| self.visivel(a) && a.moldura().contem(x, y));
+        debaixo
+            .clone()
+            .find(|a| self.trilho.flutuante(a.id))
+            .or_else(|| debaixo.next())
             .map(|a| a.id)
     }
 
@@ -4502,6 +5081,14 @@ impl Vitral {
                     }
                     libtela::protocolo::preferencia::ESCALA => self.mudar_escala(valor as u32 * 25),
                     libtela::protocolo::preferencia::GIRAR => self.girar(valor != 0),
+                    libtela::protocolo::preferencia::AREA_DE_TRABALHO => {
+                        let dock = DOCK.load(core::sync::atomic::Ordering::Relaxed);
+                        self.mudar_area_de_trabalho(valor != 0, dock)
+                    }
+                    libtela::protocolo::preferencia::DOCK => {
+                        let classico = CLASSICO.load(core::sync::atomic::Ordering::Relaxed);
+                        self.mudar_area_de_trabalho(classico, valor != 0)
+                    }
                     // Só as Configurações do sistema ligam o modo
                     // desenvolvedor (um app de desenvolvedor não pode ter
                     // o nome de um pacote do sistema).
@@ -4705,6 +5292,17 @@ impl Vitral {
             }
             return;
         }
+        if self.barra().contem(x, y) && self.dock() {
+            let item = self
+                .itens_da_dock()
+                .into_iter()
+                .find(|(_, q)| q.contem(x, y))
+                .map(|(item, _)| item);
+            if let Some(item) = item {
+                self.tocar_dock(item);
+            }
+            return;
+        }
         if self.barra().contem(x, y) {
             if self.botao_inicio().contem(x, y) {
                 self.abrir_menu(true);
@@ -4741,6 +5339,18 @@ impl Vitral {
             return;
         }
         let Some(id) = self.janela_em(x, y) else {
+            // Um ícone da área de trabalho, no modo clássico: um toque abre
+            // o app.
+            let icone = self
+                .icones_da_area()
+                .into_iter()
+                .find(|(_, _, q)| q.contem(x, y))
+                .map(|(p, _, _)| p);
+            if let Some(programa) = icone {
+                eimprimirln!("vitral: ícone {programa} tocado");
+                self.abrir_app(&programa);
+                return;
+            }
             // O ícone "Instalar o Upaon", no fundo da área de trabalho de
             // teste.
             if self.modo_imagem == Some(ModoImagem::Teste) && icone_instalar().contem(x, y) {
