@@ -896,6 +896,11 @@ fn guardar_aparencia() -> Result<(), libupaon::Erro> {
         chave_da_escala(movel),
         tema::escala()
     );
+    texto += &format!(
+        "# A cor de destaque: mare, zinidtech, roxo, laranja, verde ou rosa.\n\
+         destaque = \"{}\"\n",
+        tema::DESTAQUES[tema::destaque() as usize].nome
+    );
     if let Some(outra) = ler_escala_de(chave_da_escala(!movel)) {
         texto += &format!("{} = {outra}\n", chave_da_escala(!movel));
     }
@@ -1114,6 +1119,11 @@ fn principal() -> i32 {
         eimprimirln!("vitral: Edição Móvel");
     }
     tema::mudar(ler_tema_escuro());
+    tema::mudar_destaque(
+        ler_da_aparencia("destaque")
+            .and_then(|n| tema::destaque_pelo_nome(&n))
+            .unwrap_or(0),
+    );
     tema::mudar_escala(ler_escala().unwrap_or_else(|| {
         if edicao_movel {
             escala_movel(info.largura, info.altura)
@@ -2271,7 +2281,10 @@ impl Vitral {
             // O foco nunca depende só da cor de fundo: um traço na cor da
             // ilha em cima da barra de título.
             let traco = Retangulo::novo(titulo.x, titulo.y, titulo.largura, px(3));
-            vista.preencher(desloca(traco), self.nativa(self.trilho.ilha().cor));
+            vista.preencher(
+                desloca(traco),
+                self.nativa(self.cor_da_ilha(self.trilho.ilha())),
+            );
         }
         if cruzar(titulo, r).is_some() {
             let letra = self.nativa(if foco { t.texto } else { t.texto_suave });
@@ -2408,7 +2421,7 @@ impl Vitral {
         vista.arredondado(
             desloca(caixa),
             px(10),
-            self.nativa(self.trilho.ilha().cor),
+            self.nativa(self.cor_da_ilha(self.trilho.ilha())),
             false,
         );
         vista.arredondado(
@@ -2795,7 +2808,9 @@ impl Vitral {
         // As ilhas: o número de cada uma, a de agora na cor dela, e o "+".
         for (i, botao) in self.botoes_das_ilhas() {
             let (texto, fundo, letra) = match self.trilho.ilhas.get(i) {
-                Some(ilha) if i == self.trilho.atual => (format!("{}", i + 1), ilha.cor, 0xffffff),
+                Some(ilha) if i == self.trilho.atual => {
+                    (format!("{}", i + 1), self.cor_da_ilha(ilha), 0xffffff)
+                }
                 Some(_) => (format!("{}", i + 1), t.controle, t.texto),
                 None => (String::from("+"), t.controle, t.texto_suave),
             };
@@ -2957,7 +2972,10 @@ impl Vitral {
             let n = &self.notificacoes[i];
             self.painel_flutuante(vista, desloca(q), px(12));
             let traco = Retangulo::novo(q.x + 1, q.y + px(10), px(3), q.altura - px(20));
-            vista.preencher(desloca(traco), self.nativa(self.trilho.ilha().cor));
+            vista.preencher(
+                desloca(traco),
+                self.nativa(self.cor_da_ilha(self.trilho.ilha())),
+            );
             let de = cortar(&n.de, q.largura - px(32));
             vista.texto(
                 &de,
@@ -3026,7 +3044,7 @@ impl Vitral {
         vista.arredondado(
             desloca(q),
             px(8),
-            self.nativa(self.trilho.ilha().cor),
+            self.nativa(self.cor_da_ilha(self.trilho.ilha())),
             false,
         );
         vista.arredondado(
@@ -3280,7 +3298,10 @@ impl Vitral {
                         // depender só da cor.
                         vista.arredondado(desloca(q), px(6), self.nativa(t.controle_forte), false);
                         let traco = Retangulo::novo(q.x, q.y + px(6), px(3), q.altura - px(12));
-                        vista.preencher(desloca(traco), self.nativa(self.trilho.ilha().cor));
+                        vista.preencher(
+                            desloca(traco),
+                            self.nativa(self.cor_da_ilha(self.trilho.ilha())),
+                        );
                     }
                     let nome = cortar(&resultados[i].nome, q.largura - px(24));
                     vista.texto(
@@ -3736,6 +3757,35 @@ impl Vitral {
             escuro: tema::atual().escuro,
             escala: tema::escala() as u16,
             tela: (self.largura as u16, self.altura as u16),
+            destaque: tema::destaque() as u8,
+        }
+    }
+
+    /// Troca a cor de destaque: guarda, avisa os apps e desenha tudo de
+    /// novo.
+    fn mudar_destaque(&mut self, n: u32) {
+        if !tema::mudar_destaque(n) {
+            return;
+        }
+        if let Err(e) = guardar_aparencia() {
+            eimprimirln!("vitral: não consegui guardar a cor de destaque: {e}");
+        }
+        eimprimirln!(
+            "vitral: cor de destaque {}",
+            tema::DESTAQUES[tema::destaque() as usize].nome
+        );
+        self.avisar_tema();
+        let r = self.tela_toda();
+        self.recompor(r);
+    }
+
+    /// A cor de uma ilha: a primeira cor das ilhas (a da Ilha 1) segue a cor
+    /// de destaque que a pessoa escolheu.
+    fn cor_da_ilha(&self, ilha: &trilho::Ilha) -> u32 {
+        if ilha.cor == trilho::CORES[0] {
+            tema::atual().destaque
+        } else {
+            ilha.cor
         }
     }
 
@@ -5523,6 +5573,7 @@ impl Vitral {
                         let classico = CLASSICO.load(core::sync::atomic::Ordering::Relaxed);
                         self.mudar_area_de_trabalho(classico, valor != 0)
                     }
+                    libtela::protocolo::preferencia::DESTAQUE => self.mudar_destaque(valor as u32),
                     // Só as Configurações do sistema ligam o modo
                     // desenvolvedor (um app de desenvolvedor não pode ter
                     // o nome de um pacote do sistema).

@@ -21,7 +21,7 @@ use alloc::vec::Vec;
 use libtela::Retangulo;
 
 /// As cores das ilhas, na ordem em que são criadas.
-const CORES: [u32; 5] = [0x3d7eff, 0x2fb37a, 0xe0a030, 0xc0508a, 0x8a6ee0];
+pub const CORES: [u32; 5] = [0x3d7eff, 0x2fb37a, 0xe0a030, 0xc0508a, 0x8a6ee0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tamanho {
