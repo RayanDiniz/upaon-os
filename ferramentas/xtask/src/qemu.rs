@@ -86,6 +86,9 @@ enum Hardware {
     /// Um celular (Etapa 13): os do QEMU com a tela em pé do PinePhone
     /// (720x1440) e a tela de toque de vários dedos.
     Celular,
+    /// Um tablet (Etapa 14): os do QEMU com a tela deitada do PineTab 2
+    /// (1280x800) e a tela de toque de vários dedos.
+    Tablet,
     /// Um PC com o disco num pendrive (Etapa 12c): o mesmo de `Pc`, mas o
     /// disco é um pendrive USB atrás de um hub, como o pendrive em que se
     /// instala o Upaon para levar de um PC para outro.
@@ -251,10 +254,10 @@ fn comando(
         // celular, uma só, em pé.
         .args([
             "-device",
-            if hardware == Hardware::Celular {
-                "virtio-gpu-pci,xres=720,yres=1440,id=video"
-            } else {
-                "virtio-gpu-pci,max_outputs=2,id=video"
+            match hardware {
+                Hardware::Celular => "virtio-gpu-pci,xres=720,yres=1440,id=video",
+                Hardware::Tablet => "virtio-gpu-pci,xres=1280,yres=800,id=video",
+                _ => "virtio-gpu-pci,max_outputs=2,id=video",
             },
         ])
         .args(["-device", "virtio-keyboard-pci,id=teclado"])
@@ -268,7 +271,10 @@ fn comando(
             _ => format!("wav,id=som,path={}", arquivo_do_som(arq).display()),
         })
         .args(["-device", "intel-hda", "-device", "hda-duplex,audiodev=som"]);
-    if matches!(hardware, Hardware::VariosDedos | Hardware::Celular) {
+    if matches!(
+        hardware,
+        Hardware::VariosDedos | Hardware::Celular | Hardware::Tablet
+    ) {
         cmd.args(["-device", "virtio-multitouch-pci,id=toque"]);
     } else {
         cmd.args(["-device", "virtio-tablet-pci,id=toque"]);
@@ -665,6 +671,11 @@ pub fn testar_boot(
     println!("==> [{arq}] Partida 2p: a Edição Móvel, com a tela em pé de um celular");
     let mut sessao = Sessao::abrir_com(arq, iso, disco, porta, Hardware::Celular)?;
     testar_movel(&mut sessao)?;
+    drop(sessao);
+
+    println!("==> [{arq}] Partida 2t: a Edição Tablet, com a tela deitada de um tablet");
+    let mut sessao = Sessao::abrir_com(arq, iso, disco, porta, Hardware::Tablet)?;
+    testar_tablet(&mut sessao)?;
     drop(sessao);
 
     println!("==> [{arq}] Partida 2q: a resolução do boot sem confirmação volta sozinha");
@@ -2390,7 +2401,183 @@ fn testar_movel(sessao: &mut Sessao) -> Result<(), String> {
         ));
     }
 
-    // O shell do console desliga a Edição Móvel para as outras partidas.
+    // O shell do console troca a Edição Móvel pela Tablet, para a partida
+    // 2t.
+    sessao.comando(USUARIO)?;
+    sessao.comando(SENHA)?;
+    sessao.esperar(&format!("Olá, {USUARIO}."), limite)?;
+    sessao.esperar("mare: o shell do Upaon", limite)?;
+    std::thread::sleep(Duration::from_millis(300));
+    sessao.comando("diz edicao = tablet > /usuarios/upaon/edicao.toml")?;
+    std::thread::sleep(Duration::from_millis(300));
+    elevar(
+        sessao,
+        "copia /usuarios/upaon/edicao.toml /config/edicao.toml",
+        true,
+    )?;
+    std::thread::sleep(Duration::from_millis(300));
+    sessao.comando("mostra /config/edicao.toml")?;
+    sessao.esperar_linha("a Edição Tablet ligada no disco", limite, |l| {
+        l.trim() == "edicao = tablet"
+    })?;
+    Ok(())
+}
+
+/// A partida 2t (Etapa 14, o marco no QEMU): a Edição Tablet numa tela
+/// deitada de 1280x800, a 125%. A calculadora abre pela tela inicial; o
+/// botão de dividir volta para a tela inicial, e as Configurações abrem do
+/// outro lado, com os dois apps rodando lado a lado (a conta sai na
+/// calculadora). O divisor encaixa em 2/3; com a tela girada (em pé), um
+/// app fica em cima do outro; e o botão de dividir deixa um app só.
+fn testar_tablet(sessao: &mut Sessao) -> Result<(), String> {
+    let limite = Duration::from_secs(30);
+    sessao.esperar_inicio()?;
+    let mut qmp = sessao.qmp()?;
+    let (largura, altura) = entrar_na_area_de_trabalho(sessao, &mut qmp, limite)?;
+    if (largura, altura) != (1280, 800) {
+        return Err(format!(
+            "a tela do tablet devia ter 1280x800 e tem {largura}x{altura}"
+        ));
+    }
+    let inicio = |sessao: &mut Sessao| -> Result<TelaDoInstalador, String> {
+        let linha = sessao.esperar_do_vitral("a tela inicial do tablet", limite, |l| {
+            l.starts_with("vitral: móvel: tela inicial;")
+        })?;
+        Ok(TelaDoInstalador {
+            linha,
+            origem: (0, 0),
+        })
+    };
+    let lado_a_lado = |sessao: &mut Sessao, divisao: u32| -> Result<String, String> {
+        let prefixo = format!("vitral: tablet: lado a lado ({divisao}%): ");
+        sessao.esperar_do_vitral(
+            &format!("os dois apps lado a lado ({divisao}%)"),
+            limite,
+            |l| l.starts_with(&prefixo),
+        )
+    };
+    let tela = inicio(sessao)?;
+    std::thread::sleep(Duration::from_millis(300));
+    let (x, y) = tela.lugar("calculadora")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    sessao.esperar_do_vitral("a calculadora na tela", limite, |l| {
+        l == "vitral: móvel: calculadora na tela"
+    })?;
+    // A 125%: a barra de status e a de gestos têm 35 pontos cada.
+    let janela = janela_do_vitral(sessao, "calculadora", "em", limite)?;
+    if janela != (0, 35, 1280, 730) {
+        return Err(format!(
+            "a calculadora devia ocupar 0,35 1280x730 e está em {janela:?}"
+        ));
+    }
+    Teclas::esperar(sessao, (0, 35), limite)?;
+
+    // Dividir: a tela inicial pede o outro lado, e as Configurações abrem
+    // à direita.
+    let (x, y) = tela.lugar("dividir")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    sessao.esperar_do_vitral("o pedido do outro lado", limite, |l| {
+        l == "vitral: tablet: escolha o app do outro lado"
+    })?;
+    let tela = inicio(sessao)?;
+    std::thread::sleep(Duration::from_millis(300));
+    let (x, y) = tela.lugar("configuracoes")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    let linha = lado_a_lado(sessao, 50)?;
+    let esperado = "calculadora 0,35 632x730 | configuracoes 647,35 633x730; divisor=639,400";
+    if !linha.ends_with(esperado) {
+        return Err(format!(
+            "os dois apps deviam ficar em \"{esperado}\": {linha}"
+        ));
+    }
+    // A calculadora diz onde ficaram as teclas na metade esquerda, e as
+    // Configurações, onde ficou cada coisa na direita.
+    let teclas = Teclas::esperar(sessao, (0, 35), limite)?;
+    let aparencia = ultima_tela_das_configuracoes(sessao, "aparencia;", (647, 35), limite)?;
+    // A calculadora continua fazendo contas.
+    for nome in ["4", "mais", "5", "igual"] {
+        let (x, y) = teclas.tecla(nome)?;
+        qmp.tocar_com_dedo(x, y, largura, altura)?;
+    }
+    sessao.esperar("calculadora: 4+5 = 9", limite)?;
+    std::thread::sleep(Duration::from_millis(800));
+    let _ = qmp.captura(&caminhos::saida().join("tablet-lado-a-lado.ppm"))?;
+
+    // A tela girada (em pé): as Configurações, à direita, giram a tela pela
+    // seção Tela, e um app fica em cima do outro (elas embaixo).
+    let (x, y) = aparencia.lugar("tela")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    let linha = sessao.esperar_linha("a seção Tela no tablet", limite, |l| {
+        l.starts_with("configuracoes: tela tela;")
+    })?;
+    let config = TelaDoInstalador {
+        linha,
+        origem: (647, 35),
+    };
+    let (x, y) = config.lugar("girada")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    // (O registro diz "vitral: tela girada (em pé)"; a arrumação dos dois
+    // apps, que vem junto, é o que o teste confere.)
+    let linha = lado_a_lado(sessao, 50)?;
+    if !linha.contains("calculadora 0,35 800x597 | configuracoes 0,647 800x598") {
+        return Err(format!(
+            "com a tela em pé, um app devia ficar em cima do outro: {linha}"
+        ));
+    }
+    std::thread::sleep(Duration::from_millis(800));
+    let c = qmp.captura(&caminhos::saida().join("tablet-em-pe.ppm"))?;
+    if (c.largura, c.altura) != (1280, 800) {
+        return Err(format!("a captura girada tem {}x{}", c.largura, c.altura));
+    }
+    // Na tela girada, o ponto (x, y) da imagem fica em (1279 - y, x) na
+    // tela. Um toque na seção Tela faz as Configurações dizerem os lugares
+    // novos, e "Normal" volta a tela a ficar deitada.
+    let origem = (0, 647);
+    let tela_em_pe = ultima_tela_das_configuracoes(sessao, "tela;", origem, limite)?;
+    let (x, y) = tela_em_pe.lugar("tela")?;
+    qmp.tocar_com_dedo(1279 - y, x, largura, altura)?;
+    let linha = sessao.esperar_linha("a seção Tela com a tela em pé", limite, |l| {
+        l.starts_with("configuracoes: tela tela;")
+    })?;
+    let config = TelaDoInstalador { linha, origem };
+    let (x, y) = config.lugar("normal")?;
+    qmp.tocar_com_dedo(1279 - y, x, largura, altura)?;
+    let linha = lado_a_lado(sessao, 50)?;
+    if !linha.contains("calculadora 0,35 632x730 | configuracoes 647,35 633x730") {
+        return Err(format!(
+            "com a tela deitada de novo, os apps deviam voltar lado a lado: {linha}"
+        ));
+    }
+
+    // O divisor, arrastado até perto de 2/3, encaixa em 2/3.
+    qmp.arrastar_com_dedo(
+        &[(639, 400), (720, 400), (800, 400), (880, 400)],
+        Duration::from_millis(60),
+        largura,
+        altura,
+    )?;
+    let linha = lado_a_lado(sessao, 67)?;
+    if !linha.contains("calculadora 0,35 847x730 | configuracoes 862,35 418x730") {
+        return Err(format!("com o divisor em 2/3: {linha}"));
+    }
+
+    // O botão de dividir deixa só o app em foco (as Configurações).
+    let (x, y) = tela.lugar("dividir")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    sessao.esperar_do_vitral("um app só", limite, |l| l == "vitral: tablet: um app só")?;
+    let janela = janela_do_vitral(sessao, "configuracoes", "em", limite)?;
+    if janela != (0, 35, 1280, 730) {
+        return Err(format!(
+            "as Configurações deviam ocupar a tela toda (0,35 1280x730) e estão em {janela:?}"
+        ));
+    }
+    sessao.esperar_do_vitral("as Configurações na tela toda", limite, |l| {
+        l == "vitral: móvel: configuracoes na tela"
+    })?;
+    std::thread::sleep(Duration::from_millis(800));
+    let _ = qmp.captura(&caminhos::saida().join("tablet-um-app.ppm"))?;
+
+    // O shell do console desliga a Edição Tablet para as outras partidas.
     sessao.comando(USUARIO)?;
     sessao.comando(SENHA)?;
     sessao.esperar(&format!("Olá, {USUARIO}."), limite)?;
@@ -2416,9 +2603,9 @@ fn testar_movel(sessao: &mut Sessao) -> Result<(), String> {
     sessao.comando("apaga /usuarios/upaon/tela.toml")?;
     // Só depois de o shell responder a um comando seguinte os dois acima
     // terminaram (numa máquina lenta, o QEMU fechava antes).
-    sessao.comando("diz movel-desligado")?;
-    sessao.esperar_linha("o shell depois de apagar a Edição Móvel", limite, |l| {
-        l.trim() == "movel-desligado"
+    sessao.comando("diz tablet-desligado")?;
+    sessao.esperar_linha("o shell depois de apagar a Edição Tablet", limite, |l| {
+        l.trim() == "tablet-desligado"
     })?;
     Ok(())
 }

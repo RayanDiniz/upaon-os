@@ -138,6 +138,9 @@ struct Configuracoes {
     desenvolvedor: bool,
     /// A área de trabalho (Etapa 15b): o modo clássico e, nele, a dock.
     classico: bool,
+    /// No celular e no tablet (Etapas 13 e 14), sem a escolha da área de
+    /// trabalho: o modo clássico só existe no Desktop.
+    movel: bool,
     dock: bool,
     permissoes: Vec<LinhaPermissao>,
     /// Onde cada coisa tocável ficou no último desenho.
@@ -159,6 +162,7 @@ fn principal() -> i32 {
         reduzir_movimento: ler_reduzir_movimento(),
         desenvolvedor: ler_desenvolvedor().0,
         classico: ler_da_aparencia("area_de_trabalho").as_deref() == Some("classico"),
+        movel: edicao_movel(),
         dock: ler_da_aparencia("apps_abertos").as_deref() == Some("dock"),
         permissoes: ler_permissoes(),
         alvos: Vec::new(),
@@ -429,59 +433,62 @@ impl Configuracoes {
             self.alvos.push((Alvo::Escala(e), q));
         }
 
-        // A área de trabalho (Etapa 15b): Ilhas e Trilho ou o modo
-        // clássico e, nele, a barra ou a dock, numa linha de botões.
-        y += px(36) + px(28);
-        s.escrever("Área de trabalho", x, y, 15.0, Estilo::Titulo, t.texto);
-        y += px(24);
-        s.escrever(
-            "O modo clássico tem janelas soltas, ícones e uma barra ou uma dock.",
-            x,
-            y,
-            13.0,
-            Estilo::Normal,
-            t.texto_suave,
-        );
-        y += px(30);
-        let largura_botao = ((espaco - 3 * px(8) - px(16)) / 4).min(px(132));
-        let mut bx = x;
-        for (n, (rotulo, alvo, escolhido, ativo)) in [
-            (
-                "Ilhas e Trilho",
-                Alvo::AreaDeTrabalho(false),
-                !self.classico,
-                true,
-            ),
-            ("Clássico", Alvo::AreaDeTrabalho(true), self.classico, true),
-            ("Barra", Alvo::Dock(false), !self.dock, self.classico),
-            ("Dock", Alvo::Dock(true), self.dock, self.classico),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if n == 2 {
-                bx += px(16);
-            }
-            let q = Retangulo::novo(bx, y, largura_botao, px(36));
-            bx += largura_botao + px(8);
-            let (fundo, letra) = match (escolhido, ativo) {
-                (true, true) => (t.destaque, t.sobre_destaque),
-                (true, false) => (t.controle_forte, t.texto_suave),
-                _ => (t.controle, if ativo { t.texto } else { t.texto_suave }),
-            };
-            s.arredondado(q, px(6), fundo, false);
-            let largura_rotulo =
-                libtela::letras::medir(rotulo, 14.0 * tema::fator(), Estilo::Normal)
-                    .map_or(0, |l| l as i32);
+        // A área de trabalho (só no Desktop).
+        if !self.movel {
+            // A área de trabalho (Etapa 15b): Ilhas e Trilho ou o modo
+            // clássico e, nele, a barra ou a dock, numa linha de botões.
+            y += px(36) + px(28);
+            s.escrever("Área de trabalho", x, y, 15.0, Estilo::Titulo, t.texto);
+            y += px(24);
             s.escrever(
-                rotulo,
-                q.x + (q.largura - largura_rotulo) / 2,
-                q.y + px(9),
-                14.0,
+                "O modo clássico tem janelas soltas, ícones e uma barra ou uma dock.",
+                x,
+                y,
+                13.0,
                 Estilo::Normal,
-                letra,
+                t.texto_suave,
             );
-            self.alvos.push((alvo, q));
+            y += px(30);
+            let largura_botao = ((espaco - 3 * px(8) - px(16)) / 4).min(px(132));
+            let mut bx = x;
+            for (n, (rotulo, alvo, escolhido, ativo)) in [
+                (
+                    "Ilhas e Trilho",
+                    Alvo::AreaDeTrabalho(false),
+                    !self.classico,
+                    true,
+                ),
+                ("Clássico", Alvo::AreaDeTrabalho(true), self.classico, true),
+                ("Barra", Alvo::Dock(false), !self.dock, self.classico),
+                ("Dock", Alvo::Dock(true), self.dock, self.classico),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if n == 2 {
+                    bx += px(16);
+                }
+                let q = Retangulo::novo(bx, y, largura_botao, px(36));
+                bx += largura_botao + px(8);
+                let (fundo, letra) = match (escolhido, ativo) {
+                    (true, true) => (t.destaque, t.sobre_destaque),
+                    (true, false) => (t.controle_forte, t.texto_suave),
+                    _ => (t.controle, if ativo { t.texto } else { t.texto_suave }),
+                };
+                s.arredondado(q, px(6), fundo, false);
+                let largura_rotulo =
+                    libtela::letras::medir(rotulo, 14.0 * tema::fator(), Estilo::Normal)
+                        .map_or(0, |l| l as i32);
+                s.escrever(
+                    rotulo,
+                    q.x + (q.largura - largura_rotulo) / 2,
+                    q.y + px(9),
+                    14.0,
+                    Estilo::Normal,
+                    letra,
+                );
+                self.alvos.push((alvo, q));
+            }
         }
 
         // A cor de destaque (Etapa 15b): uma bolinha por cor, a escolhida
@@ -1212,6 +1219,34 @@ fn ler_desenvolvedor() -> (bool, Vec<String>) {
 
 /// Um texto de `/config/vitral/aparencia.toml` (o `vitral` grava), sem as
 /// aspas.
+/// Se o aparelho é um celular ou um tablet: `edicao=movel` ou
+/// `edicao=tablet` na linha de comando do núcleo, ou em
+/// `/config/edicao.toml` (como o `vitral` lê).
+fn edicao_movel() -> bool {
+    let movel = |v: &str| matches!(v, "movel" | "tablet");
+    let na_partida = libupaon::arquivos::ler_arquivo("/info/partida")
+        .ok()
+        .map(|t| String::from_utf8_lossy(&t).into_owned())
+        .is_some_and(|t| {
+            t.split_whitespace()
+                .any(|o| o.strip_prefix("edicao=").is_some_and(movel))
+        });
+    na_partida
+        || libupaon::arquivos::ler_arquivo("/config/edicao.toml")
+            .ok()
+            .map(|t| String::from_utf8_lossy(&t).into_owned())
+            .is_some_and(|t| {
+                t.lines().any(|l| {
+                    l.split('#')
+                        .next()
+                        .and_then(|l| l.split_once('='))
+                        .is_some_and(|(c, v)| {
+                            c.trim() == "edicao" && movel(v.trim().trim_matches('"'))
+                        })
+                })
+            })
+}
+
 fn ler_da_aparencia(nome: &str) -> Option<String> {
     let texto = libupaon::arquivos::ler_arquivo(ARQUIVO_APARENCIA).ok()?;
     let texto = String::from_utf8(texto).ok()?;
