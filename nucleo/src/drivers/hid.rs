@@ -11,7 +11,11 @@
 //! - **tela de toque e tablet** (o tablet USB do QEMU e do VirtualBox, e os
 //!   monitores touchscreen): o descritor de relatório diz onde ficam x, y e
 //!   o botão ou o toque em cada relatório, e o valor vira `ABSOLUTO`, de 0 a
-//!   `evento::MAXIMO_ABSOLUTO`.
+//!   `evento::MAXIMO_ABSOLUTO`;
+//! - **caneta** (Etapa 14): a mesa digitalizadora que o QEMU imita
+//!   (`usb-wacom-tablet`, a PenPartner da Wacom), no modo dela: a posição,
+//!   a pressão da ponta e o botão do lado. A caneta do PineTab 2 vem com os
+//!   drivers dele.
 
 use alloc::vec::Vec;
 
@@ -43,9 +47,22 @@ const MODIFICADORES: [u16; 8] = [29, 42, 56, 125, 97, 54, 100, 126];
 
 /// O que o driver sabe de cada dispositivo HID.
 pub enum Tipo {
-    Teclado { anterior: [u8; 8] },
-    Mouse { botao: bool },
-    Toque { formato: Formato, apertado: bool },
+    Teclado {
+        anterior: [u8; 8],
+    },
+    Mouse {
+        botao: bool,
+    },
+    Toque {
+        formato: Formato,
+        apertado: bool,
+    },
+    Caneta {
+        apertado: bool,
+        lateral: bool,
+        /// O último relatório: a mesa repete o mesmo a cada leitura.
+        ultimo: [u8; 7],
+    },
 }
 
 impl Tipo {
@@ -55,6 +72,14 @@ impl Tipo {
 
     pub fn mouse() -> Self {
         Tipo::Mouse { botao: false }
+    }
+
+    pub fn caneta() -> Self {
+        Tipo::Caneta {
+            apertado: false,
+            lateral: false,
+            ultimo: [0; 7],
+        }
     }
 
     pub fn toque(formato: Formato) -> Self {
@@ -69,6 +94,7 @@ impl Tipo {
             Tipo::Teclado { .. } => "teclado USB",
             Tipo::Mouse { .. } => "mouse USB",
             Tipo::Toque { .. } => "tela de toque ou tablet USB",
+            Tipo::Caneta { .. } => "caneta USB (mesa digitalizadora)",
         }
     }
 
@@ -78,6 +104,16 @@ impl Tipo {
             Tipo::Teclado { anterior } => teclado(anterior, dados),
             Tipo::Mouse { botao } => mouse(botao, dados),
             Tipo::Toque { formato, apertado } => toque(formato, apertado, dados),
+            Tipo::Caneta {
+                apertado,
+                lateral,
+                ultimo,
+            } => {
+                if dados.len() >= 7 && dados[..7] != ultimo[..] {
+                    ultimo.copy_from_slice(&dados[..7]);
+                    caneta(apertado, lateral, dados);
+                }
+            }
         }
     }
 }
@@ -140,6 +176,44 @@ fn mouse(botao: &mut bool, dados: &[u8]) {
     if apertado != *botao {
         *botao = apertado;
         chegou(evento::TECLA, evento::BOTAO_ESQUERDO, apertado as i32);
+    }
+    chegou(evento::SINCRONIA, 0, 0);
+}
+
+/// A área da PenPartner, em pontos da mesa.
+const LARGURA_DA_MESA: i32 = 5040;
+const ALTURA_DA_MESA: i32 = 3780;
+
+/// Um relatório da mesa digitalizadora no modo da Wacom (7 bytes): o modo
+/// (2), o x e o y (16 bits cada, nos pontos da mesa), os botões (0x40 é o
+/// do lado da caneta) e a pressão com sinal (-127 é a ponta fora da tela).
+/// Cada relatório começa com `FERRAMENTA_CANETA`, para o `entrada` saber
+/// que os eventos até a sincronia são da caneta (e não da tela de toque).
+fn caneta(apertado: &mut bool, lateral: &mut bool, dados: &[u8]) {
+    if dados.len() < 7 || dados[0] != 2 {
+        return;
+    }
+    let escala = |v: u16, maximo: i32| (v as i32).min(maximo) * evento::MAXIMO_ABSOLUTO / maximo;
+    let x = escala(u16::from_le_bytes([dados[1], dados[2]]), LARGURA_DA_MESA);
+    let y = escala(u16::from_le_bytes([dados[3], dados[4]]), ALTURA_DA_MESA);
+    let pressao = (dados[6] as i8 as i32 + 127).clamp(0, 254);
+    chegou(evento::TECLA, evento::FERRAMENTA_CANETA, 1);
+    chegou(evento::ABSOLUTO, evento::EIXO_X, x);
+    chegou(evento::ABSOLUTO, evento::EIXO_Y, y);
+    chegou(
+        evento::ABSOLUTO,
+        evento::PRESSAO,
+        pressao * evento::MAXIMO_PRESSAO / 254,
+    );
+    let botao = dados[5] & 0x40 != 0;
+    if botao != *lateral {
+        *lateral = botao;
+        chegou(evento::TECLA, evento::BOTAO_CANETA, botao as i32);
+    }
+    let agora = pressao > 10;
+    if agora != *apertado {
+        *apertado = agora;
+        chegou(evento::TECLA, evento::BOTAO_TOQUE, agora as i32);
     }
     chegou(evento::SINCRONIA, 0, 0);
 }

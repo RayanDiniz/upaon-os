@@ -271,6 +271,12 @@ fn comando(
             _ => format!("wav,id=som,path={}", arquivo_do_som(arq).display()),
         })
         .args(["-device", "intel-hda", "-device", "hda-duplex,audiodev=som"]);
+    if hardware == Hardware::Tablet {
+        // Etapa 14: a caneta, pela mesa digitalizadora USB que o QEMU imita
+        // (a PenPartner da Wacom); o teclado acoplável entra e sai pelo QMP.
+        cmd.args(["-device", "qemu-xhci,id=usb"])
+            .args(["-device", "usb-wacom-tablet,bus=usb.0,port=1"]);
+    }
     if matches!(
         hardware,
         Hardware::VariosDedos | Hardware::Celular | Hardware::Tablet
@@ -2565,6 +2571,8 @@ fn testar_tablet(sessao: &mut Sessao) -> Result<(), String> {
     let (x, y) = tela.lugar("dividir")?;
     qmp.tocar_com_dedo(x, y, largura, altura)?;
     sessao.esperar_do_vitral("um app só", limite, |l| l == "vitral: tablet: um app só")?;
+    // As Configurações na tela toda, para a caneta (parte 2).
+    let config = ultima_tela_das_configuracoes(sessao, "tela;", (0, 35), limite)?;
     let janela = janela_do_vitral(sessao, "configuracoes", "em", limite)?;
     if janela != (0, 35, 1280, 730) {
         return Err(format!(
@@ -2576,6 +2584,45 @@ fn testar_tablet(sessao: &mut Sessao) -> Result<(), String> {
     })?;
     std::thread::sleep(Duration::from_millis(800));
     let _ = qmp.captura(&caminhos::saida().join("tablet-um-app.ppm"))?;
+
+    // A caneta (parte 2): um toque dela na seção Aparência faz o mesmo que
+    // o dedo, e o registro diz a pressão (a mesa do QEMU manda a ponta
+    // apertada com 127 de 255).
+    let (x, y) = config.lugar("aparencia")?;
+    qmp.escolher_mouse("PenPartner")?;
+    qmp.tocar_com_caneta(x, y, largura, altura)?;
+    let linha = sessao.esperar_do_vitral("o toque da caneta", limite, |l| {
+        l.starts_with("vitral: caneta em ")
+    })?;
+    if !linha.ends_with(", pressão 127") {
+        return Err(format!("a caneta devia tocar com a pressão 127: {linha}"));
+    }
+    sessao.esperar_linha("a seção Aparência pela caneta", limite, |l| {
+        l.starts_with("configuracoes: tela aparencia;")
+    })?;
+
+    // O teclado acoplável (parte 2): com o teclado na tela aberto, um
+    // teclado USB ligado o fecha, e o botão dele some; solto, o botão volta.
+    let (x, y) = tela.lugar("teclado")?;
+    qmp.tocar_com_dedo(x, y, largura, altura)?;
+    sessao.esperar_do_vitral("o teclado na tela aberto", limite, |l| {
+        l.starts_with("vitral: teclado na tela aberto;")
+    })?;
+    qmp.executar(
+        r#"{"execute":"device_add","arguments":{"driver":"usb-kbd","bus":"usb.0","port":"2","id":"teclado-do-tablet"}}"#,
+    )?;
+    sessao.esperar_do_vitral("o teclado acoplado", limite, |l| {
+        l == "vitral: tablet: teclado acoplado"
+    })?;
+    sessao.esperar_do_vitral("o teclado na tela fechado", limite, |l| {
+        l == "vitral: teclado na tela fechado"
+    })?;
+    std::thread::sleep(Duration::from_millis(800));
+    let _ = qmp.captura(&caminhos::saida().join("tablet-teclado-acoplado.ppm"))?;
+    qmp.executar(r#"{"execute":"device_del","arguments":{"id":"teclado-do-tablet"}}"#)?;
+    sessao.esperar_do_vitral("o teclado solto", limite, |l| {
+        l == "vitral: tablet: teclado solto"
+    })?;
 
     // O shell do console desliga a Edição Tablet para as outras partidas.
     sessao.comando(USUARIO)?;

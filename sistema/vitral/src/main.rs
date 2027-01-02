@@ -665,6 +665,8 @@ struct Vitral {
     ultimo_classico: String,
     /// O balanço da janela arrastada (ou voltando ao lugar depois).
     balanco: Option<Balanco>,
+    /// Um teclado USB ligado (o teclado acoplável do tablet, Etapa 14).
+    teclado_acoplado: bool,
     /// Os quadros do balanço atrasaram uma vez: sem balanço daqui em diante.
     balanco_lento: bool,
     /// Até quando o relógio de quadros já vai bater.
@@ -1241,6 +1243,7 @@ fn principal() -> i32 {
         maximizadas: Vec::new(),
         ultimo_classico: String::new(),
         balanco: None,
+        teclado_acoplado: false,
         balanco_lento: false,
         batidas_ate: 0,
         camada: Vec::new(),
@@ -4929,6 +4932,32 @@ impl Vitral {
         }
     }
 
+    /// No tablet (Etapa 14), o teclado acoplável é um teclado USB: ligado, o
+    /// teclado na tela se fecha e o botão dele some da barra de gestos;
+    /// solto, o botão volta.
+    fn conferir_teclado_acoplado(&mut self) {
+        if !self.movel.as_ref().is_some_and(|m| m.tablet) {
+            return;
+        }
+        let ligado = libupaon::arquivos::ler_arquivo("/info/usb")
+            .ok()
+            .is_some_and(|t| String::from_utf8_lossy(&t).contains("teclado USB"));
+        if ligado == self.teclado_acoplado {
+            return;
+        }
+        self.teclado_acoplado = ligado;
+        if ligado {
+            eimprimirln!("vitral: tablet: teclado acoplado");
+            if self.movel.as_ref().is_some_and(|m| m.teclado) {
+                self.alternar_teclado();
+            }
+        } else {
+            eimprimirln!("vitral: tablet: teclado solto");
+        }
+        let g = movel::gestos(self.largura, self.altura);
+        self.recompor(g);
+    }
+
     /// No tablet, o botão de dividir: com um app na tela, volta para a tela
     /// inicial para a pessoa escolher o outro lado; com dois, fica só o que
     /// está em foco.
@@ -5119,15 +5148,8 @@ impl Vitral {
         }
         if cruzar(movel::gestos(l, a), r).is_some() {
             let dividir = m.tablet.then_some(m.lado.is_some());
-            movel::desenhar_gestos(
-                vista,
-                l,
-                a,
-                (m.teclado, dividir),
-                |c| self.nativa(c),
-                ox,
-                oy,
-            );
+            let teclado = (!self.teclado_acoplado).then_some(m.teclado);
+            movel::desenhar_gestos(vista, l, a, (teclado, dividir), |c| self.nativa(c), ox, oy);
         }
         if let Some((_, _, _, divisor, _)) = self.lados_do_tablet() {
             let divisor = self.divisor_arrastado().unwrap_or(divisor);
@@ -5212,7 +5234,9 @@ impl Vitral {
             return true;
         }
         if movel::botao_teclado(l, a).contem(x, y) {
-            self.alternar_teclado();
+            if !self.teclado_acoplado {
+                self.alternar_teclado();
+            }
             return true;
         }
         if m.tablet && movel::botao_dividir(a).contem(x, y) {
@@ -5662,7 +5686,10 @@ impl Vitral {
         if self.movel.as_ref().is_some_and(|m| m.suspenso)
             && matches!(
                 mensagem,
-                Mensagem::Toque { .. } | Mensagem::Ponteiro { .. } | Mensagem::Pinca { .. }
+                Mensagem::Toque { .. }
+                    | Mensagem::Caneta { .. }
+                    | Mensagem::Ponteiro { .. }
+                    | Mensagem::Pinca { .. }
             )
         {
             return;
@@ -5670,6 +5697,28 @@ impl Vitral {
         let mensagem = match mensagem {
             Mensagem::Toque { fase, x, y } => {
                 let (x, y) = converter(x, y);
+                Mensagem::Toque { fase, x, y }
+            }
+            // A caneta toca como o dedo; o registro diz onde e com que
+            // pressão cada traço começa.
+            Mensagem::Caneta {
+                fase,
+                x,
+                y,
+                pressao,
+                lateral,
+            } => {
+                let (x, y) = converter(x, y);
+                if fase == Fase::Comeco {
+                    eimprimirln!(
+                        "vitral: caneta em {x},{y}, pressão {pressao}{}",
+                        if lateral {
+                            ", com o botão do lado"
+                        } else {
+                            ""
+                        }
+                    );
+                }
                 Mensagem::Toque { fase, x, y }
             }
             Mensagem::Ponteiro { x, y } => {
@@ -5718,6 +5767,7 @@ impl Vitral {
             }
             Mensagem::Tique => {
                 self.expirar_notificacoes();
+                self.conferir_teclado_acoplado();
                 let agora = libupaon::relogio().unwrap_or(0) / 60;
                 if Some(agora) != self.minuto {
                     self.minuto = Some(agora);
